@@ -1,10 +1,30 @@
 rootProject.name = "s2-validator-plugin"
 
 pluginManagement {
+    // pluginManagement 블록 평가 시점에 사용자 홈의 gradle.properties 를 읽어올 수 없어 직접 읽어온다.
+    val globalProperties = java.util.Properties()
+    val globalFile = java.io.File(gradle.gradleUserHomeDir, "gradle.properties")
+    if (globalFile.exists()) {
+        globalFile.inputStream().use { stream ->
+            globalProperties.load(stream)
+        }
+    }
+
     repositories {
         mavenCentral()
         gradlePluginPortal()
         mavenLocal()
+        // Maven Central·Plugin Portal 에 없는 devers2 플러그인 버전(예: GitHub Packages 에만 올린 s2-build-support)을 받는다 — 맨 뒤에 두고
+        // devers2 묶음만 찾는다(인증 실패는 다음 저장소로 넘어가지 않고 빌드를 멈추므로). 인증: gpr.user / gpr.key(read:packages)
+        // 또는 환경 변수 GITHUB_ACTOR / GITHUB_TOKEN(CI 는 PACKAGES_READ_TOKEN) — build.gradle.kts 의 s2Packages 와 같다
+        maven("https://maven.pkg.github.com/devershq/packages") {
+            name = "s2Packages"
+            credentials {
+                username = globalProperties.getProperty("gpr.user") ?: System.getenv("GITHUB_ACTOR")
+                password = globalProperties.getProperty("gpr.key") ?: System.getenv("GITHUB_TOKEN")
+            }
+            content { includeGroupByRegex("io\\.github\\.devers2(\\..+)?") }
+        }
     }
 }
 
