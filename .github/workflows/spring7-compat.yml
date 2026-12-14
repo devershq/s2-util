@@ -13,6 +13,10 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # build.gradle.kts 의 s2Packages 저장소 인증 — Maven Central 에 없는 devers2 버전을 GitHub Packages(devershq/packages)에서 받음.
+      # Maven 패키지는 다른 저장소 것을 GITHUB_TOKEN 으로 읽을 수 없어 classic 토큰(read:packages 만)을 쓴다(조직 비밀값)
+      GITHUB_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -46,6 +50,12 @@ jobs:
           env | grep ^COMPAT_ | sort
           set -o pipefail
           ./gradlew -I .github/spring7-compat.init.gradle.kts :s2-validator:test --stacktrace 2>&1 | tee build.log | tail -150
+      - name: Show the build failure
+        if: failure()
+        shell: bash
+        run: |
+          # With --stacktrace the last 150 lines above can be stack frames only, so print the "What went wrong" part from build.log | --stacktrace 면 위 150줄이 스택트레이스로만 채워질 수 있으므로 build.log 에서 원인 부분을 따로 출력
+          sed -n '/What went wrong/,/^\* Try/p' build.log | head -80 || true
       - name: Show failed tests
         if: failure()
         shell: bash
