@@ -244,7 +244,7 @@ List<Product> results = S2Jpql.from(em)
 .limit(keyword != null, 0, 20)  // Paginate only if keyword exists
 ```
 
-A negative `limit` throws `IllegalArgumentException` (since 2.2.1; previously every row was read). To read every row, leave out `limit` or pass a condition.
+A negative `limit` throws `IllegalArgumentException` (since 2.3.0; previously every row was read). To read every row, leave out `limit` or pass a condition.
 
 ```java
 .limit(size > 0, offset, size)   // every row when size is 0 or less
@@ -283,7 +283,7 @@ List<Product> results = S2Jpql.from(em)
 // The field is used as written, so include the alias
 .bindOrderBy("sort", "p.name")                 // → ORDER BY p.name
 .bindOrderBy("sort", "p.name DESC")            // → ORDER BY p.name DESC
-.bindOrderBy("sort", "-p.name")                // → ORDER BY p.name DESC (since 2.2.1)
+.bindOrderBy("sort", "-p.name")                // → ORDER BY p.name DESC (since 2.3.0)
 .bindOrderBy("sort", "p.price, -p.createdAt")  // → ORDER BY p.price, p.createdAt DESC
 ```
 

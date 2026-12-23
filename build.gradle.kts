@@ -81,7 +81,7 @@ import io.github.devers2.buildsupport.S2BuildUtils
  * 새 버전 번호와 실행 당일의 릴리즈 날짜(YYYY-MM-DD)로 함께 자동 갱신됩니다.
  */
 group = "io.github.devers2"
-version = "2.2.1"
+version = "2.3.0"
 
 /**
  * 의존성 저장소 — Maven Central 을 먼저 찾고, 없을 때만 GitHub Packages(devershq/packages)에서 찾는다.

@@ -241,7 +241,7 @@ List<Product> results = S2Jpql.from(em)
 .limit(keyword != null, 0, 20)  // 키워드가 있을 때만 페이징
 ```
 
-`limit` 이 음수면 `IllegalArgumentException` 이 납니다(2.2.1 부터, 이전에는 제한 없이 모든 행을 읽음). 모든 행을 읽으려면 `limit` 을 부르지 않거나 조건을 넘기십시오.
+`limit` 이 음수면 `IllegalArgumentException` 이 납니다(2.3.0 부터, 이전에는 제한 없이 모든 행을 읽음). 모든 행을 읽으려면 `limit` 을 부르지 않거나 조건을 넘기십시오.
 
 ```java
 .limit(size > 0, offset, size)   // size 가 0 이하면 모든 행
@@ -280,7 +280,7 @@ List<Product> results = S2Jpql.from(em)
 // 필드는 적은 그대로 쓰므로 별칭까지 적습니다
 .bindOrderBy("sort", "p.name")                 // → ORDER BY p.name
 .bindOrderBy("sort", "p.name DESC")            // → ORDER BY p.name DESC
-.bindOrderBy("sort", "-p.name")                // → ORDER BY p.name DESC (2.2.1 부터)
+.bindOrderBy("sort", "-p.name")                // → ORDER BY p.name DESC (2.3.0 부터)
 .bindOrderBy("sort", "p.price, -p.createdAt")  // → ORDER BY p.price, p.createdAt DESC
 ```
 

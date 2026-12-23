@@ -64,7 +64,7 @@
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2:s2-util:2.2.1'
+    implementation 'io.github.devers2:s2-util:2.3.0'
 }
 ```
 
@@ -74,7 +74,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-util</artifactId>
-    <version>2.2.1</version>
+    <version>2.3.0</version>
 </dependency>
 ```
 
@@ -95,13 +95,13 @@ dependencies {
 ```groovy
 dependencies {
     // 1. 검증 기능만 필요한 경우
-    implementation 'io.github.devers2:s2-validator:2.2.1'
+    implementation 'io.github.devers2:s2-validator:2.3.0'
 
     // 2. 동적 JPQL 기능만 필요한 경우
-    implementation 'io.github.devers2:s2-jpa:2.2.1'
+    implementation 'io.github.devers2:s2-jpa:2.3.0'
 
     // 3. 코어 유틸리티 및 객체 복사 기능만 필요한 경우 (가장 경량)
-    implementation 'io.github.devers2:s2-core:2.2.1'
+    implementation 'io.github.devers2:s2-core:2.3.0'
 }
 ```
 
@@ -387,6 +387,7 @@ S2Validator.check(order.isPayable())
   - 규칙은 앞뒤 공백을 뺀 값으로 판정하지만, 상한 규칙은 실제로 전송·저장되는 원래 값으로 판정합니다. 공백을 덧붙여 길이 제한을 넘기는 값(`"ab" + 공백 1000자`)을 막습니다.
   - 공백만 있는 값은 빈 값이고, `MIN_LENGTH`·`MIN_BYTE` 는 공백을 뺀 내용으로 판정합니다(공백으로 하한을 채울 수 없음).
     다만 공백만 있는 값도 그대로 저장될 수 있으므로 상한 규칙은 원래 길이로 판정합니다(`MAX_LENGTH 10` 에 공백 300자는 실패, `LENGTH` 는 기준을 넘을 때만 실패).
+  - `<textarea>` 의 줄바꿈은 두 글자(CRLF)로 셉니다. 브라우저가 폼을 보낼 때 줄바꿈을 CRLF 로 바꾸므로 서버가 받는 길이와 같습니다. HTML `maxlength` 는 한 글자로 세므로, `maxlength` 안의 글도 줄바꿈이 많으면 `MAX_LENGTH` 에 걸릴 수 있습니다.
 - **여러 값 (컬렉션·배열·체크박스 그룹·다중 선택)**:
   - 길이·바이트·숫자·형식·날짜 규칙은 요소마다 판정하며 모든 요소가 통과해야 합니다(빈 요소는 건너뜀). `String[]` 파라미터 맵도 그대로 검증됩니다.
   - `REQUIRED` 는 빈 값이 아닌 요소가 하나 이상 있어야 통과합니다(`["", " "]` 은 빈 값).
@@ -585,7 +586,7 @@ ResponseEntity<String> handle(Exception e, Locale locale) {
 
 - **점 표기법 (`.`)**: 중첩 객체 탐색 (예: `user.profile.address.zipCode`)
 - **인덱스 표기법 (`[n]`)**: 특정 순번 요소 탐색 (예: `orders[0].id`)
-- **와일드카드 (`[]`)**: 컬렉션 내 모든 요소 일괄 검증 (예: `cart.items[].price`). 행의 하위 객체·목록도 `field("items[].address").rule(NESTED, 주소검증기)`·`rule(EACH, …)` 로 검증합니다(오류 경로 `items[0].address.zip`). 오류는 서버·브라우저 모두 필드를 선언한 순서로 나옵니다.
+- **와일드카드 (`[]`)**: 컬렉션 내 모든 요소 일괄 검증 (예: `cart.items[].price`). 행의 하위 객체·목록도 `field("items[].address").rule(NESTED, 주소검증기)`·`rule(EACH, …)` 로 검증합니다(오류 경로 `items[0].address.zip`). 이름 하나에 `[]` 는 한 번만 쓸 수 있습니다. 목록 안의 목록은 `field("orders[].items").rule(EACH, 품목검증기)` 로 검증하십시오(`orders[].items[].qty` 는 `IllegalArgumentException`). 오류는 서버·브라우저 모두 필드를 선언한 순서로 나옵니다.
 
 ### 5-2. 재귀 및 합성 검증 (EACH, NESTED)
 
@@ -1046,7 +1047,7 @@ S2Util.setValue(user, "address.city", "대전");
 |---|---|---|
 | `s2.thread.virtual.enabled` | `true` | `false` 면 가상 스레드를 쓰지 않고 플랫폼 스레드로 동작(운영 중 pinning 문제 회피용) |
 | `s2.thread.virtual.max_concurrency` | `0` (제한 없음) | 가상 스레드 공용 실행기의 동시 실행 상한 |
-| `s2.thread.core_pool_size` / `max_pool_size` / `queue_capacity` | 코어 수 / ×2 / 1000 | 플랫폼 공용 실행기 설정 |
+| `s2.thread.core_pool_size` / `max_pool_size` / `queue_capacity` | 코어 수 / ×2 / 1000 | 플랫폼 공용 실행기 설정(최대가 코어보다 작으면 코어를 최대에 맞춤) |
 
 ### 9-4. 최적화된 문자열 유틸리티 (`S2StringUtil`)
 
@@ -1101,4 +1102,4 @@ dependencies {
 
 [//]: # 'S2_DEPS_INFO_END'
 
-s2-util Version: 2.2.1 (2026-12-02)
+s2-util Version: 2.3.0 (2026-12-23)

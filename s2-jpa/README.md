@@ -61,7 +61,7 @@ Add the following dependency to your `build.gradle` or `pom.xml`.
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2:s2-jpa:2.2.1'
+    implementation 'io.github.devers2:s2-jpa:2.3.0'
 }
 ```
 
@@ -71,7 +71,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-jpa</artifactId>
-    <version>2.2.1</version>
+    <version>2.3.0</version>
 </dependency>
 ```
 
@@ -225,7 +225,7 @@ This library is provided under the **Apache License 2.0**. You are free to use, 
 
 ---
 
-s2-jpa Version: 2.2.1 (2026-12-02)
+s2-jpa Version: 2.3.0 (2026-12-23)
 
 [//]: # 'S2_DEPS_INFO_START'
 

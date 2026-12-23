@@ -4,7 +4,7 @@
 
 All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-validator-plugin` are recorded here.
 
-## [2.2.1] - Unreleased (date set on the Maven Central release)
+## [2.3.0] - Unreleased (date set on the Maven Central release)
 
 ### Added
 
@@ -26,6 +26,8 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2Util.getValue` reads values of plain objects and records 3 to 6 times faster (the getter found for each class and field name is kept).
 - **`S2Jpql.limit` throws `IllegalArgumentException` for a negative row count.** Previously it read every row, so a request value of `size=-1` was enough to load the whole table. To read every row, leave out `limit` or pass a condition, as in `limit(size > 0, offset, size)`.
 - **A negative length, byte or size criterion is rejected when the rule is created** (`IllegalArgumentException`, also from `fromJson`). Previously `rule(MAX_LENGTH, -1)` was accepted and rejected every value, and a negative `MIN_…` checked nothing. The build plugin reports negative literals too.
+- **A field name with more than one `[]` is rejected when the rule is created** (`orders[].items[].qty`, also in `when` and `fromJson`; `IllegalArgumentException`). Previously the inner list was not expanded, so rules such as `MAX_LENGTH` passed without checking anything and `REQUIRED` always failed. Use `field("orders[].items").rule(EACH, itemValidator)`.
+- `s2.validator.js`: a line break in a form counts as two characters (CRLF), the way browsers submit it, so the length matches what the server receives. Previously it counted as one, and text with line breaks passed in the browser but failed `MAX_LENGTH` on the server.
 - `S2Validator.fromJson` reads decimal numbers as `BigDecimal`. Previously it read them as `double`, so `1.50` became `1.5` in messages and values with more than 15-16 significant digits changed.
 - `S2Cache.WRAPPER_TO_PRIMITIVE_MAP` and `PRIMITIVE_TO_WRAPPER_MAP` are read-only (`put` throws `UnsupportedOperationException`). Previously any code could change them and with them every type conversion of the library.
 - `S2JsonUtil.toJson` throws `S2JsonException` for a map whose keys of different types write the same JSON key (`1` and `"1"`). Previously it wrote the key twice.
@@ -54,6 +56,10 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - With `spring.messages.always-use-message-format=true`, a `MessageSource` message using the postposition syntax (`{0|은}`) ended validation with `IllegalArgumentException`. That message is now skipped (the validation bundle or built-in message is used) and a warning is logged once.
 - `S2Util.setValueAll` on a `Map` stopped at the first entry the Map rejected and swallowed every error, even `Error`s; `setValue` on a `Map` did the same. Now an entry the Map rejects (unmodifiable Map, a key or value it does not take) only makes the result `false` while the other entries are still put, as with objects, and any other failure throws `S2PropertyAccessException`.
 - `S2JsonUtil.fromJson`/`convert` could not map `Queue` and `Deque` fields (`Unsupported collection type`). They now become an `ArrayDeque`; a `null` element fails with its path.
+- `S2Copier.deep()`/`deepOnly()` lost the collections of an entity read from the database (Hibernate `PersistentBag`, `PersistentSet`, `PersistentMap`): lists became `null` or empty, and reading a `Set` or `Map` threw `LazyInitializationException`. They are now copied into ordinary collections.
+- After `S2Copier.deep()` into the same type, references back to the source (a child's `parent`) point to the target. Previously they pointed to another copy of the source.
+- When copying into a record, a value that cannot be converted (`"abc"` → `int`) is written to the debug log as for other targets. Previously it silently became `0` or `null`.
+- The platform-thread common executor could not be created (`IllegalArgumentException`) when only `s2.thread.max_pool_size` was set below the number of cores, or when a pool or queue size was 0. The core size is now lowered to the maximum, and the maximum and queue are at least 1.
 - `S2DateUtil.dateFormat` turned text with a single-digit month or day into another date (`2024-1-15` → `2024-11-01`), and threw for a `LocalDate` with a time pattern (now 00:00).
 - `S2Util.getValue` returned `null` for `size`/`length` of a `List` (`items.size`).
 - `S2Copier` into a `Map` dropped nested paths (`map("address.city", "city")`) and all but one key when one source was mapped to several keys.

@@ -4,7 +4,7 @@
 
 `s2-util`(`s2-core`, `s2-validator`, `s2-jpa`)과 `s2-validator-plugin`의 주요 변경 사항을 기록합니다.
 
-## [2.2.1] - 미배포(Maven Central 배포 때 날짜를 적음)
+## [2.3.0] - 미배포(Maven Central 배포 때 날짜를 적음)
 
 ### 추가
 
@@ -25,6 +25,8 @@
 - `S2Util.getValue` 가 일반 객체·레코드의 값을 3~6배 빠르게 읽습니다(클래스와 필드 이름마다 찾은 getter 를 보관).
 - **`S2Jpql.limit` 에 음수 행 수를 주면 `IllegalArgumentException` 이 납니다.** 이전에는 제한 없이 모든 행을 읽어, 요청 값 `size=-1` 만으로 전체 조회가 될 수 있었습니다. 모든 행을 읽으려면 `limit` 을 부르지 않거나 `limit(size > 0, offset, size)` 처럼 조건을 주십시오.
 - **음수 길이·바이트·개수 기준값은 규칙을 만들 때 거부합니다**(`IllegalArgumentException`, `fromJson` 도 같음). 이전에는 `rule(MAX_LENGTH, -1)` 이 만들어져 모든 값을 거부했고, 음수 `MIN_…` 은 아무것도 검사하지 않았습니다. 빌드 플러그인도 음수 리터럴을 오류로 알립니다.
+- **`[]` 가 둘 이상인 필드 이름은 규칙을 만들 때 거부합니다**(`orders[].items[].qty`, `when` 의 필드 이름과 `fromJson` 도 같음, `IllegalArgumentException`). 이전에는 안쪽 목록을 펼치지 않아 `MAX_LENGTH` 같은 규칙이 아무것도 검사하지 않고 통과했고, `REQUIRED` 는 늘 실패했습니다. `field("orders[].items").rule(EACH, 품목검증기)` 를 쓰십시오.
+- `s2.validator.js`: 폼의 줄바꿈을 두 글자(CRLF)로 셉니다. 브라우저가 그렇게 보내므로 서버가 받는 길이와 같습니다. 이전에는 한 글자로 세어, 줄바꿈이 있는 글이 브라우저에서는 통과하고 서버의 `MAX_LENGTH` 에서 실패했습니다.
 - `S2Validator.fromJson` 이 소수를 `BigDecimal` 로 읽습니다. 이전에는 `double` 로 읽어 메시지의 `1.50` 이 `1.5` 가 되고, 유효숫자 15~16자리를 넘는 값은 다른 값이 되었습니다.
 - `S2Cache.WRAPPER_TO_PRIMITIVE_MAP`·`PRIMITIVE_TO_WRAPPER_MAP` 은 읽기 전용입니다(`put` 은 `UnsupportedOperationException`). 이전에는 어떤 코드든 바꿀 수 있었고, 그러면 라이브러리의 형변환 전체가 바뀌었습니다.
 - `S2JsonUtil.toJson` 은 다른 타입의 키가 같은 JSON 키가 되는 Map(`1` 과 `"1"`)에 `S2JsonException` 을 던집니다. 이전에는 같은 키를 두 번 썼습니다.
@@ -53,6 +55,10 @@
 - `spring.messages.always-use-message-format=true` 일 때 `MessageSource` 메시지에 조사 문법(`{0|은}`)이 있으면 검증이 `IllegalArgumentException` 으로 끝나던 문제. 이제 그 메시지는 건너뛰고(검증 번들·내장 메시지 사용) 경고를 한 번 남깁니다.
 - `Map` 대상 `S2Util.setValueAll` 이 Map 이 받지 않는 첫 항목에서 멈추고 `Error` 까지 모든 오류를 삼키던 문제(`Map` 대상 `setValue` 도 같았음). 이제 Map 이 받지 않는 항목(수정할 수 없는 Map, 받지 않는 키·값)은 결과만 `false` 로 하고 나머지 항목은 객체 대상과 같이 계속 넣으며, 그 밖의 실패는 `S2PropertyAccessException` 으로 알립니다.
 - `S2JsonUtil.fromJson`·`convert` 가 `Queue`·`Deque` 필드를 매핑하지 못하던 문제(`Unsupported collection type`). 이제 `ArrayDeque` 로 만들고, `null` 요소는 위치와 함께 실패합니다.
+- `S2Copier.deep()`·`deepOnly()` 가 DB 에서 읽은 엔티티의 컬렉션(Hibernate `PersistentBag`·`PersistentSet`·`PersistentMap`)을 잃던 문제. 목록은 `null` 이나 빈 목록이 되고, `Set`·`Map` 은 읽을 때 `LazyInitializationException` 이 났습니다. 이제 일반 컬렉션으로 복사합니다.
+- `S2Copier.deep()` 으로 같은 타입에 복사하면, 원본을 되가리키는 참조(자식의 `parent`)가 복사한 대상을 가리킵니다. 이전에는 원본의 또 다른 복사본을 가리켰습니다.
+- 레코드로 복사할 때 변환하지 못한 값(`"abc"` → `int`)을 다른 대상과 같이 디버그 로그로 남깁니다. 이전에는 기록 없이 `0`·`null` 이 되었습니다.
+- `s2.thread.max_pool_size` 를 코어 수보다 작게만 설정하거나 풀·큐 크기를 0 으로 설정하면 플랫폼 스레드 공용 실행기가 만들어지지 않던 문제(`IllegalArgumentException`). 이제 코어 크기를 최대에 맞추고, 최대와 큐는 1 이상으로 합니다.
 - `S2DateUtil.dateFormat` 이 한 자리 월·일이 있는 문자열을 다른 날짜로 바꾸던 문제(`2024-1-15` → `2024-11-01`), `LocalDate` 에 시각 패턴을 쓰면 예외가 나던 문제(이제 00:00).
 - `S2Util.getValue` 가 `List` 의 `size`·`length` 를 `null` 로 돌려주던 문제(`items.size`).
 - `S2Copier` 로 `Map` 에 복사할 때 중첩 경로(`map("address.city", "city")`)와, 한 원본을 여러 키로 보내는 매핑의 두 번째부터 빠지던 문제.

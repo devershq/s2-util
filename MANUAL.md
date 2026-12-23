@@ -64,7 +64,7 @@ Add a single dependency to access all modules (`s2-core`, `s2-validator`, and `s
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2:s2-util:2.2.1'
+    implementation 'io.github.devers2:s2-util:2.3.0'
 }
 ```
 
@@ -74,7 +74,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-util</artifactId>
-    <version>2.2.1</version>
+    <version>2.3.0</version>
 </dependency>
 ```
 
@@ -95,13 +95,13 @@ For minimal footprint, declare only the specific sub-modules your application re
 ```groovy
 dependencies {
     // 1. Validation only
-    implementation 'io.github.devers2:s2-validator:2.2.1'
+    implementation 'io.github.devers2:s2-validator:2.3.0'
 
     // 2. JPA dynamic queries only
-    implementation 'io.github.devers2:s2-jpa:2.2.1'
+    implementation 'io.github.devers2:s2-jpa:2.3.0'
 
     // 3. Core utilities & copier only (lightest)
-    implementation 'io.github.devers2:s2-core:2.2.1'
+    implementation 'io.github.devers2:s2-core:2.3.0'
 }
 ```
 
@@ -387,6 +387,7 @@ S2Validator.check(order.isPayable())
   - Rules judge the value with surrounding spaces trimmed, but upper-limit rules judge the original value that is actually submitted and stored. This rejects values padded past the limit (`"ab"` + 1,000 spaces).
   - A value of only spaces is empty, and `MIN_LENGTH`/`MIN_BYTE` judge the trimmed content (spaces cannot fill a minimum).
     Because such a value can still be stored as is, upper-limit rules judge its original length (300 spaces fail `MAX_LENGTH 10`; `LENGTH` fails only when exceeded).
+  - A line break in a `<textarea>` counts as two characters (CRLF), because browsers submit it that way and the server receives that length. HTML `maxlength` counts it as one, so text within `maxlength` can still fail `MAX_LENGTH` when it has many line breaks.
 - **Multiple values (collections, arrays, checkbox groups, multi-selects)**:
   - Length, byte, numeric, format and date rules are judged per element and every element must pass (empty elements are skipped). `String[]` parameter maps are validated as is.
   - `REQUIRED` passes only if at least one element is not empty (`["", " "]` is empty).
@@ -586,7 +587,7 @@ Navigate deeply nested DTOs and collections effortlessly:
 
 - **Dot Notation (`.`)**: Object traversal (e.g., `user.profile.address.zipCode`)
 - **Bracket Indexing (`[n]`)**: Specific collection/array item (e.g., `orders[0].id`)
-- **Wildcard (`[]`)**: Validate every item in a list (e.g., `cart.items[].price`). A row's nested object or list is validated with `field("items[].address").rule(NESTED, addressValidator)` or `rule(EACH, …)` (error path `items[0].address.zip`). Errors come in declaration order on both the server and the browser.
+- **Wildcard (`[]`)**: Validate every item in a list (e.g., `cart.items[].price`). A row's nested object or list is validated with `field("items[].address").rule(NESTED, addressValidator)` or `rule(EACH, …)` (error path `items[0].address.zip`). A name can have only one `[]`; validate a list inside a list with `field("orders[].items").rule(EACH, itemValidator)` (`orders[].items[].qty` throws `IllegalArgumentException`). Errors come in declaration order on both the server and the browser.
 
 ### 5-2. Recursive & Compositional Validation (EACH, NESTED)
 
@@ -1049,7 +1050,7 @@ A missing property or a `null` along the path yields `null` (or the default valu
 |---|---|---|
 | `s2.thread.virtual.enabled` | `true` | `false` runs on platform threads instead of virtual threads (to avoid pinning issues in production) |
 | `s2.thread.virtual.max_concurrency` | `0` (unbounded) | Concurrency cap of the virtual-thread common executor |
-| `s2.thread.core_pool_size` / `max_pool_size` / `queue_capacity` | cores / ×2 / 1000 | Platform common executor settings |
+| `s2.thread.core_pool_size` / `max_pool_size` / `queue_capacity` | cores / ×2 / 1000 | Platform common executor settings (the core size is lowered to the maximum when it is larger) |
 
 ### 9-4. Optimized String Utilities (`S2StringUtil`)
 
@@ -1104,4 +1105,4 @@ dependencies {
 
 [//]: # 'S2_DEPS_INFO_END'
 
-s2-util Version: 2.2.1 (2026-12-02)
+s2-util Version: 2.3.0 (2026-12-23)

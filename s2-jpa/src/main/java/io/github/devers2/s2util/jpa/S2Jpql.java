@@ -184,7 +184,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      *
      * @deprecated No method returns this type; use {@link Executor}. | 이 타입을 돌려주는 메서드가 없습니다. {@link Executor}를 쓰십시오.
      */
-    @Deprecated(since = "2.2.1")
+    @Deprecated(since = "2.3.0")
     public interface SupplierBindStep<T> extends Executor<T> {
         /**
          * Binds a parameter using a Supplier, which is executed in build() only if the rendered JPQL references the parameter.
