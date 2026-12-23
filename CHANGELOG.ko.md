@@ -42,6 +42,7 @@
 - 조건 필드의 컬렉션에 `null` 요소가 있으면 검증이 `NullPointerException` 으로 끝나던 문제.
 - `EQUALS_FIELD` 가 크기가 같은 다른 숫자 타입(`Integer` 와 `Long`)을 다르다고 보던 문제, `DATE` 가 `Instant` 값을 항상 거부하던 문제.
 - `NESTED`·`EACH` 하위 검증기의 람다가 던진 예외(`S2RuleExecutionException`)의 필드 경로에 상위 경로가 빠지던 문제(`zip` → `address.zip`).
+- 지수가 큰 짧은 숫자를 `BigInteger` 로 바꾸면 스레드를 오래 붙잡던 문제: `S2Util.cast("1e-99999999", BigInteger.class)` 는 약 20초, `cast("1e9999999", BigInteger.class)` 는 천만 자리 정수를 만들었습니다. `S2JsonUtil.convert`·`fromJson`(`USE_BIG_DECIMAL_FOR_FLOATS`)도 같았습니다. 이제 소수부가 남는 값은 바로 실패하고, `cast` 는 지수로 붙는 0 을 1,000개까지만 받습니다(지수 없이 적은 정수는 길이 제한 없음).
 - `S2DateUtil.toMaxPrecisionTemporal` 이 문서에 적힌 `java.util.Date` 에 `null` 을 돌려주던 문제. 이제 `Date`·`Timestamp` 는 시스템 시간대의 `ZonedDateTime`, `java.sql.Date` 는 그날 0시, `java.sql.Time` 은 `LocalTime` 이 됩니다.
 - `S2DateUtil.dateFormat` 이 한 자리 월·일이 있는 문자열을 다른 날짜로 바꾸던 문제(`2024-1-15` → `2024-11-01`), `LocalDate` 에 시각 패턴을 쓰면 예외가 나던 문제(이제 00:00).
 - `S2Util.getValue` 가 `List` 의 `size`·`length` 를 `null` 로 돌려주던 문제(`items.size`).

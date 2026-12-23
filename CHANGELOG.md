@@ -43,6 +43,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - A `null` element in a condition field's collection no longer ends validation with a `NullPointerException`.
 - `EQUALS_FIELD` treated equal numbers of different types (`Integer` and `Long`) as different, and `DATE` always rejected `Instant` values.
 - The field path of an exception thrown by a lambda in a `NESTED`/`EACH` sub-validator (`S2RuleExecutionException`) lacked the parent path (`zip` → `address.zip`).
+- Converting a short number with a large exponent to `BigInteger` tied up a thread: `S2Util.cast("1e-99999999", BigInteger.class)` took about 20 seconds and `cast("1e9999999", BigInteger.class)` built a 10-million-digit number. `S2JsonUtil.convert`/`fromJson` (with `USE_BIG_DECIMAL_FOR_FLOATS`) had the same delay. A value with a fraction now fails at once, and `cast` accepts at most 1,000 zeros added by an exponent (integers written out in full are not limited).
 - `S2DateUtil.toMaxPrecisionTemporal` returned `null` for `java.util.Date`, which its documentation lists. `Date` and `Timestamp` now become a `ZonedDateTime` in the system time zone, `java.sql.Date` the start of its day and `java.sql.Time` a `LocalTime`.
 - `S2DateUtil.dateFormat` turned text with a single-digit month or day into another date (`2024-1-15` → `2024-11-01`), and threw for a `LocalDate` with a time pattern (now 00:00).
 - `S2Util.getValue` returned `null` for `size`/`length` of a `List` (`items.size`).

@@ -1365,6 +1365,13 @@ public final class S2JsonUtil {
             if (decimal.signum() != 0 && (long) decimal.precision() - decimal.scale() > MAX_NUMBER_LENGTH) {
                 throw error("Number " + number + " has more than " + MAX_NUMBER_LENGTH + " integer digits");
             }
+            // 소수부가 남는 값은 여기서 거른다 — toBigIntegerExact() 는 "1e-99999999" 처럼 scale 이 큰 값에서 10^scale 을 계산해 수십 초 걸림
+            if (decimal.scale() > 0 && decimal.signum() != 0) {
+                decimal = decimal.stripTrailingZeros();
+                if (decimal.scale() > 0) {
+                    throw error("Number " + number + " does not fit " + target.getSimpleName() + " without loss");
+                }
+            }
             try {
                 if (target == BigInteger.class) {
                     return decimal.toBigIntegerExact();

@@ -569,4 +569,29 @@ class S2CoreUtilFixesTest {
                 S2DateUtil.toMaxPrecisionTemporal(java.sql.Time.valueOf(java.time.LocalTime.of(10, 20, 30)), null));
         assertNull(S2DateUtil.toMaxPrecisionTemporal("2024-03-01", null));
     }
+
+    @Test
+    void bigIntegerConversionOfHugeExponentsFailsFast() {
+        java.math.BigInteger tenPow1000 = java.math.BigInteger.TEN.pow(1000);
+        // 이전에는 toBigIntegerExact() 가 10^99999999 를 계산해 수십 초 걸리거나 천만 자리 정수를 만들었다
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
+            assertNull(S2Util.cast("1e-99999999", java.math.BigInteger.class));
+            assertNull(S2Util.cast(new java.math.BigDecimal("1e-99999999"), java.math.BigInteger.class));
+            assertNull(S2Util.cast("1e9999999", java.math.BigInteger.class));
+            assertNull(S2Util.cast("1e1001", java.math.BigInteger.class));
+            org.junit.jupiter.api.Assertions.assertThrows(S2JsonException.class,
+                    () -> S2JsonUtil.convert(new java.math.BigDecimal("1e-99999999"), java.math.BigInteger.class));
+            org.junit.jupiter.api.Assertions.assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson("1e-99999999",
+                    java.math.BigInteger.class, S2JsonUtil.Feature.USE_BIG_DECIMAL_FOR_FLOATS));
+        });
+        // 정수로 정확히 나타낼 수 있는 값은 그대로 변환
+        assertEquals(tenPow1000, S2Util.cast("1e1000", java.math.BigInteger.class));
+        assertEquals(java.math.BigInteger.valueOf(150), S2Util.cast("1.50e2", java.math.BigInteger.class));
+        assertEquals(java.math.BigInteger.ZERO, S2Util.cast("0e-99999999", java.math.BigInteger.class));
+        assertNull(S2Util.cast("2.5", java.math.BigInteger.class));
+        String longLiteral = "1" + "0".repeat(5000); // 지수 없이 적은 긴 정수는 길이와 상관없이 변환
+        assertEquals(new java.math.BigInteger(longLiteral), S2Util.cast(longLiteral, java.math.BigInteger.class));
+        assertEquals(java.math.BigInteger.valueOf(150), S2JsonUtil.fromJson("1.50e2", java.math.BigInteger.class,
+                S2JsonUtil.Feature.USE_BIG_DECIMAL_FOR_FLOATS));
+    }
 }

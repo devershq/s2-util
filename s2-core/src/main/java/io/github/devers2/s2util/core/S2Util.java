@@ -1423,12 +1423,8 @@ public class S2Util {
                 return d != null ? (T) d : defaultValue;
             }
             if (castCls == java.math.BigInteger.class) {
-                BigDecimal d = toBigDecimal(value);
-                try {
-                    return d != null ? (T) d.toBigIntegerExact() : defaultValue;
-                } catch (ArithmeticException e) {
-                    return defaultValue;
-                }
+                java.math.BigInteger i = toExactBigInteger(toBigDecimal(value));
+                return i != null ? (T) i : defaultValue;
             }
             if (castCls == boolean.class || castCls == Boolean.class) {
                 if (value instanceof Boolean b) {
@@ -1482,6 +1478,34 @@ public class S2Util {
         } catch (ArithmeticException e) {
             return null;
         }
+    }
+
+    /** 지수 표기로 덧붙일 수 있는 0 의 최대 개수(짧은 "1e9999999" 가 천만 자리 정수가 되지 않도록) */
+    private static final int MAX_EXPONENT_ZEROS = 1000;
+
+    /**
+     * 정수로 정확히 나타낼 수 있는 값만 BigInteger 로. 소수부가 있거나 지수로 0 을 {@link #MAX_EXPONENT_ZEROS} 개보다 많이 붙이면(scale &lt; -MAX_EXPONENT_ZEROS) null.
+     * toBigIntegerExact() 는 "1e-99999999" 처럼 scale 이 큰 값에서 10^scale 을 계산해 수십 초 걸리므로 scale 을 먼저 본다.
+     */
+    private static java.math.BigInteger toExactBigInteger(BigDecimal d) {
+        if (d == null) {
+            return null;
+        }
+        if (d.signum() == 0) {
+            return java.math.BigInteger.ZERO;
+        }
+        // 음수 scale = 지수로 붙는 0 의 개수(지수 없이 적은 정수는 scale 이 0 이라 길이와 상관없이 통과)
+        if (d.scale() < -MAX_EXPONENT_ZEROS) {
+            return null;
+        }
+        if (d.scale() > 0) {
+            // 소수부의 끝 0 을 떼고도 소수부가 남으면 정수가 아님("1.50" → 1.5)
+            d = d.stripTrailingZeros();
+            if (d.scale() > 0) {
+                return null;
+            }
+        }
+        return d.toBigIntegerExact();
     }
 
     /**
