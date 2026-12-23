@@ -29,6 +29,11 @@
 
 - `S2Jpql.SupplierBindStep` — 돌려주는 메서드가 없는 인터페이스입니다. `Executor` 를 쓰십시오.
 
+### 제거
+
+- `S2DateUtil.getYearList(Integer, Integer)` — 두 연도를 [올해 − 100, 9999] 로 조용히 잘랐습니다(`getYearList(1900, 1905)` 가 `[1926]`). `IntStream.rangeClosed(시작, 끝).boxed().toList()` 를 쓰십시오.
+- `S2DateUtil.getBirthDayFromResdNo(String, boolean)` — 날짜가 맞는지 보지 않았습니다(`991399-…` 가 `"991399"`).
+
 ### 수정
 
 - 값을 읽는 도중에 `S2Cache.invalidate(이름, 키)` 를 부르면, 바뀌기 전에 읽은 값이 캐시에 남던 문제. 로더가 `s2.cache.dynamic.max_wait_ms` 보다 오래 걸려 다른 스레드가 이어받은 경우도 포함합니다.

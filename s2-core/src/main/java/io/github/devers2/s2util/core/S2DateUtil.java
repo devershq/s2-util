@@ -24,7 +24,6 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.Year;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -37,15 +36,12 @@ import java.time.temporal.ChronoUnit;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalQuery;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2util.log.S2LogManager;
@@ -1047,75 +1043,6 @@ public class S2DateUtil {
             part++;
         }
         return separated && part >= 3 ? padded.toString() : raw.toString();
-    }
-
-    /**
-     * Extracts the birthdate from a Korean Resident Registration Number (or Foreigner Registration Number).
-     *
-     * <p>
-     * <b>[한국어 설명]</b>
-     * </p>
-     * 주민등록번호(또는 외국인등록번호)에서 생년월일을 추출합니다.
-     * <p>
-     * 뒷자리의 첫 번째 숫자(성별/세기 구분자)를 분석하여 1800년대, 1900년대, 2000년대 출생을 정확히 판별합니다.
-     * </p>
-     *
-     * @param resdNo   Resident Registration Number (with or without hyphens)
-     * @param is8digit Whether to return an 8-digit birthdate (e.g., "19900101") or 6-digit (e.g., "900101")
-     * @return The birthdate string
-     */
-    public static String getBirthDayFromResdNo(String resdNo, boolean is8digit) {
-        var birthDay = "";
-
-        var resdNoVal = resdNo != null ? S2StringUtil.replaceAll(resdNo, "[^0-9]", "") : "";
-        if (resdNoVal != null && !resdNoVal.isBlank() && resdNoVal.length() == 13) {
-            birthDay = resdNoVal.substring(0, 6);
-
-            if (is8digit) {
-                switch (resdNoVal.substring(6, 7)) {
-                    case "9", "0" -> birthDay = "18" + birthDay;
-                    case "1", "2", "5", "6" -> birthDay = "19" + birthDay;
-                    case "3", "4", "7", "8" -> birthDay = "20" + birthDay;
-                }
-            }
-        }
-
-        return birthDay;
-    }
-
-    /**
-     * Generates a list of years between the start and end values.
-     *
-     * <p>
-     * <b>[한국어 설명]</b>
-     * </p>
-     * 시작 연도와 종료 연도 범위를 포함하는 연도 목록을 생성합니다.
-     *
-     * @param startYy Start year (defaults to current year)
-     * @param endYy   End year (defaults to current year)
-     * @return List of years
-     */
-    public static List<Integer> getYearList(Integer startYy, Integer endYy) {
-        var curYy = Year.now().getValue();
-        var minYy = curYy - 100;
-        var maxYy = 9999;
-
-        // 입력값이 null이면 현재 연도를 기본값으로 사용하고, 범위를 제한함
-        var finalStartYy = startYy == null ? curYy : Math.max(minYy, Math.min(startYy, maxYy));
-        var finalEndYy = endYy == null ? curYy : Math.max(minYy, Math.min(endYy, maxYy));
-
-        if (finalStartYy > finalEndYy) {
-            // 시작 연도가 크면 역순으로 정렬하여 반환
-            return IntStream.rangeClosed(finalEndYy, finalStartYy)
-                    .boxed()
-                    .sorted(Comparator.reverseOrder())
-                    .collect(Collectors.toList());
-        } else {
-            // 종료 연도가 크거나 같으면 정순으로 반환
-            return IntStream.rangeClosed(finalStartYy, finalEndYy)
-                    .boxed()
-                    .collect(Collectors.toList());
-        }
     }
 
     /**

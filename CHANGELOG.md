@@ -30,6 +30,11 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 
 - `S2Jpql.SupplierBindStep`: no method returns this interface. Use `Executor`.
 
+### Removed
+
+- `S2DateUtil.getYearList(Integer, Integer)`: it silently clamped both years to [this year − 100, 9999] (`getYearList(1900, 1905)` returned `[1926]`). Use `IntStream.rangeClosed(start, end).boxed().toList()`.
+- `S2DateUtil.getBirthDayFromResdNo(String, boolean)`: it did not check the date (`991399-…` returned `"991399"`).
+
 ### Fixed
 
 - `S2Cache.invalidate(name, key)` during a load no longer leaves the value read before the change in the cache, including when the load took longer than `s2.cache.dynamic.max_wait_ms` and another thread took over.
