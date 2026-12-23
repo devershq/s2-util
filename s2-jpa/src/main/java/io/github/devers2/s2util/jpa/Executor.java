@@ -576,8 +576,9 @@ public interface Executor<T> {
      *
      * @param condition Whether to apply pagination | 페이지네이션 적용 여부
      * @param offset    The number of rows to skip (0-based) | 건너뛸 행의 개수 (0부터 시작)
-     * @param limit     The maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사
+     * @param limit     The maximum number of rows to return | 반환할 최대 행 수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
+     * @throws IllegalArgumentException If the limit is negative; to read every row, leave out {@code limit} or pass a false {@code condition} | limit 이 음수인 경우. 모든 행을 읽으려면 {@code limit} 을 부르지 않거나 {@code condition} 을 false 로 줌
      */
     Executor<T> limit(boolean condition, int offset, int limit);
 
@@ -601,8 +602,9 @@ public interface Executor<T> {
      *
      * @param condition      Whether to apply pagination | 페이지네이션 적용 여부
      * @param offsetSupplier Supplier for the number of rows to skip | 건너뛸 행의 개수를 제공하는 함수
-     * @param limitSupplier  Supplier for the maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사를 제공하는 함수
+     * @param limitSupplier  Supplier for the maximum number of rows to return; null means no limit | 반환할 최대 행 수. null 이면 제한 없음를 제공하는 함수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
+     * @throws IllegalArgumentException If the limit is negative; to read every row, leave out {@code limit} or pass a false {@code condition} | limit 이 음수인 경우. 모든 행을 읽으려면 {@code limit} 을 부르지 않거나 {@code condition} 을 false 로 줌
      * @apiNote
      *          The suppliers are only executed if {@code condition} is true.
      *          <p>
@@ -632,8 +634,9 @@ public interface Executor<T> {
      * offset 파라미터는 시작 행을 결정하고, limit 파라미터는 반환할 최대 행 수를 결정합니다.
      *
      * @param offset The number of rows to skip (0-based) | 건너뛸 행의 개수 (0부터 시작)
-     * @param limit  The maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사
+     * @param limit  The maximum number of rows to return | 반환할 최대 행 수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
+     * @throws IllegalArgumentException If the limit is negative; to read every row, leave out {@code limit} or pass a false {@code condition} | limit 이 음수인 경우. 모든 행을 읽으려면 {@code limit} 을 부르지 않거나 {@code condition} 을 false 로 줌
      */
     Executor<T> limit(int offset, int limit);
 

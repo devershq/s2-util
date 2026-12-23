@@ -1009,8 +1009,9 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      *
      * @param condition Whether to apply pagination | 페이지네이션 적용 여부
      * @param offset    The number of rows to skip (0-based) | 건너뛸 행의 개수 (0부터 시작)
-     * @param limit     The maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사
+     * @param limit     The maximum number of rows to return | 반환할 최대 행 수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
+     * @throws IllegalArgumentException If the limit is negative; to read every row, leave out {@code limit} or pass a false {@code condition} | limit 이 음수인 경우. 모든 행을 읽으려면 {@code limit} 을 부르지 않거나 {@code condition} 을 false 로 줌
      */
     @Override
     public S2Jpql<T> limit(boolean condition, int offset, int limit) {
@@ -1018,7 +1019,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
             return this;
         }
         this.offset = offset;
-        this.limit = limit;
+        this.limit = requireNonNegativeLimit(limit);
         return this;
     }
 
@@ -1042,8 +1043,9 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      *
      * @param condition      Whether to apply pagination | 페이지네이션 적용 여부
      * @param offsetSupplier Supplier for the number of rows to skip | 건너뛸 행의 개수를 제공하는 함수
-     * @param limitSupplier  Supplier for the maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사를 제공하는 함수
+     * @param limitSupplier  Supplier for the maximum number of rows to return; null means no limit | 반환할 최대 행 수. null 이면 제한 없음를 제공하는 함수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
+     * @throws IllegalArgumentException If the limit is negative; to read every row, leave out {@code limit} or pass a false {@code condition} | limit 이 음수인 경우. 모든 행을 읽으려면 {@code limit} 을 부르지 않거나 {@code condition} 을 false 로 줌
      * @apiNote
      *          The suppliers are only executed if {@code condition} is true.
      *          <p>
@@ -1068,7 +1070,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
         }
         Integer limitValue = limitSupplier != null ? limitSupplier.get() : null;
         if (limitValue != null) {
-            this.limit = limitValue;
+            this.limit = requireNonNegativeLimit(limitValue);
         }
         return this;
     }
@@ -1082,12 +1084,22 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * 쿼리의 페이지네이션 파라미터(offset, limit)를 설정합니다.
      *
      * @param offset The number of rows to skip (0-based) | 건너뛸 행의 개수 (0부터 시작)
-     * @param limit  The maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사
+     * @param limit  The maximum number of rows to return | 반환할 최대 행 수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
+     * @throws IllegalArgumentException If the limit is negative; to read every row, leave out {@code limit} or pass a false {@code condition} | limit 이 음수인 경우. 모든 행을 읽으려면 {@code limit} 을 부르지 않거나 {@code condition} 을 false 로 줌
      */
     @Override
     public S2Jpql<T> limit(int offset, int limit) {
         return limit(true, offset, limit);
+    }
+
+    /** 음수를 "제한 없음"으로 받으면 요청 값(size=-1)만으로 전체 조회가 되므로 막는다 */
+    private static int requireNonNegativeLimit(int limit) {
+        if (limit < 0) {
+            throw new IllegalArgumentException("limit must not be negative: " + limit
+                    + " (to read every row, leave out limit() or pass a false condition)");
+        }
+        return limit;
     }
 
     private void putParameter(String name, Object value, LikeMode likeMode) {

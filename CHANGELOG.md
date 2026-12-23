@@ -24,6 +24,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `s2.validator.js`: validating a large form with lists inside lists no longer takes time proportional to the square of the row count (1,000 rows: about 80 ms → 6 ms). Live validation (`data-s2-live`) judges only the rules that lead to the edited field. The results are the same.
 - Validation that only asks for the result (`S2Validator.of(target, false)…validate()`) stops at the first error in `items[].x` rows too, like plain fields. Previously it ran every rule, including lambdas, of the remaining rows after the result was decided.
 - `S2Util.getValue` reads values of plain objects and records 3 to 6 times faster (the getter found for each class and field name is kept).
+- **`S2Jpql.limit` throws `IllegalArgumentException` for a negative row count.** Previously it read every row, so a request value of `size=-1` was enough to load the whole table. To read every row, leave out `limit` or pass a condition, as in `limit(size > 0, offset, size)`.
 
 ### Deprecated
 

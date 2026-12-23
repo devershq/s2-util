@@ -241,7 +241,11 @@ List<Product> results = S2Jpql.from(em)
 .limit(keyword != null, 0, 20)  // 키워드가 있을 때만 페이징
 ```
 
-`limit` 이 음수면 제한 없이 모든 행을 읽습니다. 페이지 크기가 요청에서 오면 먼저 범위를 검사하십시오.
+`limit` 이 음수면 `IllegalArgumentException` 이 납니다(2.2.1 부터, 이전에는 제한 없이 모든 행을 읽음). 모든 행을 읽으려면 `limit` 을 부르지 않거나 조건을 넘기십시오.
+
+```java
+.limit(size > 0, offset, size)   // size 가 0 이하면 모든 행
+```
 
 ---
 

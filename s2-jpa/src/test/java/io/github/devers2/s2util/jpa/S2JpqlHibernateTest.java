@@ -1,6 +1,7 @@
 package io.github.devers2.s2util.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -133,5 +134,16 @@ public class S2JpqlHibernateTest {
     void limitPagesTheResult() {
         assertEquals(List.of("100원 면", "a_b"), names(query().bindOrderBy("sort", "p.id").limit(1, 2)));
         assertTrue(names(query().limit(0, 0)).isEmpty());
+    }
+
+    @Test
+    void negativeLimitIsRejectedAndReadingEveryRowMustBeExplicit() {
+        assertThrows(IllegalArgumentException.class, () -> query().limit(0, -1));
+        assertThrows(IllegalArgumentException.class, () -> query().limit(true, () -> 0, () -> -1));
+
+        int size = -1;
+        assertEquals(4, names(query().limit(size > 0, 0, size)).size());
+        assertEquals(4, names(query().limit(true, () -> 0, () -> null)).size());
+        assertEquals(2, names(query().limit(-10, 2)).size());
     }
 }

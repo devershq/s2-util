@@ -244,7 +244,11 @@ List<Product> results = S2Jpql.from(em)
 .limit(keyword != null, 0, 20)  // Paginate only if keyword exists
 ```
 
-A negative `limit` means no limit, so every row is read. Check the range first when the page size comes from the request.
+A negative `limit` throws `IllegalArgumentException` (since 2.2.1; previously every row was read). To read every row, leave out `limit` or pass a condition.
+
+```java
+.limit(size > 0, offset, size)   // every row when size is 0 or less
+```
 
 ---
 
