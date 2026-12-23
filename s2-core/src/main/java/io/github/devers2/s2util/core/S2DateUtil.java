@@ -588,36 +588,18 @@ public class S2DateUtil {
     }
 
     /**
-     * Extracts the local time components from an {@link OffsetDateTime} and formats them.
+     * Formats an {@link OffsetDateTime} with the pattern, keeping its offset (no conversion to UTC).
+     * Offset symbols in the pattern print the offset; without them the result is the local date and time.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * {@link OffsetDateTime}에서 오프셋을 제외한 로컬 시간 부분만을 추출하여 문자열로 변환합니다.
+     * {@link OffsetDateTime}을 그 오프셋 그대로(UTC 로 바꾸지 않고) 패턴에 맞춰 문자열로 변환합니다.
+     * 패턴에 오프셋 기호가 있으면 오프셋을 함께 쓰고, 없으면 지역 일시 문자열이 됩니다.
      *
      * @param offsetDateTime The {@link OffsetDateTime} to format
-     * @param pattern        The pattern (should not contain offset symbols)
-     * @return The formatted string
-     */
-    public static String toDateTimeString(OffsetDateTime offsetDateTime, String pattern) {
-        if (Objects.isNull(offsetDateTime) || pattern == null || pattern.isBlank()) {
-            return null;
-        }
-        // 오프셋을 버리지 않고 그대로 포맷한다(패턴에 XXX 가 있어도 동작, 없으면 이전과 같은 지역 일시 문자열)
-        return toInstantString(offsetDateTime, pattern);
-    }
-
-    /**
-     * Formats an {@link OffsetDateTime} into an absolute instant string (including timezone).
-     *
-     * <p>
-     * <b>[한국어 설명]</b>
-     * </p>
-     * {@link OffsetDateTime} 객체를 지정된 패턴의 문자열로 변환합니다. (오프셋/타임존 정보 포함)
-     *
-     * @param offsetDateTime The {@link OffsetDateTime} to format
-     * @param pattern        The pattern (must include offset symbols like XXX, O, Z)
-     * @return The formatted instant string
+     * @param pattern        The pattern; offset symbols such as XXX, O and Z are optional
+     * @return The formatted string, or {@code null} if the value or pattern is empty or formatting fails
      *         yyyy-MM-dd'T'HH:mm:ssXXX → 2025-10-12T10:00:00+09:00 ('T': ISO 8601 국제표준, 'T' 또는 공백으로 날짜와 시간을 구분)
      *         yyyy-MM-dd HH:mm:ss O → 2025-10-12 10:00:00 GMT+9
      *         O: GMT+9
@@ -631,14 +613,14 @@ public class S2DateUtil {
      *         ZZZZ: GMT+09:00
      *         ZZZZZ: +09:00, Z
      */
-    public static String toInstantString(OffsetDateTime offsetDateTime, String pattern) {
+    public static String toDateTimeString(OffsetDateTime offsetDateTime, String pattern) {
         if (Objects.isNull(offsetDateTime) || pattern == null || pattern.isBlank()) {
             return null;
         }
         try {
             return offsetDateTime.format(formatter(pattern));
         } catch (IllegalArgumentException | DateTimeException e) {
-            // 패턴 오류 처리 (주로 오프셋 기호(XXX)가 빠졌을 때 발생)
+            // 패턴 오류 처리 (잘못된 패턴이거나 OffsetDateTime 에 없는 정보를 요구하는 기호(예: 시간대 ID VV)를 쓸 때)
             if (logger.isDebugEnabled()) {
                 if (S2Util.isKorean()) {
                     logger.debug("OffsetDateTime 문자열 변환에 실패했습니다. {}", e.getMessage());

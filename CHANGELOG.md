@@ -34,6 +34,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 
 - `S2DateUtil.getYearList(Integer, Integer)`: it silently clamped both years to [this year − 100, 9999] (`getYearList(1900, 1905)` returned `[1926]`). Use `IntStream.rangeClosed(start, end).boxed().toList()`.
 - `S2DateUtil.getBirthDayFromResdNo(String, boolean)`: it did not check the date (`991399-…` returned `"991399"`).
+- `S2DateUtil.toInstantString(OffsetDateTime, String)`: despite its name it did not convert to UTC, and `toDateTimeString(OffsetDateTime, String)` did the same thing. Use `toDateTimeString`, whose documentation now describes it correctly (the offset is kept).
 
 ### Fixed
 

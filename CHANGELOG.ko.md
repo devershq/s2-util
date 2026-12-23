@@ -33,6 +33,7 @@
 
 - `S2DateUtil.getYearList(Integer, Integer)` — 두 연도를 [올해 − 100, 9999] 로 조용히 잘랐습니다(`getYearList(1900, 1905)` 가 `[1926]`). `IntStream.rangeClosed(시작, 끝).boxed().toList()` 를 쓰십시오.
 - `S2DateUtil.getBirthDayFromResdNo(String, boolean)` — 날짜가 맞는지 보지 않았습니다(`991399-…` 가 `"991399"`).
+- `S2DateUtil.toInstantString(OffsetDateTime, String)` — 이름과 달리 UTC 로 바꾸지 않았고, `toDateTimeString(OffsetDateTime, String)` 과 같은 일을 했습니다. `toDateTimeString` 을 쓰십시오(문서도 실제 동작인 "오프셋 유지"로 고침).
 
 ### 수정
 
