@@ -261,7 +261,7 @@ public class S2Util {
             if (isStringField && target instanceof Map<?, ?> flatMap && isFlatMapLiteralKey(flatMap, fieldNameStr)
                     && flatMap.containsKey(fieldNameStr)) {
                 Object literal = flatMap.get(fieldNameStr);
-                return cast(literal, castClass, defaultValue, emptyAsDefault);
+                return S2TypeConverter.convert(literal, castClass, defaultValue, emptyAsDefault);
             }
 
             // 0. Dot Notation (Nested Access) & Bracket Notation ([0]) 처리
@@ -411,7 +411,7 @@ public class S2Util {
             return defaultValue; // 실패 시 defaultValue 반환으로 변경 (원본은 value가 null이면 cast에서 처리되지만, 여기서 일관성 위해 직접 반환)
         }
 
-        return cast(value, castClass, defaultValue, emptyAsDefault);
+        return S2TypeConverter.convert(value, castClass, defaultValue, emptyAsDefault);
     }
 
     /** Record·일반 VO 에서 필드 값을 읽을 핸들을 찾는다(결과는 {@link S2Cache#getReader} 가 클래스·필드명마다 보관) */
@@ -1286,7 +1286,7 @@ public class S2Util {
      */
     @SuppressWarnings("null")
     public static <V, T> T cast(V value) {
-        return cast(value, null, null, false);
+        return S2TypeConverter.convert(value, null, null, false);
     }
 
     /**
@@ -1305,7 +1305,7 @@ public class S2Util {
      */
     @SuppressWarnings("null")
     public static <V, T> T cast(V value, Class<T> castClass) {
-        return cast(value, castClass, null, false);
+        return S2TypeConverter.convert(value, castClass, null, false);
     }
 
     /**
@@ -1323,209 +1323,7 @@ public class S2Util {
      * @return The casted object | 형변환된 객체
      */
     public static <V, T> T cast(V value, T defaultValue) {
-        return cast(value, null, defaultValue, true);
-    }
-
-    /**
-     * Performs an intelligent, fail-safe type conversion (Casting).
-     * <p>
-     * Beyond standard casting, this method handles cross-type transformations:
-     * </p>
-     *
-     * <p>
-     * <b>[한국어 설명]</b>
-     * </p>
-     * 대상 객체를 목표 타입으로 지능적으로 형변환(Casting)합니다.
-     * <p>
-     * 단순 캐스팅을 넘어, 타입 간 데이터 변환 및 지능형 파싱 로직을 포함합니다.
-     * </p>
-     *
-     * <ul>
-     * <li><b>Numbers:</b> Conversion between numeric types and from numeric strings (surrounding spaces allowed).
-     * Integer types ({@code Integer}, {@code Long}, {@code Short}, {@code Byte}, {@code BigInteger}) accept only values
-     * that fit exactly: a fraction ({@code 3.7}) or an out-of-range value is a conversion failure, never truncated or
-     * overflowed. {@code BigDecimal} is supported. | 숫자 타입 사이·숫자 문자열(앞뒤 공백 허용) 변환. 정수 타입은 정확히 맞는 값만
-     * 받고, 소수({@code 3.7})·범위 초과는 잘라 내거나 넘치지 않고 변환 실패.</li>
-     * <li><b>Boolean:</b> {@code true}/{@code 1}/{@code on}/{@code yes}/{@code y} and {@code false}/{@code 0}/{@code off}/{@code no}/{@code n}
-     * (case-insensitive); anything else is a conversion failure. | 그 밖의 문자열은 변환 실패.</li>
-     * <li><b>Enum:</b> by constant name. | 상수 이름으로.</li>
-     * <li><b>String:</b> Universal {@code toString()} fallback for target String type.</li>
-     * <li>A conversion failure returns {@code defaultValue} ({@code null} without one). Other unrelated types throw
-     * {@link ClassCastException}. | 변환 실패는 기본값(없으면 null). 그 밖의 관계없는 타입은 ClassCastException.</li>
-     * </ul>
-     *
-     * @param <V>          Input type
-     * @param <T>          Output type
-     * @param value        Input value
-     * @param castClass    Target class (optional if {@code defaultValue} is provided)
-     * @param defaultValue Value to return if input is empty or conversion fails
-     * @return The converted value, or {@code defaultValue} | 변환된 값 또는 {@code defaultValue}
-     */
-    @SuppressWarnings({ "unchecked", "null" })
-    private static <V, T> T cast(V value, Class<T> castClass, T defaultValue, boolean emptyAsDefault) {
-        // 기본값을 준 호출만 빈 값(공백 문자열·빈 컬렉션 등)을 기본값으로 바꾼다. 기본값 없는 호출은 null 만 null
-        if (emptyAsDefault ? isEmpty(value) : value == null) {
-            return defaultValue;
-        }
-
-        // 대상 클래스 결정 (원본 우선순위 유지)
-        Class<T> castCls = null;
-        if (defaultValue != null) {
-            castCls = (Class<T>) defaultValue.getClass();
-        } else if (castClass != null) {
-            castCls = castClass;
-        } else if (value != null) {
-            castCls = (Class<T>) value.getClass();
-        }
-
-        if (castCls == null) {
-            return defaultValue;
-        }
-
-        try {
-            // Fast-Path: 이미 타입 일치 시 즉시 반환
-            if (castCls.isInstance(value)) {
-                return castCls.cast(value);
-            }
-
-            // 정수 타입: 소수점이 있거나 범위를 넘는 값은 잘라 내거나 넘치게 하지 않고 변환 실패(기본값)로 본다 (3.7 → 3, 1e10 → 음수 방지)
-            if (castCls == int.class || castCls == Integer.class) {
-                Long l = toExactLong(value);
-                return l != null && l >= Integer.MIN_VALUE && l <= Integer.MAX_VALUE ? (T) Integer.valueOf(l.intValue()) : defaultValue;
-            }
-            if (castCls == long.class || castCls == Long.class) {
-                Long l = toExactLong(value);
-                return l != null ? (T) l : defaultValue;
-            }
-            if (castCls == short.class || castCls == Short.class) {
-                Long l = toExactLong(value);
-                return l != null && l >= Short.MIN_VALUE && l <= Short.MAX_VALUE ? (T) Short.valueOf(l.shortValue()) : defaultValue;
-            }
-            if (castCls == byte.class || castCls == Byte.class) {
-                Long l = toExactLong(value);
-                return l != null && l >= Byte.MIN_VALUE && l <= Byte.MAX_VALUE ? (T) Byte.valueOf(l.byteValue()) : defaultValue;
-            }
-            if (castCls == float.class || castCls == Float.class) {
-                if (value instanceof Number n) {
-                    return (T) Float.valueOf(n.floatValue());
-                }
-                return (T) Float.valueOf(value.toString().trim());
-            }
-            if (castCls == double.class || castCls == Double.class) {
-                if (value instanceof Number n) {
-                    return (T) Double.valueOf(n.doubleValue());
-                }
-                return (T) Double.valueOf(value.toString().trim());
-            }
-            if (castCls == BigDecimal.class) {
-                BigDecimal d = toBigDecimal(value);
-                return d != null ? (T) d : defaultValue;
-            }
-            if (castCls == java.math.BigInteger.class) {
-                java.math.BigInteger i = toExactBigInteger(toBigDecimal(value));
-                return i != null ? (T) i : defaultValue;
-            }
-            if (castCls == boolean.class || castCls == Boolean.class) {
-                if (value instanceof Boolean b) {
-                    return (T) b;
-                }
-                // 참: true·1·on·yes·y, 거짓: false·0·off·no·n (대소문자 무시, 체크박스 "on"·Y/N 플래그 포함). 그 밖은 변환 실패
-                switch (value.toString().trim().toLowerCase(Locale.ROOT)) {
-                    case "true", "1", "on", "yes", "y":
-                        return (T) Boolean.TRUE;
-                    case "false", "0", "off", "no", "n":
-                        return (T) Boolean.FALSE;
-                    default:
-                        return defaultValue;
-                }
-            }
-            if (castCls.isEnum() && value instanceof CharSequence name) {
-                // 열거형은 상수 이름으로 (없는 이름은 변환 실패)
-                for (T constant : castCls.getEnumConstants()) {
-                    if (((Enum<?>) constant).name().equals(name.toString().trim())) {
-                        return constant;
-                    }
-                }
-                return defaultValue;
-            }
-            // Common-Path: 문자열 및 기타
-            if (castCls == String.class) {
-                return (T) value.toString();
-            }
-
-            // 기타 타입: 직접 캐스트 (불일치 시 ClassCastException throw, 원본 유지)
-            return castCls.cast(value);
-        } catch (NumberFormatException e) {
-            // 숫자 변환 실패 시 기본값 반환 (원본 유지, 로그 없음)
-            return defaultValue;
-        }
-    }
-
-    /**
-     * 정수로 정확히 바꿀 수 있으면 long, 소수점이 있거나 long 범위를 넘거나 숫자가 아니면 null.
-     */
-    private static Long toExactLong(Object value) {
-        if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte) {
-            return ((Number) value).longValue();
-        }
-        BigDecimal d = toBigDecimal(value);
-        if (d == null) {
-            return null;
-        }
-        try {
-            return d.longValueExact();
-        } catch (ArithmeticException e) {
-            return null;
-        }
-    }
-
-    /** 지수 표기로 덧붙일 수 있는 0 의 최대 개수(짧은 "1e9999999" 가 천만 자리 정수가 되지 않도록) */
-    private static final int MAX_EXPONENT_ZEROS = 1000;
-
-    /**
-     * 정수로 정확히 나타낼 수 있는 값만 BigInteger 로. 소수부가 있거나 지수로 0 을 {@link #MAX_EXPONENT_ZEROS} 개보다 많이 붙이면(scale &lt; -MAX_EXPONENT_ZEROS) null.
-     * toBigIntegerExact() 는 "1e-99999999" 처럼 scale 이 큰 값에서 10^scale 을 계산해 수십 초 걸리므로 scale 을 먼저 본다.
-     */
-    private static java.math.BigInteger toExactBigInteger(BigDecimal d) {
-        if (d == null) {
-            return null;
-        }
-        if (d.signum() == 0) {
-            return java.math.BigInteger.ZERO;
-        }
-        // 음수 scale = 지수로 붙는 0 의 개수(지수 없이 적은 정수는 scale 이 0 이라 길이와 상관없이 통과)
-        if (d.scale() < -MAX_EXPONENT_ZEROS) {
-            return null;
-        }
-        if (d.scale() > 0) {
-            // 소수부의 끝 0 을 떼고도 소수부가 남으면 정수가 아님("1.50" → 1.5)
-            d = d.stripTrailingZeros();
-            if (d.scale() > 0) {
-                return null;
-            }
-        }
-        return d.toBigIntegerExact();
-    }
-
-    /**
-     * 숫자·숫자 문자열(앞뒤 공백 허용)을 BigDecimal 로. NaN·무한대·숫자가 아니면 null.
-     */
-    private static BigDecimal toBigDecimal(Object value) {
-        try {
-            if (value instanceof BigDecimal d) {
-                return d;
-            }
-            if (value instanceof java.math.BigInteger i) {
-                return new BigDecimal(i);
-            }
-            if (value instanceof Double || value instanceof Float) {
-                double d = ((Number) value).doubleValue();
-                return Double.isFinite(d) ? BigDecimal.valueOf(d) : null;
-            }
-            return new BigDecimal(value.toString().trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return S2TypeConverter.convert(value, null, defaultValue, true);
     }
 
     /**
