@@ -68,6 +68,24 @@ public class SpringBootAutoConfigurationTest {
     }
 
     @Test
+    void alwaysUseMessageFormatDoesNotBreakValidation() {
+        // spring.messages.always-use-message-format=true 면 Spring 이 {0|을} 을 MessageFormat 으로 읽다 실패한다.
+        // 이전에는 검증이 IllegalArgumentException 으로 끝났다 — 이제 그 메시지만 건너뛰고 내장 문구를 쓴다
+        StaticMessageSource josa = koreanRequiredMessage();
+        josa.setAlwaysUseMessageFormat(true);
+        try (AnnotationConfigApplicationContext ignored = context(Map.of(), josa)) {
+            Assertions.assertEquals(List.of("이름은 필수 입력 항목입니다."), messages(Locale.KOREAN));
+        }
+        // 조사 문법이 없는 템플릿은 MessageFormat 을 지나도 그대로 쓰인다
+        StaticMessageSource plain = new StaticMessageSource();
+        plain.addMessage("valid.err.required", Locale.KOREAN, "{0} 항목을 꼭 입력하세요.");
+        plain.setAlwaysUseMessageFormat(true);
+        try (AnnotationConfigApplicationContext ignored = context(Map.of(), plain)) {
+            Assertions.assertEquals(List.of("이름 항목을 꼭 입력하세요."), messages(Locale.KOREAN));
+        }
+    }
+
+    @Test
     void closingOneContextKeepsTheSettingsOfAnotherLiveContext() {
         // 한 JVM 에 컨텍스트가 여럿(시험 컨텍스트 캐시·부모/자식)일 때, 먼저 만든 컨텍스트를 닫아도
         // 나중 컨텍스트가 설정한 전역 값은 지워지지 않아야 한다

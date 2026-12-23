@@ -51,6 +51,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2DateUtil.toMaxPrecisionTemporal` returned `null` for `java.util.Date`, which its documentation lists. `Date` and `Timestamp` now become a `ZonedDateTime` in the system time zone, `java.sql.Date` the start of its day and `java.sql.Time` a `LocalTime`.
 - `S2JsonUtil.toJson` wrote unpaired surrogates as they were, so they became `?` when the JSON was sent as UTF-8; they are now escaped (`\ud800`).
 - `S2StringUtil.decodeUnicode` read full-width digits as hex digits (`\u００４１` → `A`).
+- With `spring.messages.always-use-message-format=true`, a `MessageSource` message using the postposition syntax (`{0|은}`) ended validation with `IllegalArgumentException`. That message is now skipped (the validation bundle or built-in message is used) and a warning is logged once.
 - `S2DateUtil.dateFormat` turned text with a single-digit month or day into another date (`2024-1-15` → `2024-11-01`), and threw for a `LocalDate` with a time pattern (now 00:00).
 - `S2Util.getValue` returned `null` for `size`/`length` of a `List` (`items.size`).
 - `S2Copier` into a `Map` dropped nested paths (`map("address.city", "city")`) and all but one key when one source was mapped to several keys.

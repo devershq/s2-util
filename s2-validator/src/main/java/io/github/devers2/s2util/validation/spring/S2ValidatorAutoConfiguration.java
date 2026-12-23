@@ -34,6 +34,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 
+import io.github.devers2.s2util.core.S2Util;
+import io.github.devers2.s2util.log.S2LogManager;
+import io.github.devers2.s2util.log.S2Logger;
 import io.github.devers2.s2util.validation.S2MessageResolver;
 import io.github.devers2.s2util.validation.S2Validator;
 
@@ -209,9 +212,36 @@ public class S2ValidatorAutoConfiguration {
          */
         private static S2MessageResolver messageSourceResolver(MessageSource messageSource) {
             return (key, locale) -> {
-                String message = messageSource.getMessage(key, null, null, locale);
+                String message;
+                try {
+                    message = messageSource.getMessage(key, null, null, locale);
+                } catch (IllegalArgumentException e) {
+                    // spring.messages.always-use-message-format=true 면 Spring 이 템플릿을 MessageFormat 으로 읽어 {0|은} 에서 실패한다.
+                    // 검증이 예외로 끝나지 않도록 이 메시지는 건너뛰고 검증 번들·기본 메시지를 쓴다
+                    warnUnparsableMessage(key, e);
+                    return Optional.empty();
+                }
                 return message == null || message.equals(key) ? Optional.empty() : Optional.of(message);
             };
+        }
+
+        private static final java.util.concurrent.atomic.AtomicBoolean UNPARSABLE_WARNED = new java.util.concurrent.atomic.AtomicBoolean();
+
+        private static void warnUnparsableMessage(String key, IllegalArgumentException e) {
+            if (!UNPARSABLE_WARNED.compareAndSet(false, true)) {
+                return;
+            }
+            S2Logger logger = S2LogManager.getLogger(S2ValidatorAutoConfiguration.class);
+            if (S2Util.isKorean()) {
+                logger.warn("MessageSource 가 검증 메시지 '{}' 를 MessageFormat 으로 읽지 못해 검증 번들·기본 메시지를 씁니다({}). "
+                        + "spring.messages.always-use-message-format=true 이면 {0|은} 같은 조사 문법을 쓸 수 없습니다 — 이 설정을 끄거나 "
+                        + "검증 메시지를 s2.validator.bundle 로 분리하십시오. (이 경고는 한 번만 출력)", key, e.getMessage());
+            } else {
+                logger.warn("MessageSource could not read validation message '{}' as a MessageFormat, so the validation bundle or "
+                        + "default message is used ({}). With spring.messages.always-use-message-format=true the postposition "
+                        + "syntax such as {0|은} cannot be used; turn that setting off or move validation messages to "
+                        + "s2.validator.bundle. (logged once)", key, e.getMessage());
+            }
         }
     }
 }
