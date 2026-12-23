@@ -56,6 +56,28 @@ class ValidatorHardeningTest {
     }
 
     @Test
+    void builtValidatorCannotBeChangedThroughItsRuleObjects() {
+        S2Validator<Node> validator = S2Validator.<Node>builder().field("name", "이름")
+                .rule(S2RuleType.REQUIRED).ko("원래 문구")
+                .rule((String v) -> false).ko("원래 람다 문구")
+                .build();
+        S2Rule rule = validator.getFields().get(0).getRules().get(0);
+        S2Field.S2CustomRule<?, Node> custom = validator.getFields().get(0).getCustomRules().get(0);
+
+        assertThrows(IllegalStateException.class, () -> rule.storeMessage("ko", "바뀜"));
+        assertThrows(IllegalStateException.class, () -> rule.ko("바뀜"));
+        assertThrows(IllegalStateException.class, () -> custom.storeMessage("ko", "바뀜"));
+        assertThrows(IllegalStateException.class, () -> custom.includeEmpty());
+        assertThrows(IllegalStateException.class, () -> custom.setIncludeEmpty(true));
+        assertThrows(IllegalStateException.class, () -> custom.setFieldName("other"));
+        assertEquals("원래 문구", rule.getErrorMessageTemplate(java.util.Locale.KOREAN));
+        assertFalse(custom.isIncludeEmpty());
+
+        // 검증기에 넣지 않고 따로 만든 규칙은 그대로 바꿀 수 있다
+        assertEquals("문구", ((S2Rule) new S2Rule(S2RuleType.REQUIRED).ko("문구")).getErrorMessageTemplate(java.util.Locale.KOREAN));
+    }
+
+    @Test
     void eachElementThatIsAnAncestorIsReportedAsCircular() {
         S2Validator<Object> item = S2Validator.builder().field("name", "이름").rule(S2RuleType.REQUIRED).build();
         S2Validator<Node> validator = S2Validator.<Node>builder()

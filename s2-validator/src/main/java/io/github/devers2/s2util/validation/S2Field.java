@@ -131,6 +131,7 @@ public class S2Field<T> {
     public S2Field<T> rule(S2RuleType type, Object value, String errorMessageKey) {
         ensureEditable();
         S2Rule rule = new S2Rule(type, value, errorMessageKey);
+        rule.owner = validator;
         this.rules.add(rule);
         this.currentRule = rule; // Update tracking pointer
         return this;
@@ -255,6 +256,7 @@ public class S2Field<T> {
         ensureEditable();
         String fieldNameStr = this.name != null ? String.valueOf(this.name) : null;
         S2CustomRule<V, T> custom = new S2CustomRule<>(logic, errorMessageKey, fieldNameStr);
+        custom.owner = validator;
         this.customRules.add(custom);
         this.currentRule = custom; // Update tracking pointer
         return this;
@@ -904,8 +906,17 @@ public class S2Field<T> {
         private String fieldName;
         /** 빈 값(null/empty)인 경우에도 람다 검증을 실행할지 여부 */
         private boolean includeEmpty = false;
+        /** 이 규칙이 든 검증기(필드에 넣을 때 정해짐) — build() 뒤에는 규칙 객체를 꺼내도 바꿀 수 없게 한다 */
+        private S2Validator<?> owner;
+
+        private void ensureEditable() {
+            if (owner != null) {
+                owner.ensureNotBuilt();
+            }
+        }
 
         public void setIncludeEmpty(boolean includeEmpty) {
+            ensureEditable();
             this.includeEmpty = includeEmpty;
         }
 
@@ -918,11 +929,13 @@ public class S2Field<T> {
         }
 
         public void setFieldName(String fieldName) {
+            ensureEditable();
             this.fieldName = fieldName;
         }
 
         @Override
         public S2RuleMessageStep includeEmpty() {
+            ensureEditable();
             this.includeEmpty = true;
             return this;
         }
@@ -991,6 +1004,7 @@ public class S2Field<T> {
          */
         @Override
         public S2RuleMessageStep storeMessage(String language, String template) {
+            ensureEditable();
             if (language != null && !language.isBlank() && template != null) {
                 this.messageTemplates.put(language, template);
             }

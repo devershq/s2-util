@@ -19,6 +19,7 @@
 - **`S2Cache.resolve` 의 `expiryMs` 는 값을 저장한 때부터 셉니다**(Caffeine·경량 캐시 모두). 이전에는 마지막으로 읽은 때부터 세어, 만료 시간보다 자주 읽는 값은 만료되지 않고 원본이 바뀌어도 옛 값이 계속 나왔습니다. 자주 읽는 값도 이제 만료 시간마다 다시 읽습니다. `S2OptimisticCache(int, long)`·`SimpleCacheAdapter(int, long, boolean)`·`CaffeineCacheAdapter.createBuilder`/`createCache` 의 만료 시간도 같습니다. 만료를 쓰지 않는 캐시(0)는 그대로입니다.
 - **조건(`when`)의 값이 숫자면 크기로 비교합니다** — `when("rate", 1)` 은 `1`·`1.0`·`"1.00"` 과 같습니다(서버·브라우저 같음). 이전에는 글자로 비교해, 서버 값이 `Double 1.0`·`BigDecimal 1.00` 이면 브라우저가 막는 조건부 필수를 서버가 건너뛰었습니다. 문자열 값은 지금처럼 글자로 비교합니다(`"01"` 과 `"1"` 은 다름).
 - `S2Copier` 로 `Map` 에 복사할 때 `exclude` 가 `map` 으로 바꾼 대상 키에도 적용됩니다. 이전에는 원본 이름만 봐서 제외한 키가 들어갔습니다.
+- **`build()` 한 검증기의 규칙 객체도 바꿀 수 없습니다** — `getFields().get(i).getRules().get(j).storeMessage(…)`·`ko(…)` 와 람다 규칙의 `setIncludeEmpty`·`setFieldName` 등이 `IllegalStateException` 을 냅니다. 이전에는 공유 검증기의 메시지와 빈 값 검사 여부가 모든 요청에서 바뀌었습니다. 문구는 `build()` 전에 정하십시오.
 
 ### 수정
 

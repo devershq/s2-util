@@ -116,6 +116,9 @@ public class S2Rule implements S2RuleMessageStep {
     /** Whether this is the shared {@link #required()} instance, which must not be modified | 수정하면 안 되는 공유 {@link #required()} 인스턴스인지 */
     private boolean shared;
 
+    /** 이 규칙이 든 검증기(필드에 넣을 때 정해짐) — build() 뒤에는 규칙 객체를 꺼내도 바꿀 수 없게 한다 */
+    S2Validator<?> owner;
+
     /**
      * Constructs a new rule with the specified type.
      *
@@ -193,12 +196,16 @@ public class S2Rule implements S2RuleMessageStep {
      * @param language Language code (e.g., "ko", "en") | 언어 코드 (예: "ko", "en")
      * @param template Message template (e.g., "{0} is required.") | 메시지 템플릿 (예: "{0|은} 필수 입력 항목입니다.")
      * @return This rule instance for chaining | 체이닝을 위한 현재 규칙 인스턴스
+     * @throws IllegalStateException if the validator that owns this rule has been built | 이 규칙이 든 검증기가 이미 build() 된 경우
      */
     @Override
     public S2RuleMessageStep storeMessage(String language, String template) {
         if (shared) {
             throw new UnsupportedOperationException(
                     "S2Rule.required() is shared and cannot be modified; create new S2Rule(S2RuleType.REQUIRED) instead.");
+        }
+        if (owner != null) {
+            owner.ensureNotBuilt();
         }
         if (language != null && !language.isBlank() && template != null) {
             this.messageTemplates.put(language, template);

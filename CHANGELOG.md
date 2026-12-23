@@ -20,6 +20,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - **`expiryMs` of `S2Cache.resolve` now counts from when the value was stored** (Caffeine and the lightweight cache). Previously it counted from the last read, so a value read more often than its expiry never expired and stayed stale after its source changed. Frequently read values are now reloaded once per expiry period. The expiry of `S2OptimisticCache(int, long)`, `SimpleCacheAdapter(int, long, boolean)` and `CaffeineCacheAdapter.createBuilder`/`createCache` changed the same way. Caches without expiry (0) are unchanged.
 - **A numeric condition value (`when`) compares by magnitude** — `when("rate", 1)` equals `1`, `1.0` and `"1.00"` on the server and in the browser. Previously it compared text, so with a server value of `Double 1.0` or `BigDecimal 1.00` the server skipped a conditional `REQUIRED` that the browser enforced. Text values still compare as text (`"01"` and `"1"` differ).
 - When `S2Copier` copies into a `Map`, `exclude` also applies to target keys renamed with `map`. Previously only the source name was checked, so an excluded key was copied.
+- **Rule objects of a built validator can no longer be changed** — `getFields().get(i).getRules().get(j).storeMessage(…)`/`ko(…)` and `setIncludeEmpty`/`setFieldName` of lambda rules throw `IllegalStateException`. Previously they changed the messages and the empty-value handling of a shared validator for every request. Set messages before `build()`.
 
 ### Fixed
 
