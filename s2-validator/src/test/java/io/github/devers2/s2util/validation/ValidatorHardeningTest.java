@@ -78,6 +78,29 @@ class ValidatorHardeningTest {
     }
 
     @Test
+    void booleanModeStopsAtTheFirstInvalidRowLikeAPlainField() {
+        java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            rows.add(java.util.Map.of("qty", i));
+        }
+        java.util.Map<String, Object> data = java.util.Map.of("rows", rows);
+        java.util.List<Object> checked = new java.util.ArrayList<>();
+        java.util.function.Predicate<Integer> atMostOne = qty -> {
+            checked.add(qty);
+            return qty <= 1;
+        };
+        assertFalse(S2Validator.of(data, false).field("rows[].qty").rule(atMostOne).validate());
+        assertEquals(java.util.List.of(0, 1, 2), checked);
+
+        // 오류를 모으는 검증은 모든 행을 본다
+        checked.clear();
+        S2ValidationResult all = S2Validator.<java.util.Map<String, Object>>builder().field("rows[].qty").rule(atMostOne).build()
+                .validateAll(data);
+        assertEquals(5, checked.size());
+        assertEquals(java.util.Set.of("rows[2].qty", "rows[3].qty", "rows[4].qty"), all.toMap().keySet());
+    }
+
+    @Test
     void eachElementThatIsAnAncestorIsReportedAsCircular() {
         S2Validator<Object> item = S2Validator.builder().field("name", "이름").rule(S2RuleType.REQUIRED).build();
         S2Validator<Node> validator = S2Validator.<Node>builder()

@@ -1075,11 +1075,17 @@ public class S2Validator<T> {
          * @return The new chain | 새 체인
          */
         private List<S2Validator<?>> withOuterValidator() {
-            List<S2Validator<?>> chain = new ArrayList<>(outerValidators.size() + 1);
-            chain.add(config);
-            chain.addAll(outerValidators);
-            return chain;
+            if (innerValidators == null) {
+                List<S2Validator<?>> chain = new ArrayList<>(outerValidators.size() + 1);
+                chain.add(config);
+                chain.addAll(outerValidators);
+                innerValidators = chain;
+            }
+            return innerValidators;
         }
+
+        /** {@link #withOuterValidator()} 의 결과 — 목록의 행마다 다시 만들지 않는다 */
+        private List<S2Validator<?>> innerValidators;
 
         /**
          * Returns {@code first} followed by {@link #outerTargets} (the context chain seen from one level deeper).
@@ -1088,9 +1094,13 @@ public class S2Validator<T> {
          * @return The new chain | 새 체인
          */
         private List<Object> withOuter(Object first) {
-            List<Object> chain = new ArrayList<>(outerTargets.size() + 1);
+            return prepend(first, outerTargets);
+        }
+
+        private static List<Object> prepend(Object first, List<Object> rest) {
+            List<Object> chain = new ArrayList<>(rest.size() + 1);
             chain.add(first);
-            chain.addAll(outerTargets);
+            chain.addAll(rest);
             return chain;
         }
 
@@ -1138,44 +1148,30 @@ public class S2Validator<T> {
             try {
                 stopRequested = false;
                 var isAllValid = true;
-                var currentLocale = locale != null ? locale : getDefaultLocale();
+                var pass = new Pass(errorHandler, locale != null ? locale : getDefaultLocale(), visited, depth);
 
-                // 1단계: [] 와일드카드가 포함된 필드들을 prefix별로 그룹화
-                Map<String, List<S2Field<?>>> wildcardGroups = new java.util.LinkedHashMap<>();
-
-                for (var field : config.fields) {
-                    if (field == null)
-                        continue;
-                    String fieldName = String.valueOf(field.getName());
-
-                    // [] 패턴 감지
-                    if (fieldName.contains("[]")) {
-                        // prefix 추출 (예: "items[].name" -> "items")
-                        int bracketIndex = fieldName.indexOf("[]");
-                        String prefix = fieldName.substring(0, bracketIndex);
-
-                        wildcardGroups.computeIfAbsent(prefix, k -> new java.util.ArrayList<>()).add(field);
-                    }
-                }
-
-                // 2단계: 선언 순서대로 처리한다 — 와일드카드 그룹은 그 그룹의 첫 필드가 선언된 위치에서 행별로 처리
-                // (이전에는 와일드카드 그룹을 일반 필드보다 먼저 처리해 오류 순서가 선언 순서와 달랐다)
-                Set<String> processedGroups = new java.util.HashSet<>();
+                // 선언 순서대로 처리한다 — 와일드카드 그룹(같은 컬렉션의 items[].a, items[].b …)은 그 그룹의 첫 필드가 선언된 위치에서
+                // 행별로 처리 (이전에는 와일드카드 그룹을 일반 필드보다 먼저 처리해 오류 순서가 선언 순서와 달랐다)
+                Set<String> processedGroups = null;
                 for (var field : config.fields) {
                     if (field == null)
                         continue;
                     String declaredName = String.valueOf(field.getName());
-                    if (declaredName.contains("[]")) {
-                        String groupPrefix = declaredName.substring(0, declaredName.indexOf("[]"));
-                        if (processedGroups.add(groupPrefix)) {
-                            isAllValid &= processWildcardGroup(groupPrefix, wildcardGroups.get(groupPrefix), target,
-                                    errorHandler, currentLocale, visited, depth);
+                    int bracketIndex = declaredName.indexOf("[]");
+                    boolean valid = true;
+                    if (bracketIndex >= 0) {
+                        // prefix 추출 (예: "items[].name" -> "items")
+                        String prefix = declaredName.substring(0, bracketIndex);
+                        if (processedGroups == null) {
+                            processedGroups = new java.util.HashSet<>();
                         }
-                        continue;
+                        if (processedGroups.add(prefix)) {
+                            valid = processWildcardGroup(prefix, target, pass);
+                        }
+                    } else if (field.shouldValidate(target, -1, outerTargets)) {
+                        valid = validateField(field, declaredName, target, pass);
                     }
-                    if (!field.shouldValidate(target, -1, outerTargets))
-                        continue;
-                    if (!validateField(field, target, errorHandler, currentLocale, visited, depth)) {
+                    if (!valid) {
                         isAllValid = false;
                         if (stopRequested)
                             return false;
@@ -1187,239 +1183,209 @@ public class S2Validator<T> {
             }
         }
 
-        /** 다음 필드로 진행하지 말아야 할 때(불리언 모드에서 첫 오류) validateField 가 세운다 */
+        /** 한 번의 실행 내내 같은 값들 */
+        private record Pass(Consumer<S2ValidationError> errorHandler, Locale locale, Set<Object> visited, int depth) {}
+
+        /** 더 진행하지 말아야 할 때(불리언 모드에서 첫 오류) {@link #report} 가 세운다 */
         private boolean stopRequested;
 
-        /** 와일드카드 그룹 하나(같은 컬렉션의 items[].a, items[].b …)를 행별로 검증 */
-        private boolean processWildcardGroup(String collectionPrefix, List<S2Field<?>> groupFields, T target,
-                Consumer<S2ValidationError> errorHandler, Locale currentLocale, java.util.Set<Object> visited, int depth) {
-            boolean isAllValid = true;
-            // 컬렉션 값 가져오기
-            Object collectionValue = S2Util.getValue(target, collectionPrefix);
+        /** 오류 하나를 알린다. 불리언 모드(처리기 없음·예외 없음)면 {@link #stopRequested} 를 세운다 */
+        private void report(Pass pass, S2ValidationError error) {
+            if (!reportError(pass.errorHandler(), error, config.failFastWithException)) {
+                stopRequested = true;
+            }
+        }
 
-            if (collectionValue instanceof Iterable<?> it) {
-                int idx = 0;
-                for (Object item : it) {
-                    // A missing element (index gap) is not a row, like the client | 빈 요소(인덱스 빈칸)는 클라이언트와 같이 행으로 보지 않음
-                    if (item != null) {
-                        isAllValid &= processWildcardItem(item, collectionPrefix, idx, groupFields, target,
-                                errorHandler, currentLocale, visited, depth);
-                    }
-                    idx++;
+        /** 와일드카드 그룹 하나를 행별로 검증 */
+        private boolean processWildcardGroup(String collectionPrefix, T target, Pass pass) {
+            // 같은 컬렉션의 필드들. "items[].name" 이면 행에서 읽을 이름은 "name", "tags[]" 면 ""(요소 자체)
+            Map<S2Field<T>, String> groupFields = new java.util.LinkedHashMap<>();
+            for (var field : config.fields) {
+                String name = field == null ? "" : String.valueOf(field.getName());
+                if (name.startsWith(collectionPrefix) && name.indexOf("[]") == collectionPrefix.length()) {
+                    String suffix = name.substring(collectionPrefix.length() + 2);
+                    groupFields.put(field, suffix.startsWith(".") ? suffix.substring(1) : suffix);
                 }
-            } else if (collectionValue != null && collectionValue.getClass().isArray()) {
-                int len = java.lang.reflect.Array.getLength(collectionValue);
-                for (int i = 0; i < len; i++) {
-                    Object item = java.lang.reflect.Array.get(collectionValue, i);
-                    if (item == null) {
+            }
+
+            boolean isAllValid = true;
+            List<Object> rowOuter = withOuter(target);
+            int index = -1;
+            for (Object item : rowsOf(S2Util.getValue(target, collectionPrefix))) {
+                index++;
+                // A missing element (index gap) is not a row, like the client | 빈 요소(인덱스 빈칸)는 클라이언트와 같이 행으로 보지 않음
+                if (item == null) {
+                    continue;
+                }
+                String rowPath = collectionPrefix + "[" + index + "]"; // 에러 경로: items[0].name 형식
+                for (var entry : groupFields.entrySet()) {
+                    S2Field<T> field = entry.getKey();
+                    String suffix = entry.getValue();
+                    if (!field.shouldValidate(target, index, outerTargets)) {
                         continue;
                     }
-                    isAllValid &= processWildcardItem(item, collectionPrefix, i, groupFields, target,
-                            errorHandler, currentLocale, visited, depth);
+                    // item에서 실제 값 추출. 요소 자체면 빈 값도 그대로 넘긴다
+                    boolean itself = S2Util.isEmpty(suffix);
+                    Object rawValue = itself ? item : S2Util.getValue(item, suffix);
+                    Object value = !itself && S2Util.isEmpty(rawValue) ? null : rawValue;
+                    if (!validateValue(field, pathOf(rowPath, suffix), rawValue, value, item, rowOuter, target, pass)) {
+                        isAllValid = false;
+                        if (stopRequested)
+                            return false;
+                    }
                 }
             }
             return isAllValid;
         }
 
-        /**
-         * 일반 필드(와일드카드가 아닌 필드) 하나를 검증한다. 불리언 모드(처리기 없음·예외 없음)에서 첫 오류가 나면
-         * {@link #stopRequested} 를 세워 run 이 더 진행하지 않게 한다.
-         */
-        private boolean validateField(S2Field<T> field, T target, Consumer<S2ValidationError> errorHandler,
-                Locale currentLocale, java.util.Set<Object> visited, int depth) {
-            boolean isAllValid = true;
-            String fieldName = String.valueOf(field.getName());
-
+        /** 일반 필드(와일드카드가 아닌 필드) 하나를 검증한다 */
+        private boolean validateField(S2Field<T> field, String fieldName, T target, Pass pass) {
             // 규칙은 저장될 원래 값으로 판정(공백만인 값의 길이 상한), 그 밖의 처리는 이전처럼 빈 값을 null 로 본다
-            Object rawFieldValue = S2Util.getValue(target, fieldName);
-            Object fieldValue = S2Util.isEmpty(rawFieldValue) ? null : rawFieldValue;
-            if (rawFieldValue == null) {
+            Object rawValue = S2Util.getValue(target, fieldName);
+            if (rawValue == null) {
                 // 대상 클래스에 없는 필드명(오타 등)은 항상 빈 값이 되므로 한 번 경고
                 S2PropertyCheck.warnIfMissing(target, fieldName);
             }
-            var fieldLabel = field.getLabel(currentLocale);
+            return validateValue(field, fieldName, rawValue, S2Util.isEmpty(rawValue) ? null : rawValue, target, outerTargets,
+                    target, pass);
+        }
+
+        /**
+         * 값 하나를 그 필드의 모든 규칙으로 검증한다(일반 필드와 와일드카드 행이 함께 쓴다).
+         *
+         * @param path       오류 경로(name, items[0].name)
+         * @param rawValue   저장될 원래 값 — 내장 규칙이 판정
+         * @param value      빈 값을 null 로 본 값 — 람다 규칙·하위 검증기가 받음
+         * @param owner      값을 가진 객체(일반 필드는 대상 객체, 와일드카드는 행)
+         * @param ownerOuter owner 의 바깥 객체들(가까운 순서)
+         * @param target     이 검증기의 대상 객체
+         */
+        private boolean validateValue(S2Field<T> field, String path, Object rawValue, Object value, Object owner,
+                List<Object> ownerOuter, T target, Pass pass) {
+            boolean isAllValid = true;
+            Locale locale = pass.locale();
+            String label = field.getLabel(locale);
             var rules = field.getRules();
             var customRules = field.getCustomRules();
 
+            // 규칙이 없으면 필수 입력으로 본다
             if (rules.isEmpty() && customRules.isEmpty()) {
                 var requiredCheck = S2Rule.required();
-                if (requiredCheck.isInvalid(fieldValue, target)) {
+                if (requiredCheck.isInvalid(value, owner)) {
                     isAllValid = false;
-                    if (!reportError(
-                            errorHandler, new S2ValidationError(
-                                    fieldName,
-                                    requiredCheck.getErrorMessageKey(),
-                                    new Object[] { fieldLabel },
-                                    field.getErrorMessage(requiredCheck, currentLocale)),
-                            config.failFastWithException))
-                        return stop();
+                    report(pass, new S2ValidationError(path, requiredCheck.getErrorMessageKey(), new Object[] { label },
+                            field.getErrorMessage(requiredCheck, locale)));
                 }
             }
+
             for (var rule : rules) {
+                if (stopRequested)
+                    return false;
                 if (rule.getRuleType() == S2RuleType.NESTED || rule.getRuleType() == S2RuleType.EACH) {
+                    // 하위 검증기가 보는 바깥 객체는 값을 가진 객체(행) → 그 바깥 순서
                     if (rule.getCheckValue() instanceof S2Validator<?> sub) {
                         @SuppressWarnings("unchecked")
                         S2Validator<Object> subObj = (S2Validator<Object>) sub;
-                        boolean[] stop = { false };
-                        if (!runSubValidator(rule, subObj, fieldValue, fieldName, fieldLabel, withOuter(target),
-                                errorHandler, currentLocale, visited, depth, stop)) {
-                            isAllValid = false;
-                            if (stop[0])
-                                return stop();
-                        }
+                        isAllValid &= runSubValidator(rule, subObj, value, path, label, prepend(owner, ownerOuter), pass);
                     }
-                    continue;
-                }
-
-                if (!rule.isValidIn(rawFieldValue, target, outerTargets)) {
+                } else if (!rule.isValidIn(rawValue, owner, ownerOuter)) {
                     isAllValid = false;
                     Object criterion = field.resolveMessageCriterion(rule, outerValidators);
-                    var args = S2Util.isNotEmpty(criterion)
-                            ? new Object[] { fieldLabel, criterion }
-                            : new Object[] { fieldLabel };
-                    if (!reportError(
-                            errorHandler, new S2ValidationError(
-                                    fieldName,
-                                    rule.getErrorMessageKey(),
-                                    args,
-                                    field.getErrorMessage(rule, currentLocale, outerValidators)),
-                            config.failFastWithException))
-                        return stop();
+                    var args = S2Util.isNotEmpty(criterion) ? new Object[] { label, criterion } : new Object[] { label };
+                    report(pass, new S2ValidationError(path, rule.getErrorMessageKey(), args,
+                            field.getErrorMessage(rule, locale, outerValidators)));
                 }
             }
+
             for (var customCheck : customRules) {
-                if (customCheck.isInvalid(fieldValue, target)) {
+                if (stopRequested)
+                    return false;
+                boolean invalid;
+                try {
+                    // BiPredicate 의 두 번째 인자는 행이 아니라 루트 객체 (선언 타입 BiPredicate<V, T> 와 MANUAL 5-3)
+                    invalid = customCheck.isInvalid(value, target);
+                } catch (S2RuleExecutionException e) {
+                    // Re-throw with the concrete row path (items[0].qty) instead of the declared name (items[].qty). | 선언 이름(items[].qty) 대신 실제 행 경로(items[0].qty)로 다시 던짐
+                    throw path.equals(e.getFieldName()) ? e : new S2RuleExecutionException(path, e.getCause());
+                }
+                if (invalid) {
                     isAllValid = false;
-                    if (!reportError(
-                            errorHandler, new S2ValidationError(
-                                    fieldName,
-                                    customCheck.getErrorMessageKey(),
-                                    null,
-                                    field.getErrorMessage(customCheck, currentLocale)),
-                            config.failFastWithException))
-                        return stop();
+                    report(pass, new S2ValidationError(path, customCheck.getErrorMessageKey(), null,
+                            field.getErrorMessage(customCheck, locale)));
                 }
             }
             return isAllValid;
         }
 
-        private boolean stop() {
-            stopRequested = true;
-            return false;
-        }
-
         /**
-         * NESTED·EACH 하위 검증기 실행(일반 필드와 와일드카드 행이 함께 쓴다). 반환은 유효 여부이며, 불리언 모드(처리기 없음·예외 없음)에서
-         * 더 진행하지 않아야 하는 오류가 나면 stop[0] 을 true 로 한다.
+         * NESTED·EACH 하위 검증기 실행. 반환은 유효 여부.
          *
          * @param path     오류 경로(items[0].address 등) | error path
          * @param subOuter 하위 검증기가 볼 바깥 객체들(가까운 순서) | outer objects for the sub-validator
          */
         private boolean runSubValidator(S2Rule rule, S2Validator<Object> subObj, Object value, String path, String label,
-                List<Object> subOuter, Consumer<S2ValidationError> errorHandler, Locale locale,
-                java.util.Set<Object> visited, int depth, boolean[] stop) {
-            boolean valid = true;
-
+                List<Object> subOuter, Pass pass) {
+            if (value == null) {
+                return true;
+            }
             // [순환 참조 체크 - Set 기반 객체 인스턴스 추적]
             // 동일한 객체가 이미 검증 경로에 있으면 순환 참조로 판단
-            if (value != null && visited.contains(value)) {
-                if (!reportError(errorHandler, circularReferenceError(path, label, locale),
-                        config.failFastWithException))
-                    stop[0] = true;
+            if (pass.visited().contains(value)) {
+                report(pass, circularReferenceError(path, label, pass.locale()));
                 return false;
             }
 
             // Guard against stack overflow on very deep (acyclic) object graphs. | 매우 깊은(순환이 아닌) 객체 그래프에서 스택 오버플로를 막음
-            if (value != null && depth >= MAX_NESTED_DEPTH) {
-                valid = false;
-                if (!reportError(
-                        errorHandler, new S2ValidationError(
-                                path,
-                                MAX_DEPTH_KEY,
-                                new Object[] { label, MAX_NESTED_DEPTH },
-                                systemMessage(MAX_DEPTH_KEY,
-                                        "{0}의 중첩 깊이가 최대 {1}단계를 초과했습니다.",
-                                        "{0} exceeds the maximum nesting depth of {1}.",
-                                        locale, label, MAX_NESTED_DEPTH)),
-                        config.failFastWithException))
-                    stop[0] = true;
+            if (pass.depth() >= MAX_NESTED_DEPTH) {
+                report(pass, new S2ValidationError(
+                        path,
+                        MAX_DEPTH_KEY,
+                        new Object[] { label, MAX_NESTED_DEPTH },
+                        systemMessage(MAX_DEPTH_KEY,
+                                "{0}의 중첩 깊이가 최대 {1}단계를 초과했습니다.",
+                                "{0} exceeds the maximum nesting depth of {1}.",
+                                pass.locale(), label, MAX_NESTED_DEPTH)));
                 return false;
             }
 
             if (rule.getRuleType() == S2RuleType.NESTED) {
-                if (value != null) {
-                    boolean subOk = runAt(path, subObj, value, subOuter, errorHandler, locale, visited, depth);
-                    if (!subOk)
-                        valid = false;
+                return runAt(path, subObj, value, subOuter, pass);
+            }
+
+            // EACH
+            boolean valid = true;
+            int index = -1;
+            for (Object item : rowsOf(value)) {
+                index++;
+                if (item == null) {
+                    // A missing element (index gap) is not a row, like the client | 빈 요소(인덱스 빈칸)는 클라이언트와 같이 행으로 보지 않음
+                    continue;
                 }
-            } else { // EACH
-                if (value instanceof Iterable<?> it) {
-                    int idx = 0;
-                    for (Object item : it) {
-                        final int finalIdx = idx;
-                        if (item == null) {
-                            // A missing element (index gap) is not a row, like the client | 빈 요소(인덱스 빈칸)는 클라이언트와 같이 행으로 보지 않음
-                            idx++;
-                            continue;
-                        }
-                        // 요소가 검증 경로의 조상과 같은 객체면 순환 참조(하위 실행은 방문한 객체를 그냥 통과시키므로 여기서 보고)
-                        if (visited.contains(item)) {
-                            valid = false;
-                            if (!reportError(errorHandler,
-                                    circularReferenceError(path + "[" + finalIdx + "]", label, locale),
-                                    config.failFastWithException)) {
-                                stop[0] = true;
-                                return false;
-                            }
-                            idx++;
-                            continue;
-                        }
-                        boolean subOk = runAt(path + "[" + finalIdx + "]", subObj, item, subOuter, errorHandler, locale, visited,
-                                depth);
-                        if (!subOk)
-                            valid = false;
-                        idx++;
-                    }
-                } else if (value != null && value.getClass().isArray()) {
-                    int len = java.lang.reflect.Array.getLength(value);
-                    for (int i = 0; i < len; i++) {
-                        final int finalIdx = i;
-                        Object item = java.lang.reflect.Array.get(value, i);
-                        if (item == null) {
-                            continue;
-                        }
-                        if (visited.contains(item)) {
-                            valid = false;
-                            if (!reportError(errorHandler,
-                                    circularReferenceError(path + "[" + finalIdx + "]", label, locale),
-                                    config.failFastWithException)) {
-                                stop[0] = true;
-                                return false;
-                            }
-                            continue;
-                        }
-                        boolean subOk = runAt(path + "[" + finalIdx + "]", subObj, item, subOuter, errorHandler, locale, visited,
-                                depth);
-                        if (!subOk)
-                            valid = false;
-                    }
+                String itemPath = path + "[" + index + "]";
+                // 요소가 검증 경로의 조상과 같은 객체면 순환 참조(하위 실행은 방문한 객체를 그냥 통과시키므로 여기서 보고)
+                if (pass.visited().contains(item)) {
+                    valid = false;
+                    report(pass, circularReferenceError(itemPath, label, pass.locale()));
+                    if (stopRequested)
+                        return false;
+                    continue;
                 }
+                valid &= runAt(itemPath, subObj, item, subOuter, pass);
             }
             return valid;
         }
 
         /** 하위 검증기를 객체 하나에 실행한다. 하위의 오류와 커스텀 규칙 예외의 필드 이름 앞에 {@code path} 를 붙인다 */
-        private boolean runAt(String path, S2Validator<Object> subObj, Object value, List<Object> subOuter,
-                Consumer<S2ValidationError> errorHandler, Locale locale, java.util.Set<Object> visited, int depth) {
+        private boolean runAt(String path, S2Validator<Object> subObj, Object value, List<Object> subOuter, Pass pass) {
             try {
                 return subObj.run(
                         value,
                         (S2ValidationError err) -> reportError(
-                                errorHandler,
+                                pass.errorHandler(),
                                 new S2ValidationError(pathOf(path, err.fieldName()), err.errorCode(), err.errorArgs(),
                                         err.defaultMessage()),
                                 config.failFastWithException),
-                        locale, visited, depth + 1, subOuter, withOuterValidator());
+                        pass.locale(), pass.visited(), pass.depth() + 1, subOuter, withOuterValidator());
             } catch (S2RuleExecutionException e) {
                 throw new S2RuleExecutionException(pathOf(path, e.getFieldName()), e.getCause());
             }
@@ -1429,131 +1395,19 @@ public class S2Validator<T> {
             return S2Util.isEmpty(fieldName) ? parent : parent + "." + fieldName;
         }
 
-        /**
-         * 와일드카드 필드 그룹의 각 아이템을 검증한다.
-         *
-         * @param item             검증할 아이템 (컬렉션의 요소)
-         * @param collectionPrefix 컬렉션 prefix (예: "items")
-         * @param index            현재 인덱스
-         * @param groupFields      같은 prefix를 공유하는 필드들
-         * @param target           원본 검증 대상 객체
-         * @param errorHandler     에러 핸들러
-         * @param locale           로케일
-         * @return 모든 필드가 유효하면 true
-         */
-        private boolean processWildcardItem(
-                Object item,
-                String collectionPrefix,
-                int index,
-                List<S2Field<?>> groupFields,
-                T target,
-                Consumer<S2ValidationError> errorHandler,
-                Locale locale,
-                java.util.Set<Object> visited,
-                int depth) {
-            boolean isValid = true;
-
-            for (S2Field<?> field : groupFields) {
-                if (!field.shouldValidate(target, index, outerTargets)) {
-                    continue;
-                }
-
-                String fullFieldName = String.valueOf(field.getName());
-
-                // "items[].name" -> "name" 추출
-                int bracketIndex = fullFieldName.indexOf("[]");
-                String suffix = fullFieldName.substring(bracketIndex + 2);
-                if (suffix.startsWith(".")) {
-                    suffix = suffix.substring(1);
-                }
-
-                // item에서 실제 값 추출
-                Object rawFieldValue = S2Util.isEmpty(suffix) ? item : S2Util.getValue(item, suffix);
-                Object fieldValue = S2Util.isEmpty(suffix) || !S2Util.isEmpty(rawFieldValue) ? rawFieldValue : null;
-                String fieldLabel = field.getLabel(locale);
-                List<S2Rule> rules = field.getRules();
-                var customRules = field.getCustomRules(); // Use var for type inference
-
-                // 에러 경로: items[0].name 형식
-                String errorPath = collectionPrefix + "[" + index + "]" + (S2Util.isEmpty(suffix) ? "" : "." + suffix);
-
-                // 기본 REQUIRED 검증
-                if (rules.isEmpty() && customRules.isEmpty()) {
-                    var requiredCheck = S2Rule.required();
-                    if (requiredCheck.isInvalid(fieldValue, item)) {
-                        isValid = false;
-                        reportError(
-                                errorHandler, new S2ValidationError(
-                                        errorPath,
-                                        requiredCheck.getErrorMessageKey(),
-                                        new Object[] { fieldLabel },
-                                        field.getErrorMessage(requiredCheck, locale)),
-                                config.failFastWithException);
-                    }
-                }
-
-                // 일반 규칙 검증
-                for (S2Rule rule : rules) {
-                    // 행의 하위 객체·목록(items[].address 등)도 하위 검증기로 검증한다 — 이전에는 조용히 건너뛰었다.
-                    // 하위 검증기가 보는 바깥 객체는 행 → 루트 → 그 바깥 순서
-                    if (rule.getRuleType() == S2RuleType.NESTED || rule.getRuleType() == S2RuleType.EACH) {
-                        if (rule.getCheckValue() instanceof S2Validator<?> sub) {
-                            @SuppressWarnings("unchecked")
-                            S2Validator<Object> subObj = (S2Validator<Object>) sub;
-                            List<Object> rowOuter = new ArrayList<>(outerTargets.size() + 2);
-                            rowOuter.add(item);
-                            rowOuter.add(target);
-                            rowOuter.addAll(outerTargets);
-                            if (!runSubValidator(rule, subObj, fieldValue, errorPath, fieldLabel, rowOuter, errorHandler,
-                                    locale, visited, depth, new boolean[1])) {
-                                isValid = false;
-                            }
-                        }
-                        continue;
-                    }
-
-                    if (!rule.isValidIn(rawFieldValue, item, withOuter(target))) {
-                        isValid = false;
-                        Object criterion = field.resolveMessageCriterion(rule, outerValidators);
-                        var args = S2Util.isNotEmpty(criterion)
-                                ? new Object[] { fieldLabel, criterion }
-                                : new Object[] { fieldLabel };
-                        reportError(
-                                errorHandler, new S2ValidationError(
-                                        errorPath,
-                                        rule.getErrorMessageKey(),
-                                        args,
-                                        field.getErrorMessage(rule, locale, outerValidators)),
-                                config.failFastWithException);
-                    }
-                }
-
-                // 커스텀 규칙 검증
-                for (S2CustomRule<?, ?> customCheck : customRules) {
-                    @SuppressWarnings("unchecked")
-                    S2CustomRule<Object, Object> typedCheck = (S2CustomRule<Object, Object>) customCheck;
-                    boolean invalid;
-                    try {
-                        // BiPredicate 의 두 번째 인자는 행이 아니라 루트 객체 (선언 타입 BiPredicate<V, T> 와 MANUAL 5-3)
-                        invalid = typedCheck.isInvalid(fieldValue, target);
-                    } catch (S2RuleExecutionException e) {
-                        // Re-throw with the concrete row path (items[0].qty) instead of the declared name (items[].qty). | 선언 이름(items[].qty) 대신 실제 행 경로(items[0].qty)로 다시 던짐
-                        throw new S2RuleExecutionException(errorPath, e.getCause());
-                    }
-                    if (invalid) {
-                        isValid = false;
-                        reportError(
-                                errorHandler, new S2ValidationError(
-                                        errorPath,
-                                        customCheck.getErrorMessageKey(),
-                                        null,
-                                        field.getErrorMessage(customCheck, locale)),
-                                config.failFastWithException);
-                    }
-                }
+        /** 컬렉션·배열의 요소들. 목록이 아니면 행이 없는 것으로 본다 */
+        private static Iterable<?> rowsOf(Object value) {
+            if (value instanceof Iterable<?> iterable) {
+                return iterable;
             }
-
-            return isValid;
+            if (value instanceof Object[] array) {
+                return Arrays.asList(array);
+            }
+            if (value != null && value.getClass().isArray()) {
+                return java.util.stream.IntStream.range(0, java.lang.reflect.Array.getLength(value))
+                        .mapToObj(i -> java.lang.reflect.Array.get(value, i)).toList();
+            }
+            return List.of();
         }
 
     }

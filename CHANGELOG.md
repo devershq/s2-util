@@ -22,6 +22,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - When `S2Copier` copies into a `Map`, `exclude` also applies to target keys renamed with `map`. Previously only the source name was checked, so an excluded key was copied.
 - **Rule objects of a built validator can no longer be changed** — `getFields().get(i).getRules().get(j).storeMessage(…)`/`ko(…)` and `setIncludeEmpty`/`setFieldName` of lambda rules throw `IllegalStateException`. Previously they changed the messages and the empty-value handling of a shared validator for every request. Set messages before `build()`.
 - `s2.validator.js`: validating a large form with lists inside lists no longer takes time proportional to the square of the row count (1,000 rows: about 80 ms → 6 ms). Live validation (`data-s2-live`) judges only the rules that lead to the edited field. The results are the same.
+- Validation that only asks for the result (`S2Validator.of(target, false)…validate()`) stops at the first error in `items[].x` rows too, like plain fields. Previously it ran every rule, including lambdas, of the remaining rows after the result was decided.
 
 ### Fixed
 
