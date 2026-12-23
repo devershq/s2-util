@@ -12,6 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import io.github.devers2.s2util.json.S2JsonException;
+import io.github.devers2.s2util.json.S2JsonUtil;
 
 /**
  * {@link S2Validator#fromJson(String)}: exported rules read back to an equivalent validator, definition-only keys work,
@@ -63,6 +64,23 @@ public class FromJsonTest {
         String exported = sample().getRulesJson(Locale.KOREAN);
         S2Validator<Map<String, Object>> read = S2Validator.fromJson(exported);
         Assertions.assertEquals(exported, read.getRulesJson(Locale.KOREAN));
+    }
+
+    @Test
+    void decimalCriteriaReadBackExactly() {
+        // 이전에는 double 로 읽어 1.50 → 1.5(메시지가 바뀜), 17자리 값은 다른 값이 되었다
+        S2Validator<Map<String, Object>> original = S2Validator.<Map<String, Object>>builder()
+                .field("rate", "비율").rule(S2RuleType.MIN_VALUE, new java.math.BigDecimal("1.50"))
+                .field("amount", "금액").rule(S2RuleType.MAX_VALUE, new java.math.BigDecimal("12345678901234567.5"))
+                .when("rate", S2Operator.GTE, new java.math.BigDecimal("0.10"))
+                .build();
+        String exported = original.getRulesJson(Locale.KOREAN);
+        S2Validator<Map<String, Object>> read = S2Validator.fromJson(exported);
+        Assertions.assertEquals(exported, read.getRulesJson(Locale.KOREAN));
+        Map<String, Object> over = Map.of("rate", "2", "amount", "12345678901234567.6");
+        Assertions.assertFalse(read.validateAll(over).isValid());
+        Assertions.assertTrue(read.validateAll(Map.of("rate", "2", "amount", "12345678901234567.5")).isValid());
+        Assertions.assertEquals(exported, S2Validator.fromJson(exported, (S2JsonUtil.Feature[]) null).getRulesJson(Locale.KOREAN));
     }
 
     @Test

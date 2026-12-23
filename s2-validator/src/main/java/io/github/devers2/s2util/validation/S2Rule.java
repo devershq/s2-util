@@ -1057,8 +1057,9 @@ public class S2Rule implements S2RuleMessageStep {
      * Rejects numeric criteria that can never be evaluated consistently, at rule creation time.
      * <p>
      * MIN_VALUE/MAX_VALUE need a finite plain decimal number: NaN/Infinity make every comparison false and are
-     * serialized as invalid JSON, which disables client validation for the whole form. Length and byte rules need an
-     * integer, otherwise validation fails later with {@link NumberFormatException}.
+     * serialized as invalid JSON, which disables client validation for the whole form. Length, byte and size rules need
+     * a non-negative integer, otherwise validation fails later with {@link NumberFormatException} or a negative limit
+     * rejects every value.
      * </p>
      *
      * <p>
@@ -1067,8 +1068,8 @@ public class S2Rule implements S2RuleMessageStep {
      * 일관되게 평가할 수 없는 숫자 기준값을 규칙 생성 시점에 거부합니다.
      * <p>
      * MIN_VALUE/MAX_VALUE 는 유한한 일반 십진수가 필요합니다. NaN/Infinity 는 모든 비교를 false 로 만들고 올바르지 않은 JSON 으로
-     * 직렬화되어 폼 전체의 클라이언트 검증을 끕니다. 길이·바이트 규칙은 정수가 필요하며, 아니면 검증 시점에
-     * {@link NumberFormatException}으로 실패합니다.
+     * 직렬화되어 폼 전체의 클라이언트 검증을 끕니다. 길이·바이트·개수 규칙은 0 이상의 정수가 필요하며, 아니면 검증 시점에
+     * {@link NumberFormatException}으로 실패하거나 음수 상한이 모든 값을 거부합니다.
      * </p>
      *
      * @param ruleType   The rule type | 규칙 타입
@@ -1085,11 +1086,17 @@ public class S2Rule implements S2RuleMessageStep {
                 }
             }
             case LENGTH, MIN_LENGTH, MAX_LENGTH, MIN_BYTE, MAX_BYTE, MIN_SIZE, MAX_SIZE -> {
+                int criterion;
                 try {
-                    toIntCriterion(checkValue);
+                    criterion = toIntCriterion(checkValue);
                 } catch (NumberFormatException e) {
                     throw new IllegalArgumentException(
                             "[S2Rule] " + ruleType + " requires an integer criterion, but was: " + checkValue, e);
+                }
+                // 음수 길이·개수는 MAX 규칙이면 모든 값을 거부하고 MIN 규칙이면 아무것도 검사하지 않는 설정 실수
+                if (criterion < 0) {
+                    throw new IllegalArgumentException(
+                            "[S2Rule] " + ruleType + " requires a non-negative integer criterion, but was: " + checkValue);
                 }
             }
             default -> {

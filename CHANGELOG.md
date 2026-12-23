@@ -25,6 +25,8 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - Validation that only asks for the result (`S2Validator.of(target, false)…validate()`) stops at the first error in `items[].x` rows too, like plain fields. Previously it ran every rule, including lambdas, of the remaining rows after the result was decided.
 - `S2Util.getValue` reads values of plain objects and records 3 to 6 times faster (the getter found for each class and field name is kept).
 - **`S2Jpql.limit` throws `IllegalArgumentException` for a negative row count.** Previously it read every row, so a request value of `size=-1` was enough to load the whole table. To read every row, leave out `limit` or pass a condition, as in `limit(size > 0, offset, size)`.
+- **A negative length, byte or size criterion is rejected when the rule is created** (`IllegalArgumentException`, also from `fromJson`). Previously `rule(MAX_LENGTH, -1)` was accepted and rejected every value, and a negative `MIN_…` checked nothing. The build plugin reports negative literals too.
+- `S2Validator.fromJson` reads decimal numbers as `BigDecimal`. Previously it read them as `double`, so `1.50` became `1.5` in messages and values with more than 15-16 significant digits changed.
 
 ### Deprecated
 

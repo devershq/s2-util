@@ -201,6 +201,9 @@ final class CriterionCheck {
         }
     }
 
+    /** 음수 길이·개수 기준값(실행 시 규칙 생성에서 IllegalArgumentException) */
+    private static final String NEGATIVE_INTEGER = "0 이상의 정수 기준값이 필요합니다. 받은 값: ";
+
     /** 리터럴 기준값이 규칙에 맞지 않으면 이유를, 맞거나 리터럴이 아니면 null 을 반환 | Why a literal criterion does not fit, or null */
     private String literalProblem(CriterionKind kind, Expression value) {
         if (!isLiteral(value)) {
@@ -212,12 +215,14 @@ final class CriterionCheck {
                 // 정수 리터럴은 컴파일된 값으로 본다(0x10·0b1010·010 도 실행 시에는 String.valueOf(값) 이라 정상)
                 Long integral = integralValue(value);
                 if (integral != null) {
-                    yield integral >= Integer.MIN_VALUE && integral <= Integer.MAX_VALUE ? null
-                            : "정수(int 범위) 기준값이 필요합니다. 받은 값: " + value;
+                    yield integral < Integer.MIN_VALUE || integral > Integer.MAX_VALUE
+                            ? "정수(int 범위) 기준값이 필요합니다. 받은 값: " + value
+                            : integral < 0 ? NEGATIVE_INTEGER + value : null;
                 }
                 try {
-                    Integer.parseInt(text.trim());
-                    yield value instanceof CharLiteralExpr ? "정수 기준값이 필요합니다." : null;
+                    int parsed = Integer.parseInt(text.trim());
+                    yield value instanceof CharLiteralExpr ? "정수 기준값이 필요합니다."
+                            : parsed < 0 ? NEGATIVE_INTEGER + value : null;
                 } catch (NumberFormatException e) {
                     yield "정수 기준값이 필요합니다(예: 10 또는 \"10\"). 받은 값: " + value;
                 }

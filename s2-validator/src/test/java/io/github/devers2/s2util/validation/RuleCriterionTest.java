@@ -43,6 +43,19 @@ public class RuleCriterionTest {
     }
 
     @Test
+    void negativeLengthByteAndSizeCriteriaAreRejectedAtCreation() {
+        // 이전에는 MAX_LENGTH -1 이 생성되어 모든 값을 거부했다
+        for (S2RuleType type : new S2RuleType[] { S2RuleType.LENGTH, S2RuleType.MIN_LENGTH, S2RuleType.MAX_LENGTH,
+                S2RuleType.MIN_BYTE, S2RuleType.MAX_BYTE, S2RuleType.MIN_SIZE, S2RuleType.MAX_SIZE }) {
+            Assertions.assertThrows(IllegalArgumentException.class, () -> new S2Rule(type, -1), type.name());
+            Assertions.assertThrows(IllegalArgumentException.class, () -> new S2Rule(type, " -1 "), type.name());
+            Assertions.assertDoesNotThrow(() -> new S2Rule(type, 0), type.name());
+        }
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> S2Validator.fromJson("{\"schemaVersion\":1,\"fields\":[{\"name\":\"x\",\"rules\":[{\"type\":\"MAX_LENGTH\",\"value\":-1}]}]}"));
+    }
+
+    @Test
     void integerCriterionWithSurroundingWhitespaceIsAcceptedAtCreationAndValidation() {
         // Creation and validation parse the same way, so " 5" never passes creation and then fails at validation. | 생성과 판정이 같은 방식으로 파싱하므로 " 5"가 생성은 통과하고 판정에서 실패하는 일이 없음
         for (S2RuleType type : new S2RuleType[] { S2RuleType.LENGTH, S2RuleType.MIN_LENGTH, S2RuleType.MAX_LENGTH,

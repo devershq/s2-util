@@ -1552,6 +1552,10 @@ public class S2Validator<T> {
      * <li><b>Condition:</b> {@code field}, {@code op} ({@link S2Operator} name, default {@code EQ}), {@code value}. The
      * outer array is OR, each inner array is AND.</li>
      * <li>Custom lambda rules cannot be defined in JSON (they are code).</li>
+     * <li>Decimal numbers are read exactly as {@link java.math.BigDecimal} ({@code 1.50} stays {@code 1.50}).</li>
+     * <li>JSON exported by {@link #getRulesJson(Locale)} holds the messages and labels already resolved for one locale;
+     * read back, they become fixed messages in that language. Keep rules meant for several languages in the
+     * {@code messages}/{@code key} form instead.</li>
      * <li>For rules written by hand in a configuration file, pass {@link S2JsonUtil.Feature#JSON5} to accept JSON5
      * (single quotes, unquoted keys, comments, trailing commas).</li>
      * </ul>
@@ -1570,6 +1574,9 @@ public class S2Validator<T> {
      * <li><b>조건:</b> {@code field}, {@code op}({@link S2Operator} 이름, 기본 {@code EQ}), {@code value}. 바깥 배열은 OR, 안쪽 배열은
      * AND 입니다.</li>
      * <li>커스텀 람다 규칙은 코드이므로 JSON 으로 정의할 수 없습니다.</li>
+     * <li>소수는 {@link java.math.BigDecimal}로 정확히 읽습니다({@code 1.50}은 {@code 1.50} 그대로).</li>
+     * <li>{@link #getRulesJson(Locale)}이 내보낸 JSON 에는 한 로케일로 이미 정한 메시지·라벨이 들어 있어, 다시 읽으면 그 언어의 고정
+     * 메시지가 됩니다. 여러 언어로 쓸 규칙은 {@code messages}·{@code key} 형식으로 두십시오.</li>
      * <li>설정 파일에 사람이 직접 쓰는 규칙은 {@link S2JsonUtil.Feature#JSON5}를 넘겨 JSON5(작은따옴표, 따옴표 없는 키, 주석, 끝 쉼표)로
      * 받을 수 있습니다.</li>
      * </ul>

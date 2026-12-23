@@ -24,6 +24,8 @@
 - 결과만 묻는 검증(`S2Validator.of(대상, false)…validate()`)은 `items[].x` 행에서도 첫 오류에서 멈춥니다(일반 필드와 같음). 이전에는 결과가 정해진 뒤에도 남은 행의 람다 규칙까지 모두 실행했습니다.
 - `S2Util.getValue` 가 일반 객체·레코드의 값을 3~6배 빠르게 읽습니다(클래스와 필드 이름마다 찾은 getter 를 보관).
 - **`S2Jpql.limit` 에 음수 행 수를 주면 `IllegalArgumentException` 이 납니다.** 이전에는 제한 없이 모든 행을 읽어, 요청 값 `size=-1` 만으로 전체 조회가 될 수 있었습니다. 모든 행을 읽으려면 `limit` 을 부르지 않거나 `limit(size > 0, offset, size)` 처럼 조건을 주십시오.
+- **음수 길이·바이트·개수 기준값은 규칙을 만들 때 거부합니다**(`IllegalArgumentException`, `fromJson` 도 같음). 이전에는 `rule(MAX_LENGTH, -1)` 이 만들어져 모든 값을 거부했고, 음수 `MIN_…` 은 아무것도 검사하지 않았습니다. 빌드 플러그인도 음수 리터럴을 오류로 알립니다.
+- `S2Validator.fromJson` 이 소수를 `BigDecimal` 로 읽습니다. 이전에는 `double` 로 읽어 메시지의 `1.50` 이 `1.5` 가 되고, 유효숫자 15~16자리를 넘는 값은 다른 값이 되었습니다.
 
 ### 지원 종료 예정
 

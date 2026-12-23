@@ -64,7 +64,11 @@ final class S2RulesJsonReader {
      * @return The validator | 검증기
      */
     static <T> S2Validator<T> read(String json, S2JsonUtil.Feature... features) {
-        Map<String, Object> root = S2JsonUtil.parseObject(json, features);
+        // 소수 기준값을 double 로 읽으면 1.50 → 1.5, 16자리를 넘는 값은 다른 값이 된다 — 서버 비교와 같은 BigDecimal 로 읽는다
+        S2JsonUtil.Feature[] given = features != null ? features : new S2JsonUtil.Feature[0];
+        S2JsonUtil.Feature[] withDecimals = java.util.Arrays.copyOf(given, given.length + 1);
+        withDecimals[given.length] = S2JsonUtil.Feature.USE_BIG_DECIMAL_FOR_FLOATS;
+        Map<String, Object> root = S2JsonUtil.parseObject(json, withDecimals);
         checkKeys(root, ROOT_KEYS, "$");
         Object version = root.get("schemaVersion");
         if (!(version instanceof Long v)) {
