@@ -105,24 +105,26 @@ public class S2ThreadUtil {
      */
     private static final MethodHandle VIRTUAL_EXECUTOR_MH;
 
+    private static final PoolSize POOL_SIZE = PoolSize.of(Integer.getInteger("s2.thread.core_pool_size"),
+            Integer.getInteger("s2.thread.max_pool_size"), Runtime.getRuntime().availableProcessors());
+
     /**
      * The core number of threads to keep in the pool (Platform Thread environment only).
      * Configurable via system property {@code s2.thread.core_pool_size}.
      */
-    private static final int CORE_POOL_SIZE = Integer.getInteger("s2.thread.core_pool_size",
-            Runtime.getRuntime().availableProcessors());
+    private static final int CORE_POOL_SIZE = POOL_SIZE.core();
 
     /**
      * The maximum number of threads allowed in the pool (Platform Thread environment only).
      * Configurable via system property {@code s2.thread.max_pool_size}.
      */
-    private static final int MAX_POOL_SIZE = Integer.getInteger("s2.thread.max_pool_size", CORE_POOL_SIZE * 2);
+    private static final int MAX_POOL_SIZE = POOL_SIZE.max();
 
     /**
      * The capacity of the task queue (Platform Thread environment only).
      * Configurable via system property {@code s2.thread.queue_capacity}.
      */
-    private static final int QUEUE_CAPACITY = Integer.getInteger("s2.thread.queue_capacity", 1000);
+    private static final int QUEUE_CAPACITY = Math.max(1, Integer.getInteger("s2.thread.queue_capacity", 1000));
 
     /**
      * Whether virtual threads are used when the JVM supports them. Set system property
@@ -206,6 +208,18 @@ public class S2ThreadUtil {
         DEFAULT_FACTORY = defaultFactory;
         PLATFORM_FACTORY = platformFactory;
         VIRTUAL_EXECUTOR_MH = virtualExecutorMh;
+    }
+
+    /**
+     * 공용 플랫폼 스레드 풀의 크기. ThreadPoolExecutor 가 받지 않는 조합(최대 &lt; 코어, 최대 0)을 고쳐, 최대만 코어 수보다 작게
+     * 설정해도 그 최대를 지키며 동작하게 한다.
+     */
+    record PoolSize(int core, int max) {
+        static PoolSize of(Integer core, Integer max, int processors) {
+            int wantedCore = Math.max(0, core != null ? core : processors);
+            int effectiveMax = Math.max(1, max != null ? max : wantedCore * 2);
+            return new PoolSize(Math.min(wantedCore, effectiveMax), effectiveMax);
+        }
     }
 
     private S2ThreadUtil() {

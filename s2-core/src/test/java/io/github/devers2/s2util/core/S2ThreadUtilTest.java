@@ -274,4 +274,14 @@ class S2ThreadUtilTest {
         closer.join(5000);
         assertEquals("done", running.get(5, TimeUnit.SECONDS)); // 하던 작업은 끝까지 한다
     }
+
+    @Test
+    void poolSizeIsAlwaysAcceptedByThreadPoolExecutor() {
+        assertEquals(new S2ThreadUtil.PoolSize(8, 16), S2ThreadUtil.PoolSize.of(null, null, 8)); // 기본: 코어 수, 두 배
+        assertEquals(new S2ThreadUtil.PoolSize(2, 2), S2ThreadUtil.PoolSize.of(null, 2, 8)); // 최대만 코어 수보다 작게
+        assertEquals(new S2ThreadUtil.PoolSize(4, 4), S2ThreadUtil.PoolSize.of(10, 4, 8));
+        assertEquals(new S2ThreadUtil.PoolSize(3, 6), S2ThreadUtil.PoolSize.of(3, null, 8));
+        assertEquals(new S2ThreadUtil.PoolSize(0, 1), S2ThreadUtil.PoolSize.of(0, null, 8));
+        assertEquals(new S2ThreadUtil.PoolSize(0, 1), S2ThreadUtil.PoolSize.of(-1, -1, 8));
+    }
 }

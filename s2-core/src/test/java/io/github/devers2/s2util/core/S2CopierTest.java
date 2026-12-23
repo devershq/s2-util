@@ -354,4 +354,39 @@ class S2CopierTest {
         // exclude 는 대상 이름 — 매핑한 키도 뺀다
         assertFalse(S2Copier.from(source).map("name", "n1").exclude("n1").to(new HashMap<String, Object>()).containsKey("n1"));
     }
+
+    public static class LinkedParent {
+        public String name;
+        public LinkedParent self;
+        public List<LinkedChild> children = new ArrayList<>();
+    }
+
+    public static class LinkedChild {
+        public LinkedParent parent;
+    }
+
+    public static class LinkedDto {
+        public List<LinkedChild> children;
+    }
+
+    @Test
+    void deepCopyPointsBackReferencesAtTheTarget() {
+        LinkedParent source = new LinkedParent();
+        source.name = "p";
+        source.self = source;
+        LinkedChild child = new LinkedChild();
+        child.parent = source;
+        source.children.add(child);
+
+        LinkedParent copied = S2Copier.from(source).deep().to(new LinkedParent());
+        assertSame(copied, copied.self);
+        assertNotSame(child, copied.children.get(0));
+        assertSame(copied, copied.children.get(0).parent);
+
+        // 대상이 다른 타입이면 parent 자리에 넣을 수 없으므로 원본 타입의 복사본을 가리킨다
+        LinkedParent parentCopy = S2Copier.from(source).deep().to(LinkedDto.class).children.get(0).parent;
+        assertNotSame(source, parentCopy);
+        assertEquals("p", parentCopy.name);
+        assertSame(parentCopy, parentCopy.children.get(0).parent);
+    }
 }

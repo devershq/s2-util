@@ -325,6 +325,11 @@ public class S2Copier<S> {
         var fields = copyFields(S2Cache.getRealClass(target));
         // Create a new visited map for deep copy tracking
         var visited = new IdentityHashMap<Object, Object>();
+        // 원본을 되가리키는 참조(자식의 parent 등)는 또 하나의 복사본이 아니라 대상을 가리키게 한다. 대상이 다른 타입(DTO)이면 그 자리에
+        // 넣을 수 없으므로 원본 타입으로 따로 복사한다
+        if (S2Cache.getRealClass(source).isInstance(target)) {
+            visited.put(source, target);
+        }
 
         for (var field : fields) {
             var targetFieldName = field.getName();
@@ -744,9 +749,15 @@ public class S2Copier<S> {
         return same != null ? same : new LinkedHashMap<>(Math.max(16, (int) (source.size() / 0.75f) + 1));
     }
 
-    /** 공개 기본 생성자가 있으면 새 인스턴스, 없거나 실패하면 null (JDK 내부 불변 컬렉션 등) */
+    /**
+     * 공개 기본 생성자가 있으면 새 인스턴스, 없거나 실패하면 null (JDK 내부 불변 컬렉션 등).
+     * Hibernate 컬렉션(PersistentBag 등)은 공개 기본 생성자가 있어도 세션·내용이 없는 껍데기라 쓰지 않는다(일반 컬렉션으로 복사).
+     */
     @SuppressWarnings("unchecked")
     private static <T> T tryNewInstance(Class<?> type, Class<?> expected) {
+        if (type.getName().startsWith("org.hibernate.")) {
+            return null;
+        }
         try {
             Constructor<?> constructor = type.getConstructor();
             if (!Modifier.isPublic(type.getModifiers()) || Modifier.isAbstract(type.getModifiers())) {
@@ -836,10 +847,16 @@ public class S2Copier<S> {
                     logSkipped(name, e);
                 }
                 if (value != null && !S2Cache.toWrapper(type).isInstance(value)) {
+                    Exception failure = null;
                     try {
                         value = S2Util.cast(value, type);
                     } catch (ClassCastException e) {
                         value = null;
+                        failure = e;
+                    }
+                    if (value == null) {
+                        logSkipped(name, failure != null ? failure
+                                : new IllegalArgumentException("the value cannot be converted to " + type.getName()));
                     }
                 }
             }
