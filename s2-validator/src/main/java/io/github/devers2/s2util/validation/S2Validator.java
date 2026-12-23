@@ -451,12 +451,12 @@ public class S2Validator<T> {
         // --- Rule Step ---
         @Override
         public S2ValueChain<T> rule(S2RuleType type) {
-            return (S2ValueChain<T>) rule(type, null, null);
+            return rule(type, null, null);
         }
 
         @Override
         public S2ValueChain<T> rule(S2RuleType type, Object value) {
-            return (S2ValueChain<T>) rule(type, value, null);
+            return rule(type, value, null);
         }
 
         @Override
@@ -467,7 +467,7 @@ public class S2Validator<T> {
 
         @Override
         public <V> S2ValueChain<T> rule(Predicate<V> logic) {
-            return (S2ValueChain<T>) rule(logic, null);
+            return rule(logic, null);
         }
 
         @Override
@@ -1756,16 +1756,6 @@ public class S2Validator<T> {
     }
 
     /**
-     * Removes the message resolver.
-     *
-     * <p>
-     * <b>[한국어 설명]</b>
-     * </p>
-     * 메시지 조회기를 해제합니다.
-     *
-     * @since 2.0.0
-     */
-    /**
      * Returns the message resolver consulted before the validation bundle, or {@code null} if none is set.
      *
      * <p>
@@ -1779,6 +1769,16 @@ public class S2Validator<T> {
         return S2Validator.messageResolver;
     }
 
+    /**
+     * Removes the message resolver.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 메시지 조회기를 해제합니다.
+     *
+     * @since 2.0.0
+     */
     public static void resetMessageResolver() {
         S2Validator.messageResolver = null;
     }

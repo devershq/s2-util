@@ -594,4 +594,39 @@ class S2CoreUtilFixesTest {
         assertEquals(java.math.BigInteger.valueOf(150), S2JsonUtil.fromJson("1.50e2", java.math.BigInteger.class,
                 S2JsonUtil.Feature.USE_BIG_DECIMAL_FOR_FLOATS));
     }
+
+    @Test
+    void toJsonRejectsMapKeysThatCollideAndKeepsUnpairedSurrogates() {
+        Map<Object, Object> mixed = new java.util.LinkedHashMap<>();
+        mixed.put(1, "a");
+        mixed.put("1", "b");
+        // 이전에는 {"1":"a","1":"b"} 처럼 같은 키를 두 번 썼다
+        org.junit.jupiter.api.Assertions.assertThrows(S2JsonException.class, () -> S2JsonUtil.toJson(mixed));
+        Map<Object, Object> distinct = new java.util.LinkedHashMap<>();
+        distinct.put(1, "a");
+        distinct.put("2", "b");
+        assertEquals("{\"1\":\"a\",\"2\":\"b\"}", S2JsonUtil.toJson(distinct));
+        // 짝 없는 서로게이트는 이스케이프(UTF-8 로 보내도 값이 남음), 짝이 맞는 이모지는 그대로
+        assertEquals("\"\\ud800x\"", S2JsonUtil.toJson("\ud800x"));
+        assertEquals("\"\\udc00\"", S2JsonUtil.toJson("\udc00"));
+        assertEquals("\"😀\"", S2JsonUtil.toJson("😀"));
+        assertEquals("\ud800x", S2JsonUtil.parse(S2JsonUtil.toJson("\ud800x")));
+    }
+
+    @Test
+    void decodeUnicodeAcceptsOnlyAsciiHexDigits() {
+        assertEquals("A", S2StringUtil.decodeUnicode("\\u0041"));
+        // 전각 숫자는 16진수가 아니므로 그대로 둔다(이전에는 'A')
+        assertEquals("\\u００４１", S2StringUtil.decodeUnicode("\\u００４１"));
+    }
+
+    @Test
+    void primitiveWrapperMapsAreReadOnly() {
+        assertEquals(int.class, S2Cache.WRAPPER_TO_PRIMITIVE_MAP.get(Integer.class));
+        assertEquals(Integer.class, S2Cache.PRIMITIVE_TO_WRAPPER_MAP.get(int.class));
+        org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
+                () -> S2Cache.WRAPPER_TO_PRIMITIVE_MAP.put(String.class, int.class));
+        org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
+                () -> S2Cache.PRIMITIVE_TO_WRAPPER_MAP.clear());
+    }
 }

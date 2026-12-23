@@ -444,6 +444,7 @@ public class S2OptimisticCache<K, V> {
         // 1. 키·항목·접근 순서를 스냅샷으로 복사(이후 값이 바뀌어도 정렬에 영향 없음)
         int capacity = cache.size() + 16;
         Object[] keys = new Object[capacity];
+        @SuppressWarnings({ "unchecked", "rawtypes" }) // 제네릭 배열은 raw 타입으로만 만들 수 있음
         CacheEntry<V>[] entries = new CacheEntry[capacity];
         long[] epochs = new long[capacity];
         int count = 0;

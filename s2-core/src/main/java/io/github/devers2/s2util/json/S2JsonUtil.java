@@ -266,8 +266,10 @@ public final class S2JsonUtil {
      * @param value    The value (supported types in the class documentation) | 값 (지원 타입은 클래스 설명 참고)
      * @param features Optional features ({@link Feature#ALLOW_NON_NUMERIC_NUMBERS}) | 선택 기능
      * @return The JSON text | JSON 문자열
-     * @throws S2JsonException If the value contains an unsupported type, a circular reference or NaN/Infinity | 지원하지
-     *                         않는 타입, 순환 참조, NaN/Infinity 가 있는 경우
+     * @throws S2JsonException If the value contains an unsupported type, a circular reference, NaN/Infinity, or map
+     *                         keys of different types that write the same JSON key ({@code 1} and {@code "1"}) | 지원하지
+     *                         않는 타입, 순환 참조, NaN/Infinity, 같은 JSON 키가 되는 다른 타입의 Map 키({@code 1}과 {@code "1"})가
+     *                         있는 경우
      * @apiNote
      *
      *          <pre>{@code
@@ -588,8 +590,19 @@ public final class S2JsonUtil {
         private void writeMap(StringBuilder sb, Map<?, ?> map, int depth) {
             sb.append('{');
             boolean first = true;
+            // 문자열이 아닌 키가 섞이면 1 과 "1" 이 같은 JSON 키가 될 수 있다 — 그때만 이미 쓴 키를 기억한다
+            Set<String> written = null;
+            for (Object key : map.keySet()) {
+                if (!(key instanceof String)) {
+                    written = new java.util.HashSet<>();
+                    break;
+                }
+            }
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 String key = mapKey(entry.getKey());
+                if (written != null && !written.add(key)) {
+                    throw error("Duplicate map key \"" + key + "\" (keys of different types write the same JSON key)");
+                }
                 if (!first) {
                     sb.append(',');
                 }
@@ -697,7 +710,7 @@ public final class S2JsonUtil {
         }
     }
 
-    /** Writes a JSON string literal; also escapes U+2028/U+2029 so the output can be embedded in a script. | JSON 문자열 리터럴 기록. 스크립트에 넣을 수 있도록 U+2028/U+2029 도 이스케이프 */
+    /** Writes a JSON string literal; also escapes U+2028/U+2029 so the output can be embedded in a script, and unpaired surrogates so they survive UTF-8 encoding. | JSON 문자열 리터럴 기록. 스크립트에 넣을 수 있도록 U+2028/U+2029 도, UTF-8 인코딩에서 사라지지 않도록 짝 없는 서로게이트도 이스케이프 */
     private static void writeString(StringBuilder sb, String s) {
         sb.append('"');
         for (int i = 0; i < s.length(); i++) {
@@ -716,6 +729,11 @@ public final class S2JsonUtil {
                 case '&' -> sb.append("\\u0026");
                 default -> {
                     if (c < 0x20 || c == '\u2028' || c == '\u2029') {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                        sb.append(c).append(s.charAt(++i)); // 짝이 맞는 서로게이트 쌍(이모지 등)은 그대로
+                    } else if (Character.isSurrogate(c)) {
+                        // 짝 없는 서로게이트는 UTF-8 로 인코딩하면 '?' 가 되므로 이스케이프해 값을 보존
                         sb.append(String.format("\\u%04x", (int) c));
                     } else {
                         sb.append(c);

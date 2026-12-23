@@ -79,13 +79,12 @@ public class S2Field<T> {
     /** List of custom lambda-based validation rules */
     private final List<S2CustomRule<?, T>> customRules = new ArrayList<>();
     /**
-     * Grouped conditional statements.
+     * List of grouped conditions that determine whether this field should be validated.
      * <p>
      * - Inner list (List&lt;S2Condition&gt;) represents <b>AND</b> relationships.
      * - Outer list represents <b>OR</b> relationships between these groups.
      * </p>
      */
-    /** List of grouped conditions that determine whether this field should be validated */
     private final List<List<S2Condition>> conditionGroups = new ArrayList<>();
     /** Pointer to the most recently added rule for subsequent message configuration */
     private S2RuleMessageStep currentRule;

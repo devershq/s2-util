@@ -69,6 +69,12 @@ public class S2StringUtil {
      * <b>Performance Tip:</b> This method is significantly faster than {@link String#replaceAll(String, String)}
      * because it uses pre-compiled patterns from {@link S2Cache}.
      * </p>
+     * <p>
+     * As with {@link String#replaceAll(String, String)}, {@code $n} and {@code \} in the replacement are group
+     * references and escapes ({@code "$5"} without group 5 throws {@link IndexOutOfBoundsException}); wrap literal text
+     * with {@link java.util.regex.Matcher#quoteReplacement(String)}. An invalid regex returns the source unchanged and
+     * logs a warning.
+     * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
@@ -76,6 +82,11 @@ public class S2StringUtil {
      * 주어진 정규표현식과 일치하는 모든 부분을 새로운 문자열로 치환합니다.
      * <p>
      * 표준 {@code String.replaceAll()} 대비 내부적으로 캐싱된 패턴을 활용하므로 반복 호출 시 성능이 우수합니다.
+     * </p>
+     * <p>
+     * {@link String#replaceAll(String, String)}과 같이 치환 문자열의 {@code $n}·{@code \}는 그룹 참조·이스케이프입니다(그룹 5 가
+     * 없는데 {@code "$5"}를 넣으면 {@link IndexOutOfBoundsException}). 글자 그대로 넣으려면
+     * {@link java.util.regex.Matcher#quoteReplacement(String)}으로 감싸십시오. 잘못된 정규식이면 원본을 그대로 돌려주고 경고 로그를 남깁니다.
      * </p>
      *
      * @param source      The original string
@@ -397,36 +408,6 @@ public class S2StringUtil {
 
         return sb.toString();
     }
-
-    /**
-     * Automatically completes and attaches the appropriate Korean postposition (Josa) to a word.
-     * <p>
-     * By providing any single postposition from a pair (e.g., "이", "가", "을", "를", "은", "는", "로", "으로"),
-     * this method identifies the corresponding postposition group and automatically selects the grammatically
-     * correct postposition based on whether the preceding word ends with a final consonant (batchim).
-     * For example, passing "이" will result in "사과가" for "사과" and "책이" for "책".
-     * Includes specialized logic for the "ㄹ" batchim exception (e.g., "서울로", "총괄로" instead of "서울으로").
-     * </p>
-     *
-     * <p>
-     * <b>[한국어 설명]</b>
-     * </p>
-     * 단어 뒤에 붙을 조사를 마지막 글자의 받침 유무에 따라 자동으로 완성하여 결합합니다.
-     * <p>
-     * 관련된 조사 중 하나의 조사(예: "이", "가", "을", "를", "은", "는", "로", "으로" 등)만 넘겨주면,
-     * 앞 단어의 받침 유무를 분석하여 해당 조사군 중 알맞은 조사를 자동으로 붙여줍니다.
-     * <ul>
-     * <li>예: "이"만 넣어도 "사과" 뒤에는 "사과가", "책" 뒤에는 "책이"로 "이/가" 중 알맞은 조사가 완성됩니다.</li>
-     * <li>예: "을"만 넣어도 "총괄" 뒤에는 "총괄을", "책임자" 뒤에는 "책임자를"로 "을/를" 중 알맞은 조사가 완성됩니다.</li>
-     * <li>예: "으로" 또는 "로"만 넣어도 "총괄" 뒤에는 "총괄로"('ㄹ' 종성 예외), "집" 뒤에는 "집으로"로 알맞게 완성됩니다.</li>
-     * </ul>
-     * 조사 쌍("이/가", "을/를" 등)을 일일이 적으며 발생하던 오타(예: "이/로", "을/가") 걱정 없이 간결하게 하나의 조사만 지정하여 완성할 수 있습니다.
-     * </p>
-     *
-     * @param word The target word (e.g., "사과", "총괄")
-     * @param josa The postposition to apply (e.g., "이", "을", "은", "로")
-     * @return The combined string with its correct postposition
-     */
 
     /** Josa rule: batchim form, no-batchim form, ㄹ-special flag, dual display form. */
     private record JosaRule(String batchim, String noBatchim, boolean rieulSpecial, String dualForm) {
@@ -891,8 +872,10 @@ public class S2StringUtil {
     }
 
     private static boolean isHex4(String s) {
+        // ASCII 16진수만(Character.digit 은 전각 숫자·아라비아 숫자도 받아 "\\u００４１" 이 'A' 가 됨)
         for (int i = 0; i < 4; i++) {
-            if (Character.digit(s.charAt(i), 16) < 0) {
+            char c = s.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
                 return false;
             }
         }

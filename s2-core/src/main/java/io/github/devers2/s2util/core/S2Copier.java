@@ -699,7 +699,6 @@ public class S2Copier<S> {
         return COPY_FIELDS.get(type);
     }
 
-    /** 기본 생성자로 인스턴스를 만든다. public 이 아닌 생성자(예: JPA 엔티티의 protected 생성자)도 허용한다. */
     /**
      * 원본과 같은 종류의 빈 컬렉션. 정렬 기준(TreeSet·PriorityQueue)은 유지하고, 그 밖은 원본 클래스의 기본 생성자,
      * 만들 수 없으면(List.of 같은 불변 컬렉션 등) List → ArrayList, Set → LinkedHashSet, 그 밖 → LinkedList.
@@ -880,6 +879,7 @@ public class S2Copier<S> {
         }
     }
 
+    /** 기본 생성자로 인스턴스를 만든다. public 이 아닌 생성자(예: JPA 엔티티의 protected 생성자)도 허용한다. */
     private static <T> T newInstance(Class<T> type) throws ReflectiveOperationException {
         Constructor<T> constructor = type.getDeclaredConstructor();
         if (!Modifier.isPublic(constructor.getModifiers()) || !Modifier.isPublic(type.getModifiers())) {

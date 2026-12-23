@@ -137,27 +137,27 @@ public class S2Cache {
     private static final boolean LISTENER_ENABLED = Boolean.getBoolean("s2.cache.listener.enabled");
 
     /**
-     * Map for converting Wrapper classes to Primitive classes.
+     * Read-only map for converting Wrapper classes to Primitive classes.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * Wrapper 클래스에서 Primitive 클래스로의 변환 맵입니다.
+     * Wrapper 클래스에서 Primitive 클래스로의 변환 맵입니다. 읽기 전용입니다.
      */
-    public static final Map<Class<?>, Class<?>> WRAPPER_TO_PRIMITIVE_MAP = new ConcurrentHashMap<>();
+    public static final Map<Class<?>, Class<?>> WRAPPER_TO_PRIMITIVE_MAP;
 
     /**
-     * Map for converting Primitive classes to Wrapper classes.
+     * Read-only map for converting Primitive classes to Wrapper classes.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * Primitive 클래스에서 Wrapper 클래스로의 변환 맵입니다.
+     * Primitive 클래스에서 Wrapper 클래스로의 변환 맵입니다. 읽기 전용입니다.
      */
-    public static final Map<Class<?>, Class<?>> PRIMITIVE_TO_WRAPPER_MAP = new ConcurrentHashMap<>();
+    public static final Map<Class<?>, Class<?>> PRIMITIVE_TO_WRAPPER_MAP;
 
     static {
-        var w2p = Map.of(
+        Map<Class<?>, Class<?>> w2p = Map.of(
                 Integer.class, int.class,
                 Long.class, long.class,
                 Double.class, double.class,
@@ -167,8 +167,11 @@ public class S2Cache {
                 Short.class, short.class,
                 Character.class, char.class);
 
-        WRAPPER_TO_PRIMITIVE_MAP.putAll(w2p);
-        w2p.forEach((k, v) -> PRIMITIVE_TO_WRAPPER_MAP.put(v, k));
+        // 읽기 전용 — public 상수라 수정할 수 있으면 형변환 동작 전체가 바뀐다
+        WRAPPER_TO_PRIMITIVE_MAP = w2p;
+        Map<Class<?>, Class<?>> p2w = new java.util.HashMap<>();
+        w2p.forEach((k, v) -> p2w.put(v, k));
+        PRIMITIVE_TO_WRAPPER_MAP = Map.copyOf(p2w);
     }
 
     /**

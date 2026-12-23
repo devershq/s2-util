@@ -89,24 +89,8 @@ final class S2RulesJsonWriter {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("schemaVersion", SCHEMA_VERSION);
         root.put("fields", fields(validator, locale, List.of()));
-        return escapeForHtml(S2JsonUtil.toJson(root));
-    }
-
-    /**
-     * Escapes {@code <}, {@code >} and {@code &} as Unicode escapes. They can only appear inside JSON strings, so the
-     * JSON value is unchanged, but a label or message such as {@code </script>} can no longer end a script block.
-     *
-     * <p>
-     * <b>[한국어 설명]</b>
-     * </p>
-     * {@code <}, {@code >}, {@code &}를 유니코드 이스케이프로 바꿉니다. JSON 문자열 안에만 나올 수 있어 JSON 값은 같고,
-     * {@code </script>} 같은 라벨·메시지가 스크립트 블록을 끝내지 못합니다.
-     *
-     * @param json The JSON | JSON
-     * @return The escaped JSON | 이스케이프한 JSON
-     */
-    private static String escapeForHtml(String json) {
-        return json.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026");
+        // S2JsonUtil 이 문자열의 <·>·& 를 유니코드 이스케이프로 써서 </script> 같은 라벨·메시지가 스크립트 블록을 끝내지 못함
+        return S2JsonUtil.toJson(root);
     }
 
     /**

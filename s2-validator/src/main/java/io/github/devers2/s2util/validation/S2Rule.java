@@ -97,10 +97,10 @@ public class S2Rule implements S2RuleMessageStep {
     private final S2RuleType ruleType;
     /** The evaluation criterion (e.g., min/max length, regex pattern) */
     private final Object checkValue;
-    /** Error message templates mapped by language (e.g., "ko", "en") */
     /** Storage key for the language-independent default template ({@code message(String)}) | 언어 구분 없는 기본 템플릿({@code message(String)})의 저장 키 */
     static final String ANY_LANGUAGE = "*";
 
+    /** Error message templates mapped by language (e.g., "ko", "en") */
     private final Map<String, String> messageTemplates = new HashMap<>();
     /** Custom property key for localized error message resolution */
     private String errorMessageKey;
@@ -680,6 +680,11 @@ public class S2Rule implements S2RuleMessageStep {
             S2RuleType.EMAIL, S2RuleType.ZIP, S2RuleType.LOGIN_ID, S2RuleType.PASSWORD, S2RuleType.PASSWORD_ANSWR,
             S2RuleType.BIZRNO, S2RuleType.NWINO, S2RuleType.JUMIN);
 
+    /** 다중 값 비교용: 각 요소를 앞뒤 공백을 뺀 문자열로 바꿔 정렬(브라우저 EQUALS_FIELD 의 sort() 비교와 같음) */
+    private static List<String> sortedTexts(List<Object> values) {
+        return values.stream().map(v -> v == null ? "" : S2Whitespace.trim(String.valueOf(v))).sorted().toList();
+    }
+
     /**
      * Returns the number of values: the size of a collection, array or map, or one for a single value.
      *
@@ -691,11 +696,6 @@ public class S2Rule implements S2RuleMessageStep {
      * @param value The value | 값
      * @return The number of values | 값의 개수
      */
-    /** 다중 값 비교용: 각 요소를 앞뒤 공백을 뺀 문자열로 바꿔 정렬(브라우저 EQUALS_FIELD 의 sort() 비교와 같음) */
-    private static List<String> sortedTexts(List<Object> values) {
-        return values.stream().map(v -> v == null ? "" : S2Whitespace.trim(String.valueOf(v))).sorted().toList();
-    }
-
     private static int sizeOf(Object value) {
         if (value instanceof Map<?, ?> map) {
             return map.size();
@@ -1048,12 +1048,6 @@ public class S2Rule implements S2RuleMessageStep {
     }
 
     /**
-     * Returns the trimmed string if the value is a {@link String}; otherwise returns it unchanged.
-     *
-     * @param value Value to normalize | 정규화할 값
-     * @return Trimmed string or the original value | 공백 제거된 문자열 또는 원래 값
-     */
-    /**
      * Rejects numeric criteria that can never be evaluated consistently, at rule creation time.
      * <p>
      * MIN_VALUE/MAX_VALUE need a finite plain decimal number: NaN/Infinity make every comparison false and are
@@ -1127,6 +1121,12 @@ public class S2Rule implements S2RuleMessageStep {
         return Integer.parseInt(String.valueOf(checkValue).trim());
     }
 
+    /**
+     * Returns the trimmed string if the value is a {@link String}; otherwise returns it unchanged.
+     *
+     * @param value Value to normalize | 정규화할 값
+     * @return Trimmed string or the original value | 공백 제거된 문자열 또는 원래 값
+     */
     private static Object trimIfString(Object value) {
         return value instanceof String str ? S2Whitespace.trim(str) : value;
     }

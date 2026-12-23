@@ -26,6 +26,8 @@
 - **`S2Jpql.limit` 에 음수 행 수를 주면 `IllegalArgumentException` 이 납니다.** 이전에는 제한 없이 모든 행을 읽어, 요청 값 `size=-1` 만으로 전체 조회가 될 수 있었습니다. 모든 행을 읽으려면 `limit` 을 부르지 않거나 `limit(size > 0, offset, size)` 처럼 조건을 주십시오.
 - **음수 길이·바이트·개수 기준값은 규칙을 만들 때 거부합니다**(`IllegalArgumentException`, `fromJson` 도 같음). 이전에는 `rule(MAX_LENGTH, -1)` 이 만들어져 모든 값을 거부했고, 음수 `MIN_…` 은 아무것도 검사하지 않았습니다. 빌드 플러그인도 음수 리터럴을 오류로 알립니다.
 - `S2Validator.fromJson` 이 소수를 `BigDecimal` 로 읽습니다. 이전에는 `double` 로 읽어 메시지의 `1.50` 이 `1.5` 가 되고, 유효숫자 15~16자리를 넘는 값은 다른 값이 되었습니다.
+- `S2Cache.WRAPPER_TO_PRIMITIVE_MAP`·`PRIMITIVE_TO_WRAPPER_MAP` 은 읽기 전용입니다(`put` 은 `UnsupportedOperationException`). 이전에는 어떤 코드든 바꿀 수 있었고, 그러면 라이브러리의 형변환 전체가 바뀌었습니다.
+- `S2JsonUtil.toJson` 은 다른 타입의 키가 같은 JSON 키가 되는 Map(`1` 과 `"1"`)에 `S2JsonException` 을 던집니다. 이전에는 같은 키를 두 번 썼습니다.
 
 ### 지원 종료 예정
 
@@ -46,6 +48,8 @@
 - `NESTED`·`EACH` 하위 검증기의 람다가 던진 예외(`S2RuleExecutionException`)의 필드 경로에 상위 경로가 빠지던 문제(`zip` → `address.zip`).
 - 지수가 큰 짧은 숫자를 `BigInteger` 로 바꾸면 스레드를 오래 붙잡던 문제: `S2Util.cast("1e-99999999", BigInteger.class)` 는 약 20초, `cast("1e9999999", BigInteger.class)` 는 천만 자리 정수를 만들었습니다. `S2JsonUtil.convert`·`fromJson`(`USE_BIG_DECIMAL_FOR_FLOATS`)도 같았습니다. 이제 소수부가 남는 값은 바로 실패하고, `cast` 는 지수로 붙는 0 을 1,000개까지만 받습니다(지수 없이 적은 정수는 길이 제한 없음).
 - `S2DateUtil.toMaxPrecisionTemporal` 이 문서에 적힌 `java.util.Date` 에 `null` 을 돌려주던 문제. 이제 `Date`·`Timestamp` 는 시스템 시간대의 `ZonedDateTime`, `java.sql.Date` 는 그날 0시, `java.sql.Time` 은 `LocalTime` 이 됩니다.
+- `S2JsonUtil.toJson` 이 짝 없는 서로게이트를 그대로 써서, JSON 을 UTF-8 로 보내면 `?` 가 되던 문제(이제 `\ud800` 으로 이스케이프).
+- `S2StringUtil.decodeUnicode` 가 전각 숫자를 16진수로 읽던 문제(`\u００４１` → `A`).
 - `S2DateUtil.dateFormat` 이 한 자리 월·일이 있는 문자열을 다른 날짜로 바꾸던 문제(`2024-1-15` → `2024-11-01`), `LocalDate` 에 시각 패턴을 쓰면 예외가 나던 문제(이제 00:00).
 - `S2Util.getValue` 가 `List` 의 `size`·`length` 를 `null` 로 돌려주던 문제(`items.size`).
 - `S2Copier` 로 `Map` 에 복사할 때 중첩 경로(`map("address.city", "city")`)와, 한 원본을 여러 키로 보내는 매핑의 두 번째부터 빠지던 문제.
