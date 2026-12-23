@@ -387,7 +387,8 @@ public class S2ThreadUtil {
      * </p>
      * <p>
      * On a bounded virtual-thread executor, {@code shutdownNow()} interrupts tasks that are still waiting for
-     * a permit; they end without running and are not included in the returned list.
+     * a permit; they end without running and are not included in the returned list; the {@code Future}s returned by
+     * {@code submit} for them are cancelled.
      * </p>
      *
      * <p>
@@ -410,7 +411,7 @@ public class S2ThreadUtil {
      * </p>
      * <p>
      * 제한된 가상 스레드 실행기에서 {@code shutdownNow()}는 허가를 기다리던 작업을 인터럽트하며, 그 작업은 실행되지 않고
-     * 끝나고 반환 목록에도 포함되지 않습니다.
+     * 끝나고 반환 목록에도 포함되지 않습니다. {@code submit}으로 받은 {@code Future}는 취소됩니다.
      * </p>
      *
      * @param maxThreads Maximum number of concurrently running tasks (&le; 0: unbounded virtual threads, or the default
@@ -533,37 +534,59 @@ public class S2ThreadUtil {
                 acquireInFlight();
             }
             try {
-                delegate.execute(() -> {
-                    try {
-                        if (running != null) {
-                            try {
-                                running.acquire();
-                            } catch (InterruptedException e) {
-                                // 허가를 기다리다 shutdownNow 등으로 인터럽트되면 실행하지 않고 끝낸다
-                                Thread.currentThread().interrupt();
-                                return;
-                            }
-                        }
-                        try {
-                            if (!stopped) {
-                                command.run();
-                            }
-                        } finally {
-                            if (running != null) {
-                                running.release();
-                            }
-                        }
-                    } finally {
-                        if (inFlight != null) {
-                            inFlight.release();
-                        }
-                    }
-                });
+                delegate.execute(new Task(command));
             } catch (RuntimeException e) {
                 if (inFlight != null) {
                     inFlight.release();
                 }
                 throw e;
+            }
+        }
+
+        /** 제출된 작업 하나. shutdownNow 가 시작 안 한 작업을 원래 객체로 돌려줄 수 있게 람다 대신 클래스로 둔다 */
+        private final class Task implements Runnable {
+            final Runnable command;
+
+            Task(Runnable command) {
+                this.command = command;
+            }
+
+            @Override
+            public void run() {
+                try {
+                    if (running != null) {
+                        try {
+                            running.acquire();
+                        } catch (InterruptedException e) {
+                            // 허가를 기다리다 shutdownNow 등으로 인터럽트되면 실행하지 않고 끝낸다
+                            Thread.currentThread().interrupt();
+                            cancel();
+                            return;
+                        }
+                    }
+                    try {
+                        if (stopped) {
+                            cancel();
+                        } else {
+                            command.run();
+                        }
+                    } finally {
+                        if (running != null) {
+                            running.release();
+                        }
+                    }
+                } finally {
+                    if (inFlight != null) {
+                        inFlight.release();
+                    }
+                }
+            }
+
+            /** 실행하지 않고 끝내는 작업의 Future 를 취소한다 — 그대로 두면 결과를 기다리는 스레드가 영영 깨어나지 않는다 */
+            private void cancel() {
+                if (command instanceof java.util.concurrent.Future<?> future) {
+                    future.cancel(false);
+                }
             }
         }
 
@@ -589,7 +612,7 @@ public class S2ThreadUtil {
         @Override
         public List<Runnable> shutdownNow() {
             stopped = true;
-            return delegate.shutdownNow();
+            return delegate.shutdownNow().stream().map(r -> r instanceof Task task ? task.command : r).toList();
         }
 
         @Override
@@ -622,7 +645,12 @@ public class S2ThreadUtil {
      * 애플리케이션 종료 시 풀을 안전하게 종료합니다. (공용 실행기 전용)
      */
     public static void shutdownCommonExecutor() {
-        ExecutorService executor = commonExecutor;
+        ExecutorService executor;
+        synchronized (S2ThreadUtil.class) {
+            // 먼저 떼어 낸다 — 끝나기를 기다리는 동안 getCommonExecutor() 가 닫힌 실행기를 주지 않고 새로 만들게
+            executor = commonExecutor;
+            commonExecutor = null;
+        }
         if (executor != null && !executor.isShutdown()) {
             executor.shutdown();
             try {
@@ -632,10 +660,6 @@ public class S2ThreadUtil {
             } catch (InterruptedException e) {
                 executor.shutdownNow();
                 Thread.currentThread().interrupt();
-            } finally {
-                synchronized (S2ThreadUtil.class) {
-                    commonExecutor = null;
-                }
             }
             if (S2Util.isKorean()) {
                 logger.info("[COMMON EXECUTOR SHUTDOWN] 공용 실행기를 종료하였습니다.");

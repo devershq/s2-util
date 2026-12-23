@@ -941,7 +941,7 @@ public class S2DateUtil {
                 } else if (pValue instanceof java.time.LocalDateTime ldt) {
                     result = ldt.format(formatter);
                 } else if (pValue instanceof java.time.LocalDate ld) {
-                    result = ld.format(formatter);
+                    result = ld.atStartOfDay().format(formatter); // 시각 패턴이 있으면 00:00 (java.sql.Date 와 같음)
                 } else if (pValue instanceof java.sql.Date sqlDate) {
                     result = sqlDate.toLocalDate().atStartOfDay().format(formatter);
                 } else if (pValue instanceof java.util.Date date) {
@@ -951,7 +951,7 @@ public class S2DateUtil {
                             .toLocalDateTime()
                             .format(formatter);
                 } else {
-                    var value = S2StringUtil.replaceAll(oriValue, "[^0-9]", "");
+                    var value = dateDigits(oriValue);
                     LocalDateTime ldtParsed = null;
 
                     try {
@@ -1014,6 +1014,39 @@ public class S2DateUtil {
         }
 
         return result;
+    }
+
+    /**
+     * 날짜 문자열에서 숫자만 이어 붙인다. {@code 2024-1-5 9:30} 처럼 연·월·일이 나뉘어 있으면 한 자리 마디를 두 자리로 채운다 —
+     * 그대로 이으면 자리가 밀려 다른 날짜가 된다(2024-1-15 → 2024-11-5).
+     */
+    private static String dateDigits(String text) {
+        StringBuilder raw = new StringBuilder(text.length());
+        StringBuilder padded = new StringBuilder(text.length() + 4);
+        boolean separated = true;
+        int part = 0;
+        int i = 0;
+        while (i < text.length()) {
+            int start = i;
+            while (i < text.length() && text.charAt(i) >= '0' && text.charAt(i) <= '9') {
+                i++;
+            }
+            int length = i - start;
+            if (length == 0) {
+                i++;
+                continue;
+            }
+            raw.append(text, start, i);
+            if (part == 0 ? length != 4 : part <= 2 && length > 2) {
+                separated = false;
+            }
+            if (length == 1 && part <= 5) {
+                padded.append('0');
+            }
+            padded.append(text, start, i);
+            part++;
+        }
+        return separated && part >= 3 ? padded.toString() : raw.toString();
     }
 
     /**

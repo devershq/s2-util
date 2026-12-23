@@ -228,5 +228,50 @@ class S2ThreadUtilTest {
         int peak = Integer.parseInt(result.replaceAll(".* peak=", ""));
         assertTrue(peak >= 1 && peak <= 2, result);
     }
-}
 
+    @Test
+    void waitingTaskIsCancelledOrReturnedByShutdownNow() throws Exception {
+        for (ExecutorService executor : List.of(S2ThreadUtil.newExecutor(1), S2ThreadUtil.newExecutor(1, 5))) {
+            CountDownLatch started = new CountDownLatch(1);
+            executor.execute(() -> {
+                started.countDown();
+                try {
+                    new CountDownLatch(1).await(); // 인터럽트될 때까지 대기
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            Future<String> waiting = executor.submit(() -> "ran");
+            for (Runnable notStarted : executor.shutdownNow()) {
+                // 플랫폼 풀은 시작 안 한 작업을 돌려준다 — 제출한 Future 그 자체여야 취소할 수 있다
+                assertTrue(notStarted == waiting);
+                waiting.cancel(false);
+            }
+            assertThrows(java.util.concurrent.CancellationException.class, () -> waiting.get(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void commonExecutorIsUsableWhileTheOldOneShutsDown() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<String> running = S2ThreadUtil.getCommonExecutor().submit(() -> {
+            started.countDown();
+            release.await(20, TimeUnit.SECONDS);
+            return "done";
+        });
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        ExecutorService old = S2ThreadUtil.getCommonExecutor();
+        Thread closer = new Thread(S2ThreadUtil::shutdownCommonExecutor);
+        closer.start();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!old.isShutdown() && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        assertEquals("new", S2ThreadUtil.getCommonExecutor().submit(() -> "new").get(5, TimeUnit.SECONDS));
+        release.countDown();
+        closer.join(5000);
+        assertEquals("done", running.get(5, TimeUnit.SECONDS)); // 하던 작업은 끝까지 한다
+    }
+}

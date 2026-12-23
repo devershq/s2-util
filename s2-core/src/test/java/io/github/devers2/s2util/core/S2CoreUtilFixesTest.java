@@ -512,4 +512,45 @@ class S2CoreUtilFixesTest {
         }
         assertTrue(S2Cache.getResourceBundle("s2webapp", Locale.ROOT).isEmpty()); // 원래 로더로 돌아오면 다시 없음
     }
+
+    @Test
+    void sizeOfAListIsReadLikeOtherCollections() {
+        java.util.List<String> list = java.util.List.of("a", "b");
+        assertEquals(2, S2Util.<Object, String, Object>getValue(list, "size"));
+        assertEquals(2, S2Util.<Object, String, Object>getValue(Map.of("items", list), "items.length"));
+        assertEquals(2, S2Util.<Object, String, Object>getValue(Map.of("items", new TreeSet<>(list)), "items.size"));
+        assertEquals("b", S2Util.<Object, String, Object>getValue(Map.of("items", list), "items[1]"));
+        assertNull(S2Util.<Object, String, Object>getValue(Map.of("items", list), "items[2]")); // 범위 밖
+        assertNull(S2Util.<Object, String, Object>getValue(list, "name"));
+    }
+
+    @Test
+    void dateTextWithSingleDigitPartsIsNotShifted() {
+        assertEquals("2024-01-15", S2DateUtil.dateFormat("2024-1-15", "yyyy-MM-dd"));
+        assertEquals("2024-01-05", S2DateUtil.dateFormat("2024. 1. 5.", "yyyy-MM-dd"));
+        assertEquals("2024-12-01 10:30", S2DateUtil.dateFormat("2024-12-1 10:30", "yyyy-MM-dd HH:mm"));
+        assertEquals("2024-12-01 09:05:07", S2DateUtil.dateFormat("2024-12-1 9:5:7", "yyyy-MM-dd HH:mm:ss"));
+        // 이전부터 되던 형식은 그대로
+        assertEquals("2024-01-15", S2DateUtil.dateFormat("20240115", "yyyy-MM-dd"));
+        assertEquals("2024-01-15 10:30:00", S2DateUtil.dateFormat("2024-01-15T10:30:00.123", "yyyy-MM-dd HH:mm:ss"));
+        assertEquals("2024-01-15 10:30:00", S2DateUtil.dateFormat("2024-01-15 103000", "yyyy-MM-dd HH:mm:ss"));
+        assertEquals("2024-1", S2DateUtil.dateFormat("2024-1", "yyyy-MM-dd"));
+        assertEquals("2024-1-150", S2DateUtil.dateFormat("2024-1-150", "yyyy-MM-dd"));
+    }
+
+    @Test
+    void localDateIsFormattedWithTimePattern() {
+        assertEquals("2024-01-15 00:00", S2DateUtil.dateFormat(LocalDate.of(2024, 1, 15), "yyyy-MM-dd HH:mm"));
+    }
+
+    @Test
+    void clearNewlineAndIsNaNEdges() {
+        assertEquals("  ", S2StringUtil.clearNewline(" \n \r\n"));
+        assertEquals("", S2StringUtil.clearNewline("\n"));
+        assertTrue(S2StringUtil.isNaN("NaN"));
+        assertTrue(S2StringUtil.isNaN("10d"));
+        assertTrue(S2StringUtil.isNaN(" "));
+        assertTrue(S2StringUtil.isNaN(null));
+        assertFalse(S2StringUtil.isNaN("-1.5e3"));
+    }
 }

@@ -412,49 +412,58 @@ public class S2Copier<S> {
             }
         }
 
+        // fieldMapping: {targetKey -> sourceFieldName} 을 원본 이름으로 찾을 수 있게 뒤집는다(한 원본을 여러 키로 보낼 수 있음)
+        Map<String, List<String>> targetKeys = new HashMap<>();
+        fieldMapping.forEach((targetKey, sourceName) -> targetKeys.computeIfAbsent(sourceName, k -> new ArrayList<>()).add(targetKey));
+
         for (var sourceFieldName : sourceNames) {
-
-            // 1. 제외 목록에 포함된 필드인지 확인
-            if (excludedFields.contains(sourceFieldName)) {
-                continue;
-            }
-
-            // 2. 매핑 설정에서 이 source 필드와 매칭되는 target 키 찾기
-            // fieldMapping: {targetKey -> sourceFieldName}
-            // 역방향으로 찾아서 targetKey를 결정
-            String mapKey = sourceFieldName;
-            for (var entry : fieldMapping.entrySet()) {
-                if (entry.getValue().equals(sourceFieldName)) {
-                    mapKey = entry.getKey();
-                    break;
-                }
-            }
-
-            try {
-                // 3. Source에서 값을 그대로 가져온다(빈 문자열·빈 컬렉션을 null 로 바꾸지 않음).
-                var value = S2Util.getValue(source, sourceFieldName);
-                // 4. Null 무시 설정 체크
-                if (value == null && ignoreNulls) {
-                    continue;
-                }
-
-                // 5. Deep copy 필요 여부 확인
-                if (value != null && (deepCopyAll || deepCopyFields.contains(sourceFieldName))) {
-                    value = deepCopyValue(value, sourceTypes.getOrDefault(sourceFieldName, value.getClass()), visited, 0);
-                }
-
-                // 6. Map에 값을 저장한다.
-                targetMap.put(mapKey, value);
-            } catch (S2PropertyAccessException | DepthExceededException e) {
-                // getter 의 실패·깊이 초과는 빠진 값으로 넘기지 않는다(읽지 못하는 필드는 exclude 로 제외)
-                throw e;
-            } catch (Exception e) {
-                // 오류는 인지만 할 수 있도록 하며, 복사 과정이 중단되지 않게 함
-                logSkipped(sourceFieldName, e);
-                continue;
+            // 매핑이 있으면 그 키들로, 없으면 원본 이름으로 넣는다
+            List<String> mapped = targetKeys.remove(sourceFieldName);
+            for (var mapKey : mapped != null ? mapped : List.of(sourceFieldName)) {
+                putToMap(targetMap, sourceFieldName, mapKey, sourceTypes.get(sourceFieldName), visited);
             }
         }
+        // 원본 필드가 아닌 매핑: 중첩 경로("address.city")와 getter 만 있는 속성
+        targetKeys.forEach((sourceName, mapKeys) -> {
+            if (sourceHasProperty(sourceName)) {
+                for (var mapKey : mapKeys) {
+                    putToMap(targetMap, sourceName, mapKey, null, visited);
+                }
+            }
+        });
         return (T) targetMap;
+    }
+
+    /** 원본의 값 하나를 Map 에 넣는다. {@code type} 은 깊은 복사에 쓸 선언 타입(모르면 null — 값의 클래스) */
+    private void putToMap(Map<String, Object> targetMap, String sourceFieldName, String mapKey, Class<?> type,
+            IdentityHashMap<Object, Object> visited) {
+        // 1. 제외 목록에 포함된 필드인지 확인
+        if (excludedFields.contains(sourceFieldName) || excludedFields.contains(mapKey)) {
+            return;
+        }
+
+        try {
+            // 2. Source에서 값을 그대로 가져온다(빈 문자열·빈 컬렉션을 null 로 바꾸지 않음).
+            var value = S2Util.getValue(source, sourceFieldName);
+            // 3. Null 무시 설정 체크
+            if (value == null && ignoreNulls) {
+                return;
+            }
+
+            // 4. Deep copy 필요 여부 확인
+            if (value != null && (deepCopyAll || deepCopyFields.contains(sourceFieldName))) {
+                value = deepCopyValue(value, type != null ? type : value.getClass(), visited, 0);
+            }
+
+            // 5. Map에 값을 저장한다.
+            targetMap.put(mapKey, value);
+        } catch (S2PropertyAccessException | DepthExceededException e) {
+            // getter 의 실패·깊이 초과는 빠진 값으로 넘기지 않는다(읽지 못하는 필드는 exclude 로 제외)
+            throw e;
+        } catch (Exception e) {
+            // 오류는 인지만 할 수 있도록 하며, 복사 과정이 중단되지 않게 함
+            logSkipped(sourceFieldName, e);
+        }
     }
 
     /**

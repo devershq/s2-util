@@ -907,6 +907,15 @@ public class S2StringUtil {
         return result.toString();
     }
 
+    private static boolean isHex4(String s) {
+        for (int i = 0; i < 4; i++) {
+            if (Character.digit(s.charAt(i), 16) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * Removes line breaks and escapes backslashes and single quotes, so the value can be placed inside a
      * single-quoted JavaScript string literal.
@@ -920,17 +929,8 @@ public class S2StringUtil {
      * @param value String | 문자열
      * @return String without line breaks, with backslashes and single quotes escaped | 줄바꿈을 제거하고 역슬래시·작은따옴표를 이스케이프한 문자열
      */
-    private static boolean isHex4(String s) {
-        for (int i = 0; i < 4; i++) {
-            if (Character.digit(s.charAt(i), 16) < 0) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     public static String clearNewline(String value) {
-        if (value == null || value.isBlank()) {
+        if (value == null || value.isEmpty()) {
             return value;
         }
 
@@ -1060,7 +1060,9 @@ public class S2StringUtil {
     public static boolean isNaN(String number) {
         boolean result = false;
         try {
-            Double.parseDouble(number);
+            // "NaN" 과 자바 숫자 리터럴 접미사("10d"·"10f")도 parseDouble 은 받아들이지만 숫자 문자열이 아니다
+            char last = Character.toLowerCase(number.isBlank() ? ' ' : number.trim().charAt(number.trim().length() - 1));
+            result = Double.isNaN(Double.parseDouble(number)) || last == 'd' || last == 'f';
         } catch (NullPointerException | NumberFormatException e) {
             result = true;
         }

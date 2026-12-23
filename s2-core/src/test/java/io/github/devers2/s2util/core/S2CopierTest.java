@@ -341,4 +341,17 @@ class S2CopierTest {
     public static class Node {
         public Node next;
     }
+
+    @Test
+    void mapTargetReceivesPathsAndSeveralKeysOfOneSource() {
+        Map<String, Object> source = new HashMap<>();
+        source.put("name", "kim");
+        source.put("address", Map.of("city", "Seoul"));
+        Map<String, Object> copied = S2Copier.from(source)
+                .map("name", "n1").map("name", "n2").map("address.city", "city").map("typo", "x")
+                .to(new HashMap<String, Object>());
+        assertEquals(Map.of("n1", "kim", "n2", "kim", "city", "Seoul", "address", Map.of("city", "Seoul")), copied);
+        // exclude 는 대상 이름 — 매핑한 키도 뺀다
+        assertFalse(S2Copier.from(source).map("name", "n1").exclude("n1").to(new HashMap<String, Object>()).containsKey("n1"));
+    }
 }

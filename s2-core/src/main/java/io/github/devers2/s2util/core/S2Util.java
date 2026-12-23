@@ -349,41 +349,23 @@ public class S2Util {
                         value = found;
                     }
                 }
-                // 3. List Index 처리: List 인터페이스의 get 메서드를 resolve 하여 하이패스를 유도
-                // fieldName이 Number이거나, 숫자형 문자열인 경우 처리
-                else if (finalTarget instanceof List) {
-                    Integer index = null;
-                    if (fieldName instanceof Number num) {
-                        index = num.intValue();
-                    } else if (fieldName instanceof String str && isDigits(str)) {
-                        index = Integer.parseInt(str);
-                    }
-
-                    if (index != null) {
-                        var key = new MethodKey(List.class, "get", int.class);
-                        int finalIndex = index;
-                        value = S2Cache.getMethodHandle(key, LookupType.METHOD)
-                                .map(h -> {
-                                    try {
-                                        return h.invoke(finalTarget, finalIndex);
-                                    } catch (Throwable t) {
-                                        return null;
-                                    }
-                                }).orElse(null);
+                // 3. List Index 처리: fieldName이 Number이거나, 숫자형 문자열인 경우 처리(범위 밖이면 null)
+                else if (finalTarget instanceof List<?> list) {
+                    if (isSizeName(fieldName)) {
+                        value = list.size();
+                    } else {
+                        int index = -1;
+                        if (fieldName instanceof Number num) {
+                            index = num.intValue();
+                        } else if (fieldName instanceof String str && isDigits(str)) {
+                            index = Integer.parseInt(str);
+                        }
+                        value = index >= 0 && index < list.size() ? list.get(index) : null;
                     }
                 }
-                // 4. Collection Size 처리: Collection 인터페이스의 size 메서드를 resolve
-                else if (finalTarget instanceof Collection
-                        && ("size".equals(fieldName) || "length".equals(fieldName))) {
-                    var key = new MethodKey(Collection.class, "size");
-                    value = S2Cache.getMethodHandle(key, LookupType.METHOD)
-                            .map(h -> {
-                                try {
-                                    return h.invoke(finalTarget);
-                                } catch (Throwable t) {
-                                    return null;
-                                }
-                            }).orElse(null);
+                // 4. Collection Size 처리
+                else if (finalTarget instanceof Collection<?> collection && isSizeName(fieldName)) {
+                    value = collection.size();
                 }
                 // 5. Array 처리
                 else if (finalTarget.getClass().isArray()) {
@@ -470,6 +452,10 @@ public class S2Util {
         }
 
         return cast(value, castClass, defaultValue, emptyAsDefault);
+    }
+
+    private static boolean isSizeName(Object fieldName) {
+        return "size".equals(fieldName) || "length".equals(fieldName);
     }
 
     /**

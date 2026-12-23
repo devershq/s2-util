@@ -385,14 +385,21 @@ public final class S2JsonUtil {
      * @return The mapped list | 매핑한 List
      * @throws S2JsonException If parsing or mapping fails | 파싱·매핑 실패 시
      */
+    @SuppressWarnings("unchecked")
     public static <T> List<T> fromJsonList(String json, Class<T> elementType, Feature... features) {
         List<Object> array = parseArray(json, features);
         List<T> result = new ArrayList<>(array.size());
         Mapper mapper = new Mapper();
         for (int i = 0; i < array.size(); i++) {
             mapper.path.push(i);
-            @SuppressWarnings("unchecked")
-            T element = (T) mapper.convert(array.get(i), elementType, 1);
+            T element;
+            try {
+                element = (T) mapper.convert(array.get(i), elementType, 1);
+            } catch (S2JsonException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                throw new S2JsonException("Failed to map element " + i + " to " + elementType.getName(), e);
+            }
             result.add(element);
             mapper.path.pop();
         }

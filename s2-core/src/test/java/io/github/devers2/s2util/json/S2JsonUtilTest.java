@@ -612,4 +612,16 @@ class S2JsonUtilTest {
         }
         return m;
     }
+
+    @Test
+    void listMappingFailureIsAJsonExceptionLikeASingleValue() {
+        // 서로 비교할 수 없는 값(객체)이 SortedSet 에 들어가며 매핑 중 ClassCastException 이 난다
+        String json = "{\"values\":[{\"a\":1},{\"a\":2}]}";
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson(json, SortedValues.class));
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJsonList("[" + json + "]", SortedValues.class));
+    }
+
+    public static class SortedValues {
+        public SortedSet<Object> values;
+    }
 }
