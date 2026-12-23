@@ -14,6 +14,14 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - Added "(이)랑" to `S2StringUtil.appendJosa` and the `{0|…}` postposition auto-completion (멍석 → 멍석이랑, 한마디 → 한마디랑).
 - `s2.validator.js`: a submit button with `formnovalidate` submits without validation (same as HTML). Use it for buttons that only send the input to the server to re-render the form, such as step navigation or adding a row.
 
+### Changed
+
+- **`S2Cache.resolve` runs the loader once when several threads miss the same key at the same time**; the others wait and share the result. Previously every one of them ran it, so an expired entry sent all concurrent requests to the database. A waiting thread loads by itself if the loader throws or takes longer than `s2.cache.dynamic.max_wait_ms` (2 seconds by default) (manual 9-2).
+
+### Fixed
+
+- `S2Cache.invalidate(name, key)` during a load no longer leaves the value read before the change in the cache.
+
 ## [2.2.0] - 2026-11-21
 
 ### ⚠️ Compatibility

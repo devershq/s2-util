@@ -112,6 +112,15 @@ public class SimpleCacheAdapter<K, V> implements CacheAdapter<K, V> {
         });
     }
 
+    @Override
+    public V getIfPresent(K key) {
+        V value = cache.getIfPresent(key);
+        if (value != null && statsEnabled) {
+            requestCount.increment();
+        }
+        return value;
+    }
+
     /**
      * Returns cache statistics as a string.
      *

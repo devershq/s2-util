@@ -35,6 +35,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
@@ -227,6 +229,15 @@ public class S2Cache {
 
     /** Ensures the capacity-limit warning below is logged only once, not on every overflowing call. | 아래 상한 초과 경고를 매 호출이 아닌 최초 1회만 로깅하도록 보장 */
     private static final AtomicBoolean DYNAMIC_CACHE_LIMIT_WARNED = new AtomicBoolean(false);
+
+    /**
+     * How long a {@link #resolve} call waits for another thread that is already loading the same key before it loads
+     * by itself. It bounds the damage when a loader hangs, or when the waiting callers hold the very resource the
+     * loading thread needs (every connection of a DB pool). Configurable via {@code s2.cache.dynamic.max_wait_ms}.
+     * | {@link #resolve} 가 같은 키를 먼저 읽고 있는 스레드를 기다리는 최대 시간. 지나면 직접 읽는다. 생성 함수가 멈췄거나, 기다리는
+     * 쪽이 읽는 쪽에 필요한 자원(DB 연결 풀의 모든 연결)을 쥐고 있을 때 피해를 막는다. {@code s2.cache.dynamic.max_wait_ms}로 조정 가능.
+     */
+    private static final long MAX_LOAD_WAIT_MS = Long.getLong("s2.cache.dynamic.max_wait_ms", 2000);
 
     private static final String RESOURCE_BUNDLE_CACHE_NAME = "s2.cache.resource_bundle";
 
@@ -443,11 +454,66 @@ public class S2Cache {
         final int maxSize;
         final long expiryMs;
         final AtomicBoolean mismatchWarned = new AtomicBoolean(false);
+        /** 지금 읽고 있는 키 — 읽는 동안만 있다. 이름으로 버리면(invalidate) 이 항목째 새로 만들어지므로 읽던 값이 새 캐시에 들어가지 않는다 */
+        final ConcurrentHashMap<Object, InFlightLoad<?>> loads = new ConcurrentHashMap<>();
 
         DynamicCacheEntry(CacheAdapter<?, ?> adapter, int maxSize, long expiryMs) {
             this.adapter = adapter;
             this.maxSize = maxSize;
             this.expiryMs = expiryMs;
+        }
+    }
+
+    /** 한 스레드가 읽고 있는 값 — 같은 키를 찾는 다른 스레드가 기다렸다가 같이 쓴다 */
+    private static final class InFlightLoad<V> {
+        final Thread owner = Thread.currentThread();
+        /** 맵의 락이 아니라 이것으로 기다린다 — 같은 버킷의 다른 키를 막지 않고, 가상 스레드도 묶이지 않는다 */
+        final CountDownLatch done = new CountDownLatch(1);
+        /** 읽는 동안 그 키가 버려졌음({@link #invalidate(String, Object)}) — 바뀌기 전 값일 수 있어 남기지 않는다 */
+        volatile boolean invalidated;
+        /** 아래 둘은 {@link #done} 을 열기 전에 쓴다. 생성 함수가 예외를 던졌으면 {@code loaded} 가 false */
+        boolean loaded;
+        V value;
+    }
+
+    /**
+     * 캐시에 없는 값을 읽는다 — 같은 키를 여러 스레드가 동시에 찾으면 하나만 읽고 나머지는 그 결과를 쓴다.
+     * 먼저 읽던 스레드가 실패하면 저마다 읽는다(남의 예외를 넘겨받지 않게).
+     */
+    private static <K, V> V loadOnce(DynamicCacheEntry entry, CacheAdapter<K, V> cache, K key, Function<K, V> loader) {
+        InFlightLoad<V> mine = new InFlightLoad<>();
+        @SuppressWarnings("unchecked")
+        InFlightLoad<V> running = (InFlightLoad<V>) entry.loads.putIfAbsent(key, mine);
+        if (running != null) {
+            if (running.owner == Thread.currentThread()) {
+                // 생성 함수 안에서 같은 키를 다시 찾음 — 기다리면 자기 자신을 기다리게 된다
+                return loader.apply(key);
+            }
+            try {
+                if (running.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                    return running.loaded ? running.value : loader.apply(key);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return loader.apply(key);
+            }
+            // 너무 오래 걸림 — 한 스레드가 이어받아 뒤에 오는 스레드는 그쪽을 기다리고, 함께 기다리던 나머지는 저마다 읽는다
+            if (!entry.loads.replace(key, running, mine)) {
+                return loader.apply(key);
+            }
+        }
+        try {
+            // get 은 캐시를 한 번 더 본 뒤 읽는다 — 찾아보고 여기까지 오는 사이에 앞 스레드가 막 넣었을 수 있다
+            V value = cache.get(key, loader);
+            mine.value = value;
+            mine.loaded = true;
+            return value;
+        } finally {
+            entry.loads.remove(key, mine);
+            if (mine.invalidated) {
+                cache.invalidate(key);
+            }
+            mine.done.countDown();
         }
     }
 
@@ -564,6 +630,12 @@ public class S2Cache {
      * This method combines cache instance management (Get-or-Create) and value retrieval
      * into a single atomic operation point.
      * </p>
+     * <p>
+     * When several threads miss the same key at once, one runs the loader and the others wait for its result, so an
+     * expired entry does not send every request to the database. A waiting thread loads by itself if that loader
+     * throws or takes longer than {@code s2.cache.dynamic.max_wait_ms} (2 seconds by default). Different keys never
+     * wait for each other.
+     * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
@@ -571,6 +643,11 @@ public class S2Cache {
      * 캐시에서 값을 조회하거나, 없을 경우 생성 로직을 실행하여 캐싱 후 반환합니다.
      * <p>
      * 캐시 인스턴스의 생성 관리와 값 조회를 하나의 진입점으로 통합한 핵심 메서드입니다.
+     * </p>
+     * <p>
+     * 여러 스레드가 같은 키를 동시에 찾았는데 값이 없으면 하나만 생성 함수를 실행하고 나머지는 그 결과를 기다려 같이 씁니다. 값이 만료된 순간
+     * 모든 요청이 DB 로 몰리지 않습니다. 그 생성 함수가 예외를 던지거나 {@code s2.cache.dynamic.max_wait_ms}(기본 2초)보다 오래 걸리면
+     * 기다리던 스레드가 직접 읽습니다. 서로 다른 키끼리는 기다리지 않습니다.
      * </p>
      *
      * @param <K>       The type of the cache key | 캐시 키의 타입
@@ -662,7 +739,7 @@ public class S2Cache {
                             cacheName, keyType.getSimpleName(), key.getClass().getSimpleName()));
         }
 
-        // 4. 로딩 수행
+        // 4. 있으면 바로 쓴다(대부분). 없으면 같은 키를 찾는 스레드 중 하나만 읽는다
         // Caffeine 백엔드는 loader가 raw null을 반환하면 캐싱을 건너뛰고 매번 재계산하므로(SimpleCacheAdapter는
         // NULL_HOLDER로 이미 안전하게 처리함), Caffeine 경로에서만 null -> Optional.empty() 방어 래퍼를 씌운다.
         // 삼항 연산자의 두 분기는 서로 다른 람다 콜사이트라 실행되지 않는 쪽은 할당되지 않으므로, 정상적으로
@@ -678,7 +755,10 @@ public class S2Cache {
                     return result != null ? result : Optional.empty();
                 }
                 : loader;
-        Optional<V> value = cache.get(key, Objects.requireNonNull(safeLoader));
+        Optional<V> value = cache.getIfPresent(key);
+        if (value == null) {
+            value = loadOnce(entry, cache, key, Objects.requireNonNull(safeLoader));
+        }
 
         // 5. 반환 값 타입 검증 및 Null Safety
         if (value == null) {
@@ -755,6 +835,11 @@ public class S2Cache {
         for (Map.Entry<CacheKey, DynamicCacheEntry> e : DYNAMIC_CACHES.entrySet()) {
             CacheKey cacheKey = e.getKey();
             if (cacheName.equals(cacheKey.name()) && toWrapper(cacheKey.keyType()).isInstance(key)) {
+                // 지금 읽고 있으면 바뀌기 전 값일 수 있다 — 다음 조회가 그 결과를 기다리지 않고 새로 읽게 떼어 낸다
+                InFlightLoad<?> running = e.getValue().loads.remove(key);
+                if (running != null) {
+                    running.invalidated = true;
+                }
                 ((CacheAdapter<Object, ?>) e.getValue().adapter).invalidate(key);
                 touched++;
             }

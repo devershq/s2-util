@@ -1012,6 +1012,9 @@ A missing property or a `null` along the path yields `null` (or the default valu
   constant `name`. `S2Cache.invalidate(name)` drops that cache at once (a setting was edited), and call it when the
   application context stops (`@PreDestroy`): after a hot restart (Spring Boot DevTools, redeploy) a cache whose value
   type is a JDK class such as `List` would otherwise hand objects of the old class loader to the new code.
+- **Concurrent misses**: when several threads miss the same key, one runs the loader and the others share its result. A
+  waiting thread loads by itself if that loader throws or takes longer than `s2.cache.dynamic.max_wait_ms` (system
+  property, 2000 by default).
 
 ### 9-3. Version-Adaptive Threading (`S2ThreadUtil`)
 

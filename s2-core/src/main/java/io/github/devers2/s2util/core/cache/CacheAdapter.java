@@ -69,6 +69,30 @@ public interface CacheAdapter<K, V> {
     V get(K key, Function<K, V> loader);
 
     /**
+     * Returns the cached value, or {@code null} if there is none, without creating it.
+     * <p>
+     * In the statistics a found value counts as a hit; a missing one is not counted, because the caller is expected to
+     * follow up with {@link #get}. The default implementation always returns {@code null}, so adapters written before
+     * this method existed keep working through {@link #get}.
+     * </p>
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 캐시에 있는 값을 돌려주고, 없으면 만들지 않고 {@code null} 을 돌려줍니다.
+     * <p>
+     * 통계에는 값이 있을 때만 히트로 셉니다. 없을 때는 이어서 {@link #get} 을 부르므로 거기서 셉니다. 기본 구현은 늘 {@code null} 이라,
+     * 이 메서드가 생기기 전에 만든 어댑터도 {@link #get} 으로 그대로 동작합니다.
+     * </p>
+     *
+     * @param key Key to look up | 조회할 키
+     * @return Cached value or {@code null} | 캐시된 값, 없으면 {@code null}
+     */
+    default V getIfPresent(K key) {
+        return null;
+    }
+
+    /**
      * Returns cache statistics as a string.
      * <p>
      * The Caffeine adapter provides detailed statistics (hit rate, eviction count, etc.),

@@ -112,6 +112,15 @@ public class CaffeineCacheAdapter<K, V> implements CacheAdapter<K, V> {
         return existing != null ? existing : created;
     }
 
+    @Override
+    public V getIfPresent(K key) {
+        // Caffeine 은 없는 값을 찾으면 미스로 센다. 이어서 부르는 get 이 다시 세므로, 통계를 켰을 때만 있는지 먼저 본다
+        if (cache.policy().isRecordingStats() && !cache.asMap().containsKey(key)) {
+            return null;
+        }
+        return cache.getIfPresent(key);
+    }
+
     /**
      * Returns cache statistics as a string.
      *
