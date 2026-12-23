@@ -558,14 +558,7 @@ public class S2Util {
             // 평면 Map 의 리터럴 키("address.zip"): getValue 와 같은 규칙 — 경로의 첫 마디("address")가 Map 에 없으면 키 그대로 쓴다
             // (첫 마디가 있으면 중첩 경로). 그래서 setValue 로 쓴 값을 getValue 로 그대로 읽을 수 있다
             if (isStringField && finalTargetOrigin instanceof Map<?, ?> flatMap && isFlatMapLiteralKey(flatMap, fieldNameStr)) {
-                @SuppressWarnings("unchecked")
-                Map<Object, Object> writable = (Map<Object, Object>) flatMap;
-                try {
-                    writable.put(fieldNameStr, value);
-                    return true;
-                } catch (UnsupportedOperationException | ClassCastException | IllegalArgumentException e) {
-                    return false; // 수정할 수 없는 Map 이나 키·값 타입을 받지 않는 Map
-                }
+                return putIfAccepted(flatMap, fieldNameStr, value);
             }
 
             // 0. Dot Notation (Nested Access) & Bracket Notation ([0]) 처리
@@ -608,18 +601,9 @@ public class S2Util {
                 }
             }
 
-            // 1. Map 처리: S2Cache에 사전 정의된 MAP_PUT_KEY를 사용하여 하이패스(getFastHandle)를 탐
-            if (finalTargetOrigin instanceof Map) {
-                return S2Cache.getMethodHandle(
-                        MethodHandleResolver.MAP_PUT_KEY,
-                        LookupType.METHOD).map(h -> {
-                            try {
-                                h.invoke(finalTargetOrigin, fieldName, value);
-                                return true;
-                            } catch (Throwable t) {
-                                return false;
-                            }
-                        }).orElse(false);
+            // 1. Map 처리: 받지 않는 키·값만 false, 그 밖의 예외는 그대로 던진다
+            if (finalTargetOrigin instanceof Map<?, ?> map) {
+                return putIfAccepted(map, fieldName, value);
             }
 
             // 2. List 처리: List 인터페이스의 set 메서드를 resolve 하여 하이패스를 유도함
@@ -1011,6 +995,22 @@ public class S2Util {
     }
 
     /**
+     * Map 에 넣는다. 수정할 수 없는 Map·받지 않는 키나 값(타입, null)이면 false, 그 밖의 예외는 setter 가 던질 때와 같이
+     * S2PropertyAccessException 으로 알린다.
+     */
+    @SuppressWarnings("unchecked")
+    private static boolean putIfAccepted(Map<?, ?> map, Object key, Object value) {
+        try {
+            ((Map<Object, Object>) map).put(key, value);
+            return true;
+        } catch (UnsupportedOperationException | ClassCastException | IllegalArgumentException | NullPointerException e) {
+            return false;
+        } catch (RuntimeException e) {
+            throw new S2PropertyAccessException(String.valueOf(key), map.getClass(), e, true);
+        }
+    }
+
+    /**
      * Sets all data from the Map to the target object's fields in batch.
      *
      * <p>
@@ -1036,30 +1036,29 @@ public class S2Util {
      * @param target        The object to set values to (Map, List/Array, Record, VO/DTO, etc.) | 값을 설정할 대상 객체 (Map, List/Array, Record, VO/DTO 등)
      * @param data          The data Map to set | 설정할 데이터 Map
      * @param isIgnoreEmpty If true, skips empty values (null, "") | true일 경우 빈 값(null, "")은 건너뜀
-     * @return Success status | 설정 성공 여부
+     * @return {@code true} if every entry was set; an entry that cannot be set (no writable property, an unmodifiable
+     *         Map, a key or value the Map rejects) makes it {@code false} while the other entries are still set | 모든 항목을
+     *         설정했으면 {@code true}. 설정할 수 없는 항목(쓸 속성이 없음, 수정할 수 없는 Map, Map 이 받지 않는 키·값)이 있으면
+     *         {@code false}이며 나머지 항목은 그대로 설정됨
+     * @throws io.github.devers2.s2util.exception.S2PropertyAccessException if a setter or the Map itself throws for another
+     *         reason | setter 나 Map 이 그 밖의 이유로 예외를 던질 때
      */
     public static <T> boolean setValueAll(T target, Map<String, Object> data, boolean isIgnoreEmpty) {
         if (target == null || data == null || data.isEmpty()) {
             return false;
         }
 
-        // 1. Map 처리: S2Cache에 사전 정의된 MAP_PUT_KEY를 사용하여 하이패스로 일괄 주입한다.
-        if (target instanceof Map) {
-            return S2Cache.getMethodHandle(MethodHandleResolver.MAP_PUT_KEY, LookupType.METHOD)
-                    .map(handle -> {
-                        try {
-                            for (Map.Entry<String, Object> entry : data.entrySet()) {
-                                Object value = entry.getValue();
-                                if (isIgnoreEmpty && isEmpty(value)) {
-                                    continue;
-                                }
-                                handle.invoke(target, entry.getKey(), value);
-                            }
-                            return true;
-                        } catch (Throwable t) {
-                            return false;
-                        }
-                    }).orElse(false);
+        // 1. Map 처리: 키를 경로로 해석하지 않고 그대로 넣는다. 객체와 같이 넣지 못한 항목이 있으면 false 이고 나머지는 계속 넣는다
+        if (target instanceof Map<?, ?> map) {
+            boolean allPut = true;
+            for (Map.Entry<String, Object> entry : data.entrySet()) {
+                Object value = entry.getValue();
+                if (isIgnoreEmpty && isEmpty(value)) {
+                    continue;
+                }
+                allPut &= putIfAccepted(map, entry.getKey(), value);
+            }
+            return allPut;
         }
 
         // 2. VO/DTO 처리: 각 Entry에 대해 최적화된 setValue를 호출한다.

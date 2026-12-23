@@ -51,6 +51,8 @@
 - `S2JsonUtil.toJson` 이 짝 없는 서로게이트를 그대로 써서, JSON 을 UTF-8 로 보내면 `?` 가 되던 문제(이제 `\ud800` 으로 이스케이프).
 - `S2StringUtil.decodeUnicode` 가 전각 숫자를 16진수로 읽던 문제(`\u００４１` → `A`).
 - `spring.messages.always-use-message-format=true` 일 때 `MessageSource` 메시지에 조사 문법(`{0|은}`)이 있으면 검증이 `IllegalArgumentException` 으로 끝나던 문제. 이제 그 메시지는 건너뛰고(검증 번들·내장 메시지 사용) 경고를 한 번 남깁니다.
+- `Map` 대상 `S2Util.setValueAll` 이 Map 이 받지 않는 첫 항목에서 멈추고 `Error` 까지 모든 오류를 삼키던 문제(`Map` 대상 `setValue` 도 같았음). 이제 Map 이 받지 않는 항목(수정할 수 없는 Map, 받지 않는 키·값)은 결과만 `false` 로 하고 나머지 항목은 객체 대상과 같이 계속 넣으며, 그 밖의 실패는 `S2PropertyAccessException` 으로 알립니다.
+- `S2JsonUtil.fromJson`·`convert` 가 `Queue`·`Deque` 필드를 매핑하지 못하던 문제(`Unsupported collection type`). 이제 `ArrayDeque` 로 만들고, `null` 요소는 위치와 함께 실패합니다.
 - `S2DateUtil.dateFormat` 이 한 자리 월·일이 있는 문자열을 다른 날짜로 바꾸던 문제(`2024-1-15` → `2024-11-01`), `LocalDate` 에 시각 패턴을 쓰면 예외가 나던 문제(이제 00:00).
 - `S2Util.getValue` 가 `List` 의 `size`·`length` 를 `null` 로 돌려주던 문제(`items.size`).
 - `S2Copier` 로 `Map` 에 복사할 때 중첩 경로(`map("address.city", "city")`)와, 한 원본을 여러 키로 보내는 매핑의 두 번째부터 빠지던 문제.

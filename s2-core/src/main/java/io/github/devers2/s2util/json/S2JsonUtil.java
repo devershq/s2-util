@@ -97,7 +97,9 @@ import io.github.devers2.s2util.core.S2Cache;
  * {@code Locale} (language tag), {@code Optional}, arrays, {@code Collection}s, {@code Map}s (keys written as strings),
  * records (components) and POJOs/DTOs/VOs (non-static, non-transient fields including inherited ones). Mapping creates a
  * POJO with its no-arg constructor, or else an immutable value object through its constructor by parameter name
- * (requires compiling with {@code -parameters}). Unknown JSON properties are ignored when mapping.</li>
+ * (requires compiling with {@code -parameters}). A collection interface becomes {@code ArrayList} ({@code List},
+ * {@code Collection}), {@code LinkedHashSet} ({@code Set}), {@code TreeSet} ({@code SortedSet}) or {@code ArrayDeque}
+ * ({@code Queue}, {@code Deque}; a {@code null} element fails). Unknown JSON properties are ignored when mapping.</li>
  * <li><b>Proxies:</b> Hibernate and Spring AOP proxies are written from their real object (a lazy entity is initialized,
  * so the session must be open); fields added by Hibernate bytecode enhancement are skipped. Other proxies, lambdas and
  * hidden classes fail instead of being written from their empty proxy fields.</li>
@@ -126,7 +128,9 @@ import io.github.devers2.s2util.core.S2Cache;
  * 래퍼, {@code BigInteger}, {@code BigDecimal}), 열거형({@code name()}), {@code java.time} 타입과 {@code Date}(ISO-8601 문자열),
  * {@code UUID}, {@code URI}, {@code Locale}(언어 태그), {@code Optional}, 배열, {@code Collection}, {@code Map}(키는 문자열로 기록),
  * record(컴포넌트), POJO/DTO/VO(상속 포함, static·transient 제외 필드). 매핑할 때 POJO 는 인자 없는 생성자로, 없으면 불변 VO 로 보고 생성자
- * 파라미터 이름으로 만듭니다({@code -parameters} 컴파일 필요). 매핑할 때 모르는 JSON 속성은 무시합니다.</li>
+ * 파라미터 이름으로 만듭니다({@code -parameters} 컴파일 필요). 컬렉션 인터페이스는 {@code ArrayList}({@code List}, {@code Collection}),
+ * {@code LinkedHashSet}({@code Set}), {@code TreeSet}({@code SortedSet}), {@code ArrayDeque}({@code Queue}, {@code Deque}. {@code null}
+ * 요소는 실패)로 만듭니다. 매핑할 때 모르는 JSON 속성은 무시합니다.</li>
  * <li><b>프록시:</b> Hibernate·Spring AOP 프록시는 실제 객체로 씁니다(지연 로딩 엔티티는 초기화되므로 세션이 열려 있어야 함). Hibernate
  * 바이트코드 강화로 추가된 필드는 제외합니다. 그 밖의 프록시, 람다, 숨은 클래스는 빈 프록시 필드로 쓰지 않고 예외를 던집니다.</li>
  * <li><b>오류:</b> 잘못된 입력에 {@code null}이나 일부만 만든 결과를 돌려주지 않습니다. 순환 참조, NaN/Infinity
@@ -1431,6 +1435,9 @@ public final class S2JsonUtil {
                     result = new LinkedHashSet<>();
                 } else if (raw.isAssignableFrom(TreeSet.class)) {
                     result = new TreeSet<>();
+                } else if (raw.isAssignableFrom(ArrayDeque.class)) {
+                    // Queue·Deque: ArrayDeque 는 null 을 받지 않으므로 아래에서 위치와 함께 알린다
+                    result = new ArrayDeque<>(list.size());
                 } else {
                     throw error("Unsupported collection type " + raw.getName());
                 }
@@ -1439,7 +1446,11 @@ public final class S2JsonUtil {
             }
             for (int i = 0; i < list.size(); i++) {
                 path.push(i);
-                result.add(convert(list.get(i), elementType, depth + 1));
+                Object element = convert(list.get(i), elementType, depth + 1);
+                if (element == null && result instanceof ArrayDeque) {
+                    throw error("null element is not allowed in " + raw.getSimpleName());
+                }
+                result.add(element);
                 path.pop();
             }
             return result;

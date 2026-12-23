@@ -52,6 +52,8 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2JsonUtil.toJson` wrote unpaired surrogates as they were, so they became `?` when the JSON was sent as UTF-8; they are now escaped (`\ud800`).
 - `S2StringUtil.decodeUnicode` read full-width digits as hex digits (`\u００４１` → `A`).
 - With `spring.messages.always-use-message-format=true`, a `MessageSource` message using the postposition syntax (`{0|은}`) ended validation with `IllegalArgumentException`. That message is now skipped (the validation bundle or built-in message is used) and a warning is logged once.
+- `S2Util.setValueAll` on a `Map` stopped at the first entry the Map rejected and swallowed every error, even `Error`s; `setValue` on a `Map` did the same. Now an entry the Map rejects (unmodifiable Map, a key or value it does not take) only makes the result `false` while the other entries are still put, as with objects, and any other failure throws `S2PropertyAccessException`.
+- `S2JsonUtil.fromJson`/`convert` could not map `Queue` and `Deque` fields (`Unsupported collection type`). They now become an `ArrayDeque`; a `null` element fails with its path.
 - `S2DateUtil.dateFormat` turned text with a single-digit month or day into another date (`2024-1-15` → `2024-11-01`), and threw for a `LocalDate` with a time pattern (now 00:00).
 - `S2Util.getValue` returned `null` for `size`/`length` of a `List` (`items.size`).
 - `S2Copier` into a `Map` dropped nested paths (`map("address.city", "city")`) and all but one key when one source was mapped to several keys.

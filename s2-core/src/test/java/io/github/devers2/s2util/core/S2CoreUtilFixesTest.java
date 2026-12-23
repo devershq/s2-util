@@ -658,4 +658,50 @@ class S2CoreUtilFixesTest {
         assertEquals(1, map.get("a"));
         assertFalse(S2Util.setValueAll(target, Map.of()));
     }
+
+    @Test
+    void mapWritesReportRejectedEntriesAndPropagateOtherFailures() {
+        // 수정할 수 없는 Map 은 false (setValue 와 setValueAll 이 같음)
+        assertFalse(S2Util.setValue(Map.of("a", 1), "a", 2));
+        assertFalse(S2Util.setValueAll(Map.of("a", 1), Map.of("a", 2)));
+
+        // null 을 받지 않는 Map: 넣지 못한 항목이 있어도 나머지는 넣는다(객체 대상과 같음)
+        java.util.Map<String, Object> noNulls = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("a", null);
+        data.put("b", 2);
+        assertFalse(S2Util.setValueAll(noNulls, data));
+        assertEquals(Map.of("b", 2), noNulls);
+
+        // 그 밖의 예외는 삼키지 않고 S2PropertyAccessException 으로 알린다
+        java.util.Map<String, Object> failing = new java.util.HashMap<>() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public Object put(String key, Object value) {
+                throw new IllegalStateException("closed");
+            }
+        };
+        org.junit.jupiter.api.Assertions.assertThrows(io.github.devers2.s2util.exception.S2PropertyAccessException.class,
+                () -> S2Util.setValue(failing, "a", 1));
+        org.junit.jupiter.api.Assertions.assertThrows(io.github.devers2.s2util.exception.S2PropertyAccessException.class,
+                () -> S2Util.setValueAll(failing, Map.of("a", 1)));
+    }
+
+    static class QueueHolder {
+        java.util.Queue<Integer> queue;
+        java.util.Deque<String> deque;
+    }
+
+    @Test
+    void fromJsonMapsQueueAndDequeFields() {
+        QueueHolder h = S2JsonUtil.fromJson("{\"queue\":[3,1,2],\"deque\":[\"a\",\"b\"]}", QueueHolder.class);
+        assertEquals(java.util.List.of(3, 1, 2), new java.util.ArrayList<>(h.queue));
+        assertEquals("a", h.deque.peekFirst());
+        assertEquals("b", h.deque.peekLast());
+        S2JsonException e = org.junit.jupiter.api.Assertions.assertThrows(S2JsonException.class,
+                () -> S2JsonUtil.fromJson("{\"queue\":[1,null]}", QueueHolder.class));
+        assertTrue(e.getMessage().contains("null element"), e.getMessage());
+        assertTrue(e.getMessage().contains("queue"), e.getMessage());
+    }
 }
