@@ -144,12 +144,12 @@ public class S2OptimisticCache<K, V> {
     private static class CacheEntry<V> {
         final V value;
         volatile long accessEpoch; // 마지막 접근 세대 (작을수록 오래됨)
-        volatile long accessNanos; // 마지막 접근 시각(System.nanoTime) — 만료를 켰을 때만 기록
+        final long storedNanos; // 저장한 시각(System.nanoTime) — 만료를 켰을 때만 기록
 
-        CacheEntry(V value, long accessEpoch, long accessNanos) {
+        CacheEntry(V value, long accessEpoch, long storedNanos) {
             this.value = value;
             this.accessEpoch = accessEpoch;
-            this.accessNanos = accessNanos;
+            this.storedNanos = storedNanos;
         }
     }
 
@@ -175,8 +175,8 @@ public class S2OptimisticCache<K, V> {
     private final AtomicInteger insertTick = new AtomicInteger(0);
     private final int epochMask;
     private final AtomicBoolean evicting = new AtomicBoolean(false);
-    /** 마지막 접근 후 만료까지의 시간(나노초), 0 이면 만료 없음 — Caffeine 백엔드의 expireAfterAccess 와 같은 의미 */
-    private final long expireAfterAccessNanos;
+    /** 저장한 뒤 만료까지의 시간(나노초), 0 이면 만료 없음 — Caffeine 백엔드의 expireAfterWrite 와 같은 의미 */
+    private final long expireAfterWriteNanos;
 
     /**
      * Constructs a new S2OptimisticCache.
@@ -193,19 +193,21 @@ public class S2OptimisticCache<K, V> {
     }
 
     /**
-     * Constructs a new S2OptimisticCache whose entries expire after not being accessed for {@code expireAfterAccessMs}.
+     * Constructs a new S2OptimisticCache whose entries expire {@code expireAfterWriteMs} after they were stored. Reading an
+     * entry does not extend its life.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 마지막 접근 후 {@code expireAfterAccessMs} 가 지나면 만료되는 S2OptimisticCache 를 생성합니다(Caffeine 백엔드와 같은 의미).
+     * 저장한 뒤 {@code expireAfterWriteMs} 가 지나면 만료되는 S2OptimisticCache 를 생성합니다(Caffeine 백엔드와 같은 의미). 조회해도 만료가
+     * 미뤄지지 않습니다.
      *
-     * @param maxEntries          Maximum number of entries allowed | 캐시의 최대 허용 개수
-     * @param expireAfterAccessMs Expiry after the last access in milliseconds ({@code 0} or less: never) | 마지막 접근 후 만료 시간(ms, 0 이하면 만료 없음)
+     * @param maxEntries         Maximum number of entries allowed | 캐시의 최대 허용 개수
+     * @param expireAfterWriteMs Expiry after storing in milliseconds ({@code 0} or less: never) | 저장한 뒤 만료 시간(ms, 0 이하면 만료 없음)
      * @since 2.2.0
      */
-    public S2OptimisticCache(int maxEntries, long expireAfterAccessMs) {
-        this.expireAfterAccessNanos = expireAfterAccessMs > 0 ? TimeUnit.MILLISECONDS.toNanos(expireAfterAccessMs) : 0;
+    public S2OptimisticCache(int maxEntries, long expireAfterWriteMs) {
+        this.expireAfterWriteNanos = expireAfterWriteMs > 0 ? TimeUnit.MILLISECONDS.toNanos(expireAfterWriteMs) : 0;
         this.maxEntries = maxEntries;
         this.hardLimit = Math.max(1L, (long) maxEntries * HARD_LIMIT_MULTIPLIER);
         // 세대는 삽입 N건마다 1 증가: 작은 캐시는 촘촘하게(정확도), 큰 캐시는 성기게(조회 쪽 캐시 라인 무효화 감소)
@@ -287,7 +289,7 @@ public class S2OptimisticCache<K, V> {
         }
 
         // 3. Atomic registration (first-come, first-served)
-        CacheEntry<V> newEntry = new CacheEntry<>(valueToCache, epoch.get(), expireAfterAccessNanos > 0 ? System.nanoTime() : 0);
+        CacheEntry<V> newEntry = new CacheEntry<>(valueToCache, epoch.get(), expireAfterWriteNanos > 0 ? System.nanoTime() : 0);
         CacheEntry<V> existingEntry = cache.putIfAbsent(key, newEntry);
 
         if (existingEntry == null) {
@@ -344,15 +346,12 @@ public class S2OptimisticCache<K, V> {
         if (entry.accessEpoch != current) {
             entry.accessEpoch = current;
         }
-        if (expireAfterAccessNanos > 0) {
-            entry.accessNanos = System.nanoTime();
-        }
     }
 
     /** 만료되지 않은 항목, 없거나 만료됐으면 null(만료된 항목은 지운다 — 다른 스레드가 바꾼 항목은 건드리지 않음) */
     private CacheEntry<V> liveEntry(K key) {
         CacheEntry<V> entry = cache.get(key);
-        if (entry != null && expireAfterAccessNanos > 0 && System.nanoTime() - entry.accessNanos > expireAfterAccessNanos) {
+        if (entry != null && expireAfterWriteNanos > 0 && System.nanoTime() - entry.storedNanos > expireAfterWriteNanos) {
             if (cache.remove(key, entry)) {
                 size.decrementAndGet();
             }

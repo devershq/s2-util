@@ -145,6 +145,81 @@ class S2CacheConcurrentLoadTest {
         }
     }
 
+    @Test
+    void value_of_a_slow_load_that_was_taken_over_is_not_kept_after_an_invalidation() throws Exception {
+        for (boolean whileTakenOver : new boolean[] { true, false }) {
+            String name = "test-once-takeover-" + whileTakenOver;
+            CountDownLatch slowLoading = new CountDownLatch(1);
+            CountDownLatch slowGo = new CountDownLatch(1);
+            Future<Optional<String>> slow = pool.submit(() -> resolve(name, "k", k -> {
+                slowLoading.countDown();
+                await(slowGo);
+                return Optional.of("old");
+            }));
+            await(slowLoading);
+            // 기다리다 지쳐 이어받은 스레드 — 버리는 시점이 이어받아 읽는 중일 때와 다 읽은 뒤일 때를 모두 본다
+            CountDownLatch nextLoading = new CountDownLatch(1);
+            CountDownLatch nextGo = new CountDownLatch(whileTakenOver ? 1 : 0);
+            Future<Optional<String>> next = pool.submit(() -> resolve(name, "k", k -> {
+                nextLoading.countDown();
+                await(nextGo);
+                return Optional.of("old");
+            }));
+            await(nextLoading);
+            if (!whileTakenOver) {
+                next.get();
+            }
+            S2Cache.invalidate(name, "k");
+            nextGo.countDown();
+            next.get();
+            slowGo.countDown();
+            slow.get();
+            assertEquals(Optional.of("new"), resolve(name, "k", k -> Optional.of("new")), name);
+        }
+    }
+
+    @Test
+    void slow_load_that_was_taken_over_is_still_cached() throws Exception {
+        CountDownLatch loading = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<Optional<String>> slow = pool.submit(() -> resolve("test-once-slow", "k", k -> {
+            loading.countDown();
+            await(go);
+            return Optional.of("slow");
+        }));
+        await(loading);
+        CountDownLatch nextLoading = new CountDownLatch(1);
+        CountDownLatch nextGo = new CountDownLatch(1);
+        Future<Optional<String>> next = pool.submit(() -> resolve("test-once-slow", "k", k -> {
+            nextLoading.countDown();
+            await(nextGo);
+            return Optional.of("next");
+        }));
+        await(nextLoading);
+        go.countDown();
+        slow.get();
+        // 버린 적이 없으면 늦게 끝난 값도 쓴다 — 늘 오래 걸리는 로더의 값이 이어받기 때문에 영영 캐시되지 않는 일이 없게
+        assertEquals(Optional.of("slow"), resolve("test-once-slow", "k", k -> Optional.of("not loaded")));
+        nextGo.countDown();
+        next.get();
+    }
+
+    @Test
+    void key_that_is_read_all_the_time_still_expires() {
+        AtomicInteger source = new AtomicInteger(1);
+        Function<String, Optional<Integer>> loader = k -> Optional.of(source.get());
+        assertEquals(Optional.of(1), S2Cache.resolve("test-expiry-hot", "k", String.class, Integer.class, 10, 300, loader));
+        source.set(2);
+        // Caffeine 백엔드는 만료에 0~2초를 더한다. 읽을 때마다 만료가 미뤄지면 끝까지 옛 값이 나온다
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+        Optional<Integer> value = Optional.empty();
+        while (!value.equals(Optional.of(2)) && System.nanoTime() < deadline) {
+            sleep(20);
+            value = S2Cache.resolve("test-expiry-hot", "k", String.class, Integer.class, 10, 300, loader);
+        }
+        assertEquals(Optional.of(2), value);
+    }
+
     private static Optional<String> resolve(String name, String key, Function<String, Optional<String>> loader) {
         return S2Cache.resolve(name, key, String.class, String.class, 1000, 60_000, loader);
     }

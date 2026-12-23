@@ -16,10 +16,11 @@
 ### 변경
 
 - **`S2Cache.resolve` 는 여러 스레드가 같은 키를 동시에 찾았을 때 로더를 한 번만 실행합니다.** 나머지는 기다렸다가 그 결과를 같이 씁니다. 이전에는 저마다 실행해, 값이 만료된 순간 동시에 들어온 요청이 모두 DB 로 갔습니다. 로더가 예외를 던지거나 `s2.cache.dynamic.max_wait_ms`(기본 2초)보다 오래 걸리면 기다리던 스레드가 직접 읽습니다(매뉴얼 9-2).
+- **`S2Cache.resolve` 의 `expiryMs` 는 값을 저장한 때부터 셉니다**(Caffeine·경량 캐시 모두). 이전에는 마지막으로 읽은 때부터 세어, 만료 시간보다 자주 읽는 값은 만료되지 않고 원본이 바뀌어도 옛 값이 계속 나왔습니다. 자주 읽는 값도 이제 만료 시간마다 다시 읽습니다. `S2OptimisticCache(int, long)`·`SimpleCacheAdapter(int, long, boolean)`·`CaffeineCacheAdapter.createBuilder`/`createCache` 의 만료 시간도 같습니다. 만료를 쓰지 않는 캐시(0)는 그대로입니다.
 
 ### 수정
 
-- 값을 읽는 도중에 `S2Cache.invalidate(이름, 키)` 를 부르면, 바뀌기 전에 읽은 값이 캐시에 남던 문제.
+- 값을 읽는 도중에 `S2Cache.invalidate(이름, 키)` 를 부르면, 바뀌기 전에 읽은 값이 캐시에 남던 문제. 로더가 `s2.cache.dynamic.max_wait_ms` 보다 오래 걸려 다른 스레드가 이어받은 경우도 포함합니다.
 
 ## [2.2.0] - 2026-11-21
 

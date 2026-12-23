@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -456,6 +457,8 @@ public class S2Cache {
         final AtomicBoolean mismatchWarned = new AtomicBoolean(false);
         /** 지금 읽고 있는 키 — 읽는 동안만 있다. 이름으로 버리면(invalidate) 이 항목째 새로 만들어지므로 읽던 값이 새 캐시에 들어가지 않는다 */
         final ConcurrentHashMap<Object, InFlightLoad<?>> loads = new ConcurrentHashMap<>();
+        /** 키를 버린 횟수({@link #invalidate(String, Object)}) — 읽는 사이에 버려졌는지 견주는 데 쓴다 */
+        final AtomicLong invalidations = new AtomicLong();
 
         DynamicCacheEntry(CacheAdapter<?, ?> adapter, int maxSize, long expiryMs) {
             this.adapter = adapter;
@@ -469,11 +472,15 @@ public class S2Cache {
         final Thread owner = Thread.currentThread();
         /** 맵의 락이 아니라 이것으로 기다린다 — 같은 버킷의 다른 키를 막지 않고, 가상 스레드도 묶이지 않는다 */
         final CountDownLatch done = new CountDownLatch(1);
-        /** 읽는 동안 그 키가 버려졌음({@link #invalidate(String, Object)}) — 바뀌기 전 값일 수 있어 남기지 않는다 */
-        volatile boolean invalidated;
+        /** 읽기 시작할 때의 {@link DynamicCacheEntry#invalidations} */
+        final long startedAt;
         /** 아래 둘은 {@link #done} 을 열기 전에 쓴다. 생성 함수가 예외를 던졌으면 {@code loaded} 가 false */
         boolean loaded;
         V value;
+
+        InFlightLoad(long startedAt) {
+            this.startedAt = startedAt;
+        }
     }
 
     /**
@@ -481,7 +488,7 @@ public class S2Cache {
      * 먼저 읽던 스레드가 실패하면 저마다 읽는다(남의 예외를 넘겨받지 않게).
      */
     private static <K, V> V loadOnce(DynamicCacheEntry entry, CacheAdapter<K, V> cache, K key, Function<K, V> loader) {
-        InFlightLoad<V> mine = new InFlightLoad<>();
+        InFlightLoad<V> mine = new InFlightLoad<>(entry.invalidations.get());
         @SuppressWarnings("unchecked")
         InFlightLoad<V> running = (InFlightLoad<V>) entry.loads.putIfAbsent(key, mine);
         if (running != null) {
@@ -509,8 +516,9 @@ public class S2Cache {
             mine.loaded = true;
             return value;
         } finally {
-            entry.loads.remove(key, mine);
-            if (mine.invalidated) {
+            // 자리를 잃었으면(그 키가 버려졌거나 오래 걸려 다른 스레드가 이어받음) 그사이 버린 키가 있는지 본다 — 바뀌기 전 값일 수 있어
+            // 남기지 않는다. 이어받힌 뒤에는 어느 키가 버려졌는지 알 수 없어 다른 키를 버린 것이어도 지운다(한 번 더 읽을 뿐이다)
+            if (!entry.loads.remove(key, mine) && entry.invalidations.get() != mine.startedAt) {
                 cache.invalidate(key);
             }
             mine.done.countDown();
@@ -660,7 +668,8 @@ public class S2Cache {
      * @param keyType   Class of the key (used for registry isolation) | 키 클래스 (메타 저장소 격리용)
      * @param valueType Class of the value (used for registry isolation) | 값 클래스 (메타 저장소 격리용)
      * @param maxSize   Maximum size if a new cache instance needs to be created | 새 캐시 인스턴스 생성 시 최대 크기
-     * @param expiryMs  Expiration time in milliseconds (0 for no expiration) | 만료 시간 (ms, 0은 만료 없음)
+     * @param expiryMs  Expiration time in milliseconds after the value was stored, no matter how often it is read
+     *                  (0 for no expiration) | 값을 저장한 뒤 만료될 때까지의 시간 (ms, 얼마나 자주 읽는지와 관계없음, 0은 만료 없음)
      * @param loader    Function to generate the value if not in cache. Should return
      *                  {@code Optional.empty()}, never a raw {@code null} — a raw null is
      *                  defensively substituted with {@code Optional.empty()}, but only after
@@ -687,7 +696,9 @@ public class S2Cache {
         // step, so concurrent first-time registrations of different cache names right at the boundary
         // can overshoot by roughly the concurrency level (harmless in practice since internal usage is
         // only 2 names).
-        DynamicCacheEntry entry = DYNAMIC_CACHES.computeIfAbsent(cacheKey, ck -> {
+        // 대부분 이미 있으므로 get 을 먼저 본다 — computeIfAbsent 는 있는 키라도 같은 버킷의 첫 항목이 아니면 락을 잡는다
+        DynamicCacheEntry registered = DYNAMIC_CACHES.get(cacheKey);
+        DynamicCacheEntry entry = registered != null ? registered : DYNAMIC_CACHES.computeIfAbsent(cacheKey, ck -> {
             if (DYNAMIC_CACHES.size() >= MAX_DYNAMIC_CACHES) {
                 if (DYNAMIC_CACHE_LIMIT_WARNED.compareAndSet(false, true)) {
                     if (S2Util.isKorean()) {
@@ -836,10 +847,9 @@ public class S2Cache {
             CacheKey cacheKey = e.getKey();
             if (cacheName.equals(cacheKey.name()) && toWrapper(cacheKey.keyType()).isInstance(key)) {
                 // 지금 읽고 있으면 바뀌기 전 값일 수 있다 — 다음 조회가 그 결과를 기다리지 않고 새로 읽게 떼어 낸다
-                InFlightLoad<?> running = e.getValue().loads.remove(key);
-                if (running != null) {
-                    running.invalidated = true;
-                }
+                // (횟수를 먼저 올려야 떼어진 쪽이 버려진 것을 안다)
+                e.getValue().invalidations.incrementAndGet();
+                e.getValue().loads.remove(key);
                 ((CacheAdapter<Object, ?>) e.getValue().adapter).invalidate(key);
                 touched++;
             }

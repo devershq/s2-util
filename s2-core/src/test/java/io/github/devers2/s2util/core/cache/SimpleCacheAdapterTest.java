@@ -33,20 +33,20 @@ class SimpleCacheAdapterTest {
     }
 
     @Test
-    void entriesExpireAfterAccessLikeTheCaffeineBackend() throws InterruptedException {
+    void entriesExpireAfterWriteLikeTheCaffeineBackend() throws InterruptedException {
         // 경량 캐시도 expiryMs 를 지킨다(이전에는 무시해 Caffeine 이 없으면 만료되지 않았다)
-        SimpleCacheAdapter<String, Integer> cache = new SimpleCacheAdapter<>(100, 150, false);
+        SimpleCacheAdapter<String, Integer> cache = new SimpleCacheAdapter<>(100, 1000, false);
         java.util.concurrent.atomic.AtomicInteger loads = new java.util.concurrent.atomic.AtomicInteger();
         java.util.function.Function<String, Integer> loader = k -> loads.incrementAndGet();
         assertEquals(1, cache.get("k", loader));
-        // 만료 시간 안에서 계속 접근하면 남는다(마지막 접근 기준)
-        for (int i = 0; i < 4; i++) {
-            Thread.sleep(60);
-            assertEquals(1, cache.get("k", loader));
+        assertEquals(1, cache.get("k", loader)); // 만료 전에는 그대로 쓴다
+        // 계속 접근해도 저장한 뒤 만료 시간이 지나면 다시 만든다(저장한 시각 기준)
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (loads.get() < 2 && System.nanoTime() < deadline) {
+            Thread.sleep(50);
+            cache.get("k", loader);
         }
-        // 접근 없이 만료 시간이 지나면 다시 만든다
-        Thread.sleep(400);
-        assertEquals(2, cache.get("k", loader));
+        assertEquals(2, loads.get());
         assertEquals(1, cache.estimatedSize());
         // 0 이면 만료 없음(기존 동작)
         SimpleCacheAdapter<String, Integer> forever = new SimpleCacheAdapter<>(100, false);

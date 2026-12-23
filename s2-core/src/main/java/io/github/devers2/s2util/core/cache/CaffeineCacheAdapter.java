@@ -188,7 +188,7 @@ public class CaffeineCacheAdapter<K, V> implements CacheAdapter<K, V> {
      * @param <K>      Type of cache key | 캐시 키의 타입
      * @param <V>      Type of cache value | 캐시 값의 타입
      * @param maxSize  Maximum cache size | 최대 캐시 크기
-     * @param expiryMs Expiry time (ms, 0 for no expiration) | 만료 시간 (밀리초, 0이면 만료 없음)
+     * @param expiryMs Expiry time after storing (ms, 0 for no expiration) | 저장한 뒤 만료 시간 (밀리초, 0이면 만료 없음)
      * @return Configured Caffeine builder | 설정된 Caffeine 빌더
      */
     public static <K, V> Caffeine<Object, Object> createBuilder(int maxSize, long expiryMs) {
@@ -197,7 +197,7 @@ public class CaffeineCacheAdapter<K, V> implements CacheAdapter<K, V> {
         if (expiryMs > 0) {
             // Add jitter (0~2000ms) to prevent thundering herd problem
             long jitter = (long) (Math.random() * 2000);
-            builder.expireAfterAccess(expiryMs + jitter, TimeUnit.MILLISECONDS);
+            builder.expireAfterWrite(expiryMs + jitter, TimeUnit.MILLISECONDS);
         }
 
         return builder;
@@ -220,7 +220,7 @@ public class CaffeineCacheAdapter<K, V> implements CacheAdapter<K, V> {
      * @param <K>             Type of cache key | 캐시 키의 타입
      * @param <V>             Type of cache value | 캐시 값의 타입
      * @param maxSize         Maximum cache size | 최대 캐시 크기
-     * @param expiryMs        Expiry time (ms, 0 for no expiration) | 만료 시간 (밀리초, 0이면 만료 없음)
+     * @param expiryMs        Expiry time after storing (ms, 0 for no expiration) | 저장한 뒤 만료 시간 (밀리초, 0이면 만료 없음)
      * @param statsEnabled    Whether to enable statistics collection | 통계 수집 활성화 여부
      * @param removalListener Removal listener (can be null) | 제거 리스너 (null 가능)
      * @return Created Caffeine Cache instance | 생성된 Caffeine Cache 인스턴스
@@ -254,7 +254,7 @@ public class CaffeineCacheAdapter<K, V> implements CacheAdapter<K, V> {
      * @param <K>             Type of cache key | 캐시 키의 타입
      * @param <V>             Type of cache value | 캐시 값의 타입
      * @param maxSize         Maximum cache size | 최대 캐시 크기
-     * @param expiryMs        Expiry time (ms, 0 for no expiration) | 만료 시간 (밀리초, 0이면 만료 없음)
+     * @param expiryMs        Expiry time after storing (ms, 0 for no expiration) | 저장한 뒤 만료 시간 (밀리초, 0이면 만료 없음)
      * @param statsEnabled    Whether to enable statistics collection | 통계 수집 활성화 여부
      * @param removalListener Removal listener (can be null) | 제거 리스너 (null 가능)
      * @param executor        Maintenance executor to use (can be null to keep Caffeine's default) | 유지보수 실행기 (null이면 Caffeine 기본값 사용)

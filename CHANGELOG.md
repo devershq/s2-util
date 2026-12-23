@@ -17,10 +17,11 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 ### Changed
 
 - **`S2Cache.resolve` runs the loader once when several threads miss the same key at the same time**; the others wait and share the result. Previously every one of them ran it, so an expired entry sent all concurrent requests to the database. A waiting thread loads by itself if the loader throws or takes longer than `s2.cache.dynamic.max_wait_ms` (2 seconds by default) (manual 9-2).
+- **`expiryMs` of `S2Cache.resolve` now counts from when the value was stored** (Caffeine and the lightweight cache). Previously it counted from the last read, so a value read more often than its expiry never expired and stayed stale after its source changed. Frequently read values are now reloaded once per expiry period. The expiry of `S2OptimisticCache(int, long)`, `SimpleCacheAdapter(int, long, boolean)` and `CaffeineCacheAdapter.createBuilder`/`createCache` changed the same way. Caches without expiry (0) are unchanged.
 
 ### Fixed
 
-- `S2Cache.invalidate(name, key)` during a load no longer leaves the value read before the change in the cache.
+- `S2Cache.invalidate(name, key)` during a load no longer leaves the value read before the change in the cache, including when the load took longer than `s2.cache.dynamic.max_wait_ms` and another thread took over.
 
 ## [2.2.0] - 2026-11-21
 
