@@ -879,6 +879,42 @@ const flattenData = (data, prefix = '', out = {}) => {
 };
 
 /**
+ * Indexes the row numbers of every collection found in the field names, in order of first appearance:
+ * <code>items[0].tags[2].t</code> → <code>items</code>: 0, <code>items[0].tags</code>: 2. One pass over the names
+ * replaces one pass per collection and row.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 필드 이름에 나오는 모든 컬렉션의 행 번호를 처음 나타난 순서로 모읍니다. 컬렉션·행마다 전체 이름을 다시 훑는 대신 한 번만
+ * 훑습니다(행 수의 제곱으로 늘던 비용 제거).
+ *
+ * @function indexRows
+ * @param {string[]} names - Field names | 필드 이름들
+ * @returns {Map<string, Set<string>>} Collection path → row numbers | 컬렉션 경로 → 행 번호
+ */
+const indexRows = (names) => {
+  const rows = new Map();
+  let row = ''; // 바로 앞 이름의 첫 행("items[0]") — 같은 행의 이름이 이어지므로 이미 넣은 행을 다시 찾지 않는다
+  names.forEach((name) => {
+    const sameRow = row !== '' && name.startsWith(row);
+    if (!sameRow) row = '';
+    for (let open = name.indexOf('[', sameRow ? row.length : 0); open >= 0; open = name.indexOf('[', open + 1)) {
+      let close = open + 1;
+      while (name[close] >= '0' && name[close] <= '9') close++;
+      if (close === open + 1 || name[close] !== ']') continue;
+      const path = name.substring(0, open);
+      const indices = rows.get(path);
+      if (indices) indices.add(name.substring(open + 1, close));
+      else rows.set(path, new Set([name.substring(open + 1, close)]));
+      if (row === '') row = name.substring(0, close + 1);
+    }
+  });
+  return rows;
+};
+
+const NO_ROWS = new Set();
+
+/**
  * Judges rules against a field-value map without touching the page: the shared engine of <code>validate</code>,
  * <code>check</code> and live validation.
  * <p>
@@ -890,11 +926,15 @@ const flattenData = (data, prefix = '', out = {}) => {
  * @param {Array} rules - Field rules | 필드 규칙
  * @param {Object} formData - Field name → value (for cross-field rules, conditions and row discovery) | 필드 이름 → 값
  * @param {Function} readField - name → {present, value}; absent fields are skipped | 이름 → {present, value}, 없는 필드는 건너뜀
+ * @param {string} [onlyField] - Judge only this field, skipping rules that cannot lead to it (live validation) |
+ *   이 필드만 판정하고 이 필드로 이어지지 않는 규칙은 건너뜀(실시간 검증)
  * @returns {Object} Error object {fieldName: [messages]} | 에러 객체
  */
-const collectErrors = (rules, formData, readField) => {
+const collectErrors = (rules, formData, readField, onlyField = null) => {
   const errors = {};
-  const allFieldNames = Object.keys(formData); // 모든 등록된 필드명 리스트
+  let rowsByPath = null; // 목록 규칙이 있을 때만 만든다
+  const isTarget = (path) => onlyField === null || path === onlyField;
+  const leadsToTarget = (path) => onlyField === null || onlyField.startsWith(path);
 
   /**
    * 규칙들을 재귀적으로 검증한다.
@@ -914,27 +954,32 @@ const collectErrors = (rules, formData, readField) => {
 
     // 폼에 있는 이 경로의 행 번호들(products[0]… → "0"…)
     const rowIndices = (collectionPath) => {
-      const indices = new Set();
-      const pattern = new RegExp(`^${escapeRegExp(collectionPath)}\\[(\\d+)\\]`);
-      allFieldNames.forEach((name) => {
-        const match = name.match(pattern);
-        if (match) indices.add(match[1]);
-      });
-      return indices;
+      if (!leadsToTarget(collectionPath + '[')) return NO_ROWS;
+      if (onlyField !== null && Object.prototype.hasOwnProperty.call(formData, onlyField)) {
+        // 한 필드만 볼 때는 그 필드가 든 행 하나면 된다
+        const match = /^\[(\d+)\]/.exec(onlyField.substring(collectionPath.length));
+        return match ? [match[1]] : NO_ROWS;
+      }
+      if (!rowsByPath) rowsByPath = indexRows(Object.keys(formData));
+      return rowsByPath.get(collectionPath) || NO_ROWS;
     };
 
     // NESTED·EACH: 하위 규칙을 이 경로 아래에서 검증(일반 필드와 와일드카드 행이 함께 씀)
     const validateNested = (check, path) => {
       if (check.type === 'NESTED') {
+        if (!leadsToTarget(path + '.')) return;
         validateRules(check.nestedRules || [], path + '.');
       } else {
-        rowIndices(path).forEach((idx) => validateRules(check.nestedRules || [], `${path}[${idx}].`));
+        rowIndices(path).forEach((idx) => {
+          if (leadsToTarget(`${path}[${idx}].`)) validateRules(check.nestedRules || [], `${path}[${idx}].`);
+        });
       }
     };
 
     // 와일드카드 그룹 하나를 행별로 검증
     const validateWildcardGroup = (collectionPrefix, groupRules) => {
       rowIndices(collectionPrefix).forEach((idx) => {
+        if (!leadsToTarget(`${collectionPrefix}[${idx}]`)) return;
         groupRules.forEach((rule) => {
           // 조건 체크 (조건 필드명에 '[]'가 있으면 현재 아이템 인덱스로 치환하여 평가)
           if (!isConditionSatisfied(rule, formData, prefix, idx)) return;
@@ -949,6 +994,7 @@ const collectErrors = (rules, formData, readField) => {
             if (check.type === 'NESTED' || check.type === 'EACH') validateNested(check, actualFieldName);
           });
 
+          if (!isTarget(actualFieldName)) return;
           const field = readField(actualFieldName);
           if (!field.present) return;
 
@@ -981,6 +1027,8 @@ const collectErrors = (rules, formData, readField) => {
         return;
       }
 
+      if (!leadsToTarget(fullPath)) return;
+
       // 1. 조건부 검증 로직 가동
       if (!isConditionSatisfied(rule, formData, prefix)) return;
 
@@ -991,6 +1039,7 @@ const collectErrors = (rules, formData, readField) => {
           validateNested(check, fullPath);
         } else {
           // 일반 규칙 검증
+          if (!isTarget(fullPath)) return;
           const field = readField(fullPath);
           if (!field.present) return;
 
@@ -1031,7 +1080,7 @@ const validateLiveField = (form, name) => {
   const rules = readRules(form);
   if (rules.length === 0) return;
   const byName = elementsByName(form);
-  const messages = collectErrors(rules, getFormData(form, byName), formFieldReader(form, undefined, byName))[name];
+  const messages = collectErrors(rules, getFormData(form, byName), formFieldReader(form, undefined, byName), name)[name];
 
   if (activeRenderer) {
     callRenderer('clearField', form, name);

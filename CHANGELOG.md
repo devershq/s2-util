@@ -21,6 +21,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - **A numeric condition value (`when`) compares by magnitude** — `when("rate", 1)` equals `1`, `1.0` and `"1.00"` on the server and in the browser. Previously it compared text, so with a server value of `Double 1.0` or `BigDecimal 1.00` the server skipped a conditional `REQUIRED` that the browser enforced. Text values still compare as text (`"01"` and `"1"` differ).
 - When `S2Copier` copies into a `Map`, `exclude` also applies to target keys renamed with `map`. Previously only the source name was checked, so an excluded key was copied.
 - **Rule objects of a built validator can no longer be changed** — `getFields().get(i).getRules().get(j).storeMessage(…)`/`ko(…)` and `setIncludeEmpty`/`setFieldName` of lambda rules throw `IllegalStateException`. Previously they changed the messages and the empty-value handling of a shared validator for every request. Set messages before `build()`.
+- `s2.validator.js`: validating a large form with lists inside lists no longer takes time proportional to the square of the row count (1,000 rows: about 80 ms → 6 ms). Live validation (`data-s2-live`) judges only the rules that lead to the edited field. The results are the same.
 
 ### Fixed
 

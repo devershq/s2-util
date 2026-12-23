@@ -43,7 +43,8 @@ public class FormFreeCheckTest {
         js = Context.newBuilder("js").allowHostAccess(HostAccess.ALL).option("engine.WarnInterpreterOnly", "false").build();
         // No DOM at all: check() must not need one | DOM 이 전혀 없음: check()는 DOM 이 필요 없어야 함
         js.eval("js", "var console = { log() {}, warn() {}, error() {} };");
-        js.eval("js", source.replaceAll("export\\s+const\\s+", "const ") + "\nglobalThis.__S2Validator = S2Validator;\n");
+        js.eval("js", source.replaceAll("export\\s+const\\s+", "const ") + "\nglobalThis.__S2Validator = S2Validator;\n"
+                + "globalThis.__engine = { flattenData, collectErrors, toFieldRules };\n");
     }
 
     @AfterAll
@@ -124,6 +125,43 @@ public class FormFreeCheckTest {
         Assertions.assertEquals(Set.of("items[0].qty"), new TreeSet<>(flat.getMemberKeys()));
 
         Assertions.assertTrue(check("not json", Map.of()).hasMember("__system_error__"));
+    }
+
+    @Test
+    void liveValidationOfOneFieldGivesTheSameMessagesAsTheWholeForm() {
+        S2Validator<Map<String, Object>> tag = S2Validator.<Map<String, Object>>builder()
+                .field("t", "태그").rule(S2RuleType.REQUIRED).rule(S2RuleType.EQUALS_FIELD, "code").build();
+        S2Validator<Map<String, Object>> row = S2Validator.<Map<String, Object>>builder()
+                .field("code", "코드").rule(S2RuleType.REQUIRED).rule(S2RuleType.MAX_LENGTH, 2)
+                .field("tags", "태그 목록").rule(S2RuleType.EACH, tag)
+                .field("addr", "주소").rule(S2RuleType.NESTED, S2Validator.<Object>builder()
+                        .field("zip", "우편번호").rule(S2RuleType.ZIP).build())
+                .build();
+        S2Validator<Map<String, Object>> rules = S2Validator.<Map<String, Object>>builder()
+                .field("title", "제목").rule(S2RuleType.REQUIRED)
+                .field("rows", "행").rule(S2RuleType.EACH, row)
+                .field("rows[].memo", "메모").rule(S2RuleType.REQUIRED).when("rows[].code", "ABC")
+                .field("rows[].tags", "태그 목록").rule(S2RuleType.EACH, tag)
+                .build();
+        List<Object> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < 12; i++) { // rows[1] 과 rows[10] 이 섞이지 않는지도 본다
+            rows.add(Map.of("code", i % 2 == 0 ? "ABC" : "A", "memo", "", "addr", Map.of("zip", i % 3 == 0 ? "1" : "12345"),
+                    "tags", List.of(Map.of("t", ""), Map.of("t", "A"))));
+        }
+        String mismatches = js.eval("js", """
+                (rulesJson, data) => {
+                  const { flattenData, collectErrors, toFieldRules } = __engine;
+                  const rules = toFieldRules(JSON.parse(rulesJson));
+                  const flat = flattenData(JSON.parse(data));
+                  const read = (n) => (n in flat ? { present: true, value: flat[n] } : { present: false });
+                  const all = collectErrors(rules, flat, read);
+                  const wrong = Object.keys(flat).filter((n) => {
+                    const one = collectErrors(rules, flat, read, n);
+                    return JSON.stringify(one[n]) !== JSON.stringify(all[n]) || Object.keys(one).some((k) => k !== n);
+                  });
+                  return Object.keys(all).length < 30 ? 'too few errors' : wrong.join();
+                }""").execute(rules.getRulesJson(Locale.KOREAN), S2JsonUtil.toJson(Map.of("title", "", "rows", rows))).asString();
+        Assertions.assertEquals("", mismatches);
     }
 
     @Test
