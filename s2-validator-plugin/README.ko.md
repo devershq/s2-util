@@ -106,7 +106,7 @@ pluginManagement {
 
 ```groovy
 plugins {
-    id 'io.github.devers2.validator' version '2.2.0'
+    id 'io.github.devers2.validator' version '2.3.0'
 }
 ```
 
@@ -121,7 +121,7 @@ plugins {
 
 ## 🔄 호환성 (Compatibility)
 
-본 플러그인은 **s2-validator 2.2.0 기준**으로 만들었습니다(규칙 목록·기준값 검사). s2-validator 2.0.0 이상에서는 모든 검사가, 1.1.0 이상에서는 필드 이름 검사가 동작합니다. 플러그인보다 나중에 s2-validator 에 추가된 규칙은 오류로 보지 않고 검사만 건너뜁니다.
+본 플러그인은 **s2-validator 2.3.0 기준**으로 만들었습니다(규칙 목록·기준값 검사). s2-validator 2.0.0 이상에서는 모든 검사가, 1.1.0 이상에서는 필드 이름 검사가 동작합니다. 플러그인보다 나중에 s2-validator 에 추가된 규칙은 오류로 보지 않고 검사만 건너뜁니다.
 
 플러그인은 s2-validator 라이브러리에 의존하지 않고 소스 코드를 읽어 검사하므로, 두 버전을 맞춰 올릴 필요는 없습니다.
 
@@ -138,4 +138,4 @@ plugins {
 
 ---
 
-s2-validator-plugin Version: 2.2.0
+s2-validator-plugin Version: 2.3.0

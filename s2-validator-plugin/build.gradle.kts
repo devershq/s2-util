@@ -28,10 +28,11 @@
  * ▶ command-palette 사용 시:
  *     s2-validator-plugin/ 디렉터리에서 command-palette → "Maven 중앙 저장소 배포" 선택
  *
- * ▶ 직접 실행 시 (루트 s2-util 기준):
- *     $ ./gradlew -p s2-validator-plugin publishAllPublicationsToCentralPortalRepository
- *   (태스크 이름에 "Central" 이 있어야 S2BuildUtils 가 Maven Central 배포로 보고 소스 JAR 을 만든다.
- *    그냥 `publish` 로 올리면 소스 JAR 이 빠져 Central Portal 검증이 실패한다)
+ * ▶ 직접 실행 시 (루트 s2-util 기준) — 되돌릴 수 없는 Central 배포가 섞이지 않도록 그냥 `publish` 는 막는다:
+ *     $ ./gradlew -p s2-validator-plugin publishToGitHubPackages    GitHub Packages(devershq/packages, 비공개 — 지울 수 있음)
+ *     $ ./gradlew -p s2-validator-plugin publishToMavenCentral      Maven Central
+ *   (태스크 이름에 "Central" 이 있어야 S2BuildUtils 가 Maven Central 배포로 보고 소스 JAR 을 만든다)
+ *   GitHub Packages 에서 받으려면 쓰는 쪽 pluginManagement.repositories 에 https://maven.pkg.github.com/devershq/packages(인증)를 더한다.
  *
  * ※ 버전은 libs.versions.toml 의 [versions] 섹션에서 "s2-validator-plugin" 키로 관리됩니다.
  *    이 build.gradle.kts 에서 version 을 변경하면 S2BuildUtils.syncVersionToCatalog 에 의해
@@ -64,7 +65,7 @@ configure<GradlePluginDevelopmentExtension> {
 }
 
 group = "io.github.devers2"
-version = "2.2.0"
+version = "2.3.0"
 
 // 빌드 시 루트 gradle/libs.versions.toml의 s2-validator-plugin 버전 자동 동기화
 S2BuildUtils.syncVersionToCatalog(project, "s2-validator-plugin", version.toString())
@@ -224,6 +225,35 @@ S2BuildUtils.configureCentralPortalRepository(project)
 // Central Portal은 개별 파일 PUT 요청(404 에러 발생)을 지원하지 않고 Zip 번들 업로드만 지원하므로,
 // PublishToMavenRepository 태스크를 Zip 번들 생성 및 업로드 로직으로 가로채는(Hijack) 핸들러를 등록
 S2BuildUtils.configureCentralPortalPublishing(project)
+
+// GitHub Packages(devershq/packages — s2-util·s2-kit 과 같은 공용 비공개 저장소)
+S2BuildUtils.configureGitHubPackagesRepository(project, "devershq", "packages")
+
+// --------------------------------------------------------------------------------------
+// [배포 대상 고르기] — 맨 위 "배포" 주석 참고 (s2-build-support 와 같은 방식)
+// --------------------------------------------------------------------------------------
+tasks.register("publishToGitHubPackages") {
+    group = "publishing"
+    description = "Publishes to GitHub Packages (devershq/packages) | GitHub Packages(devershq/packages)에 배포"
+    dependsOn("publishAllPublicationsToS2-packagesRepository")
+}
+
+tasks.register("publishToMavenCentral") {
+    group = "publishing"
+    description = "Uploads to the Maven Central Portal | Maven Central Portal 에 업로드"
+    dependsOn("publishAllPublicationsToCentralPortalRepository")
+}
+
+// A bare `publish` would go to both places at once | 그냥 publish 는 두 곳에 동시에 배포되므로 막는다
+gradle.taskGraph.whenReady {
+    val repos = allTasks.filterIsInstance<PublishToMavenRepository>().mapNotNull { it.repository?.name }.toSet()
+    if ("CentralPortal" in repos && "s2-packages" in repos && findProperty("publishAll")?.toString() != "true") {
+        throw GradleException(
+            "배포 대상을 골라 주세요: publishToGitHubPackages 또는 publishToMavenCentral (두 곳 모두: publish -PpublishAll=true) | " +
+                "Choose a target: publishToGitHubPackages or publishToMavenCentral (both: publish -PpublishAll=true)"
+        )
+    }
+}
 
 // Marker Artifact에 대한 메타데이터 설정 (이미 존재하는 Publication 설정)
 project.afterEvaluate {

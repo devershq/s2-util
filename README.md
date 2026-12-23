@@ -107,7 +107,7 @@ pluginManagement {
 
 // build.gradle
 plugins {
-    id 'io.github.devers2.validator' version '2.2.0'
+    id 'io.github.devers2.validator' version '2.3.0'
 }
 ```
 

@@ -48,7 +48,7 @@ include("s2-jpa")
 // ▶ s2-validator-plugin 배포:
 //     플러그인은 별도 독립 Gradle 빌드(Composite Build)로 분리되어 있으므로
 //     플러그인 디렉터리에서 직접 실행해야 합니다.
-//     $ ./gradlew -p s2-validator-plugin publish
+//     $ ./gradlew -p s2-validator-plugin publishToGitHubPackages   (또는 publishToMavenCentral)
 //
 //   (이유) s2-validator-plugin 은 Gradle 플러그인이라 pluginMaven 퍼블리케이션과
 //          플러그인 마커(PluginMarkerMaven) 를 함께 배포해야 하며,

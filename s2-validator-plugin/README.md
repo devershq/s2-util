@@ -111,7 +111,7 @@ pluginManagement {
 
 ```groovy
 plugins {
-    id 'io.github.devers2.validator' version '2.2.0'
+    id 'io.github.devers2.validator' version '2.3.0'
 }
 ```
 
@@ -126,7 +126,7 @@ plugins {
 
 ## 🔄 Compatibility
 
-This plugin is built **against s2-validator 2.2.0** (rule list and criterion checks). With s2-validator 2.0.0 or later every check works; with 1.1.0 or later the field name check works. Rules added to s2-validator after this plugin are not reported as errors — they are just not checked.
+This plugin is built **against s2-validator 2.3.0** (rule list and criterion checks). With s2-validator 2.0.0 or later every check works; with 1.1.0 or later the field name check works. Rules added to s2-validator after this plugin are not reported as errors — they are just not checked.
 
 The plugin does not depend on the s2-validator library (it reads your source code), so the two versions do not have to be upgraded together.
 
@@ -143,4 +143,4 @@ This library is provided under the **Apache License 2.0**. You are free to use, 
 
 ---
 
-s2-validator-plugin Version: 2.2.0
+s2-validator-plugin Version: 2.3.0

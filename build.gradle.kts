@@ -33,7 +33,7 @@
  *
  * - s2-validator-plugin (별도 배포 필요):
  *     s2-validator-plugin 디렉터리에서 command-palette → "Maven 중앙 저장소 배포" 선택
- *     또는: ./gradlew -p s2-validator-plugin publish
+ *     또는: ./gradlew -p s2-validator-plugin publishToGitHubPackages (또는 publishToMavenCentral)
  *     (command-palette는 includeBuild를 모듈로 인식하지 않으므로 반드시 해당 디렉터리에서 실행)
  *
  *   자세한 내용은 settings.gradle.kts 의 Publishing Guide 주석 참고
