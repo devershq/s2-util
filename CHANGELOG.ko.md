@@ -63,6 +63,7 @@
 - `S2Util.getValue` 가 `List` 의 `size`·`length` 를 `null` 로 돌려주던 문제(`items.size`).
 - `S2Copier` 로 `Map` 에 복사할 때 중첩 경로(`map("address.city", "city")`)와, 한 원본을 여러 키로 보내는 매핑의 두 번째부터 빠지던 문제.
 - `S2ThreadUtil`: 공용 실행기가 종료를 기다리는 동안 `getCommonExecutor()` 가 닫힌 실행기를 돌려주던 문제, 동시 실행 수를 제한한 실행기를 `shutdownNow()` 하면 대기하던 작업의 `Future.get()` 이 끝나지 않던 문제(이제 취소됨).
+- JVM 을 끄지 않고 웹 앱만 재배포하면(톰캣의 WAR) 옛 앱이 메모리에 남던 문제. `S2ThreadUtil.shutdownCommonExecutor()` 가 JVM 종료 훅도 떼므로, 앱이 멈출 때 부르면 됩니다(매뉴얼 9-3). 내장 캐시(`S2OptimisticCache`)의 정리 스레드는 10초 동안 일이 없으면 스스로 끝납니다.
 - `S2StringUtil.clearNewline` 이 공백과 줄바꿈만 있는 값의 줄바꿈을 남기던 문제, `isNaN` 이 `"NaN"`·`"10d"` 를 숫자로 보던 문제.
 - `S2Jpql.bindOrderBy` 가 안내서에 적힌 `-필드`(내림차순)를 조용히 무시하던 문제. 별칭이 자동으로 붙는다던 안내서 설명도 실제 동작대로 고쳤습니다(`p.name` 처럼 적음).
 - `S2Jpql.bindParameter`·`S2Template.bindWhen` 에 `Supplier<String>` 같은 변수를 넘기면 안의 값이 아니라 `Supplier` 객체가 값으로 쓰이던 문제. `Optional` 도 이제 안의 값을 씁니다.

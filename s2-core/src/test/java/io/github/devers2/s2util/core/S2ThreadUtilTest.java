@@ -275,6 +275,34 @@ class S2ThreadUtilTest {
         assertEquals("done", running.get(5, TimeUnit.SECONDS)); // 하던 작업은 끝까지 한다
     }
 
+    /** 앱을 다시 배포하는 것처럼 별도 클래스 로더에서 쓰고 버린다. JVM 종료 훅이 남으면 클래스 로더가 풀리지 않는다. */
+    @Test
+    void applicationIsReleasedAfterShutdownWithoutStoppingTheJvm() throws Exception {
+        java.lang.ref.WeakReference<ClassLoader> application = useAndShutDownInItsOwnClassLoader();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (application.get() != null && System.nanoTime() < deadline) {
+            System.gc();
+            Thread.sleep(50);
+        }
+        assertEquals(null, application.get());
+    }
+
+    private static java.lang.ref.WeakReference<ClassLoader> useAndShutDownInItsOwnClassLoader() throws Exception {
+        List<java.net.URL> urls = new ArrayList<>();
+        for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
+            urls.add(Path.of(entry).toUri().toURL());
+        }
+        try (var loader = new java.net.URLClassLoader(urls.toArray(java.net.URL[]::new), ClassLoader.getPlatformClassLoader())) {
+            Class<?> type = loader.loadClass(S2ThreadUtil.class.getName());
+            for (int i = 0; i < 2; i++) { // 종료한 뒤 다시 써도 훅이 하나씩만 붙고 떨어진다
+                var executor = (ExecutorService) type.getMethod("getCommonExecutor").invoke(null);
+                executor.submit(Thread::yield).get(5, TimeUnit.SECONDS);
+                type.getMethod("shutdownCommonExecutor").invoke(null);
+            }
+            return new java.lang.ref.WeakReference<>(loader);
+        }
+    }
+
     @Test
     void poolSizeIsAlwaysAcceptedByThreadPoolExecutor() {
         assertEquals(new S2ThreadUtil.PoolSize(8, 16), S2ThreadUtil.PoolSize.of(null, null, 8)); // 기본: 코어 수, 두 배

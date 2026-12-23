@@ -89,7 +89,8 @@ public class S2ThreadUtil {
      * 캐시 유지관리 및 비동기 작업에서 공유하여 사용합니다.
      */
     private static volatile ExecutorService commonExecutor;
-    private static volatile boolean shutdownHookRegistered = false;
+    /** JVM 종료 훅. JVM 이 앱의 클래스를 붙들게 되므로 실행기를 종료할 때 떼어 낸다 (S2ThreadUtil.class 잠금 안에서만 읽고 씀) */
+    private static Thread shutdownHook;
 
     /**
      * Explicit platform daemon thread factory.
@@ -344,14 +345,36 @@ public class S2ThreadUtil {
                 if (executor == null) {
                     executor = createCommonExecutor();
                     commonExecutor = executor;
-                    if (!shutdownHookRegistered) {
-                        Runtime.getRuntime().addShutdownHook(new Thread(S2ThreadUtil::shutdownCommonExecutor));
-                        shutdownHookRegistered = true;
-                    }
+                    registerShutdownHook();
                 }
             }
         }
         return executor;
+    }
+
+    /** 종료 훅을 등록한다. JVM 이 이미 종료 중이면 등록할 수 없고 필요도 없다. */
+    private static void registerShutdownHook() {
+        if (shutdownHook == null) {
+            Thread hook = new Thread(S2ThreadUtil::shutdownCommonExecutor, "s2-util-shutdown");
+            try {
+                Runtime.getRuntime().addShutdownHook(hook);
+                shutdownHook = hook;
+            } catch (IllegalStateException e) {
+                logger.debug("JVM is shutting down; the shutdown hook is not registered.");
+            }
+        }
+    }
+
+    /** 종료 훅을 뗀다. 훅 자신이 부른 경우를 포함해 JVM 이 종료 중이면 뗄 수 없고 필요도 없다. */
+    private static void removeShutdownHook() {
+        if (shutdownHook != null) {
+            try {
+                Runtime.getRuntime().removeShutdownHook(shutdownHook);
+            } catch (IllegalStateException e) {
+                logger.debug("JVM is shutting down; the shutdown hook is not removed.");
+            }
+            shutdownHook = null;
+        }
     }
 
     /**
@@ -652,11 +675,21 @@ public class S2ThreadUtil {
      * do not require manual shutdown as they are stateless and produced threads
      * are marked as daemons, which terminate automatically with the JVM.
      * </p>
+     * <p>
+     * A JVM exit runs this automatically. Call it yourself when a web application stops but the JVM keeps running
+     * (WAR redeployment): it also removes the JVM shutdown hook, which would otherwise keep the old application in
+     * memory. A later {@link #getCommonExecutor()} creates a new executor.
+     * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 애플리케이션 종료 시 풀을 안전하게 종료합니다. (공용 실행기 전용)
+     * <p>
+     * JVM 이 종료될 때는 자동으로 실행됩니다. JVM 은 두고 웹 앱만 멈출 때(WAR 재배포)는 직접 부르십시오
+     * (Spring 은 {@code @PreDestroy}, 서블릿은 {@code ServletContextListener.contextDestroyed}). JVM 종료 훅도 함께 떼어
+     * 옛 앱이 메모리에 남지 않습니다. 그 뒤 {@link #getCommonExecutor()}를 부르면 새로 만듭니다.
+     * </p>
      */
     public static void shutdownCommonExecutor() {
         ExecutorService executor;
@@ -664,6 +697,7 @@ public class S2ThreadUtil {
             // 먼저 떼어 낸다 — 끝나기를 기다리는 동안 getCommonExecutor() 가 닫힌 실행기를 주지 않고 새로 만들게
             executor = commonExecutor;
             commonExecutor = null;
+            removeShutdownHook();
         }
         if (executor != null && !executor.isShutdown()) {
             executor.shutdown();

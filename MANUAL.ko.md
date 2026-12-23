@@ -1036,6 +1036,10 @@ S2Util.setValue(user, "address.city", "대전");
 - DB 연결 풀·외부 API 처럼 한도가 있는 작업은 `getCommonExecutor()` 대신 `newExecutor(n[, maxPending])` 으로 동시 실행 수를 맞추십시오.
 - 공용 실행기(Java 17)는 대기열이 차면 제출한 스레드가 작업을 직접 실행합니다. 메모리는 안전하지만 제출한 쪽이 느려지고, 실행기가 종료된 뒤 들어온 작업은 실행되지 않고 버려집니다.
 
+**JVM 을 끄지 않는 재배포 (톰캣의 WAR 등)**
+
+- 앱이 멈출 때(`@PreDestroy`·`contextDestroyed`) `S2ThreadUtil.shutdownCommonExecutor()` 를 부르십시오. 부르지 않으면 JVM 종료 훅이 옛 앱을 메모리에 붙듭니다. 프로세스를 다시 띄우는 배포(Spring Boot jar 등)에서는 필요 없습니다.
+
 **가상 스레드 pinning (Java 21~23)**
 
 - Java 21~23 에서는 `synchronized` 블록 안에서 I/O 등으로 블로킹하면 가상 스레드가 실행 스레드에 묶여(pinning), 실행 스레드가 모두 묶이면 다른 가상 스레드까지 멈춥니다.

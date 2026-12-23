@@ -64,6 +64,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2Util.getValue` returned `null` for `size`/`length` of a `List` (`items.size`).
 - `S2Copier` into a `Map` dropped nested paths (`map("address.city", "city")`) and all but one key when one source was mapped to several keys.
 - `S2ThreadUtil`: `getCommonExecutor()` returned the closed executor while its shutdown was waiting, and `Future.get()` of tasks waiting in a concurrency-limited executor never returned after `shutdownNow()` (they are now cancelled).
+- The old application stayed in memory when a web application was redeployed without restarting the JVM (a WAR on Tomcat). `S2ThreadUtil.shutdownCommonExecutor()` now also removes the JVM shutdown hook, so call it as the application stops. The maintenance thread of the built-in cache (`S2OptimisticCache`) ends by itself after 10 idle seconds.
 - `S2StringUtil.clearNewline` kept the line breaks of a value with only whitespace, and `isNaN` accepted `"NaN"` and `"10d"` as numbers.
 - `S2Jpql.bindOrderBy` silently ignored `-field` (descending), which the guide documents. The guide no longer says the alias is added for you; write `p.name`.
 - Passing a variable such as `Supplier<String>` to `S2Jpql.bindParameter` or `S2Template.bindWhen` used the `Supplier` object itself as the value. An `Optional` is now unwrapped as well.

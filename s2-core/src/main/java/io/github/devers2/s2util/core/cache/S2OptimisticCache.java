@@ -24,8 +24,9 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -127,8 +128,15 @@ public class S2OptimisticCache<K, V> {
      * </p>
      */
     private static final class MaintenanceExecutorHolder {
-        private static final ExecutorService INSTANCE = Executors
-                .newSingleThreadExecutor(S2ThreadUtil.getPlatformFactory());
+        private static final ExecutorService INSTANCE = create();
+
+        private static ExecutorService create() {
+            ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 10L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+                    S2ThreadUtil.getPlatformFactory());
+            // 쉬면 스레드를 끝낸다 — 계속 살아 있으면 JVM 을 끄지 않고 재배포할 때 옛 앱이 메모리에 남는다
+            executor.allowCoreThreadTimeOut(true);
+            return executor;
+        }
     }
 
     /**

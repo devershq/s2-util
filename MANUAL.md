@@ -1039,6 +1039,10 @@ A missing property or a `null` along the path yields `null` (or the default valu
 - For work bound by a limited resource (database pool, external API), use `newExecutor(n[, maxPending])` instead of `getCommonExecutor()` to match its concurrency.
 - The Java 17 common executor runs tasks on the submitting thread when its queue is full. Memory stays safe but the submitter slows down, and tasks submitted after shutdown are silently discarded.
 
+**Redeploying without restarting the JVM (a WAR on Tomcat, etc.)**
+
+- Call `S2ThreadUtil.shutdownCommonExecutor()` as the application stops (`@PreDestroy`, `contextDestroyed`). Otherwise the JVM shutdown hook keeps the old application in memory. Deployments that restart the process (a Spring Boot jar) do not need it.
+
 **Virtual thread pinning (Java 21-23)**
 
 - On Java 21-23, blocking (I/O etc.) inside a `synchronized` block pins the virtual thread to its carrier; once all carriers are pinned, other virtual threads stall too.
