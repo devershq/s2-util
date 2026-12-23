@@ -328,8 +328,9 @@ public class FormPathParityTest {
                 c("와일드카드 인덱스 빈칸(0, 2 행만 있음)",
                         () -> b().field("items[].name", "품목명").rule(S2RuleType.REQUIRED).build(),
                         F.text("items[0].name", "A"), F.text("items[2].name", "B")),
-                c("이중 와일드카드(orders[].items[].qty)",
-                        () -> b().field("orders[].items[].qty", "수량").rule(S2RuleType.MIN_VALUE, 1).build(),
+                c("와일드카드 안의 EACH(orders[].items)",
+                        () -> b().field("orders[].items", "품목").rule(S2RuleType.EACH, sub()
+                                .field("qty", "수량").rule(S2RuleType.MIN_VALUE, 1).build()).build(),
                         F.text("orders[0].items[0].qty", "1"), F.text("orders[0].items[1].qty", "0")),
 
                 // ── 조건·중첩 조합 ──

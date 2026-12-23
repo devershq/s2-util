@@ -93,4 +93,27 @@ public class RuleCriterionTest {
         Assertions.assertTrue(S2Validator.check("한글").rule(S2RuleType.MAX_BYTE, 6).validate());
         Assertions.assertTrue(S2Validator.check("한글").rule(S2RuleType.MIN_BYTE, 6).validate());
     }
+
+    @Test
+    void aNameWithTwoWildcardsIsRejected() {
+        // 안쪽 목록을 펼치지 않아 규칙이 조용히 통과하던 이름 — 만들 때 거부하고 EACH 를 안내한다
+        var field = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> S2Validator.<Object>builder().field("orders[].items[].qty"));
+        Assertions.assertTrue(field.getMessage().contains("field(\"orders[].items\").rule(EACH"), field.getMessage());
+        Assertions.assertThrows(IllegalArgumentException.class, () -> S2Validator.of(Map.of(), false).field("a[].b[]"));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> S2Validator.<Object>builder().field("x")
+                .rule(S2RuleType.REQUIRED).when("a[].b[].c", "Y"));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> S2Validator.fromJson(
+                "{\"schemaVersion\":1,\"fields\":[{\"name\":\"a[].b[].c\",\"label\":\"c\",\"rules\":[{\"type\":\"REQUIRED\"}]}]}"));
+
+        // 안내한 방법은 안쪽 행까지 검증한다
+        S2Validator<Map<String, Object>> validator = S2Validator.<Map<String, Object>>builder()
+                .field("orders[].items", "품목").rule(S2RuleType.EACH, S2Validator.<Map<String, Object>>builder()
+                        .field("qty", "수량").rule(S2RuleType.MIN_VALUE, 1).build())
+                .build();
+        var result = validator.validateAll(Map.of("orders", java.util.List.of(
+                Map.of("items", java.util.List.of(Map.of("qty", 1), Map.of("qty", 0))))));
+        Assertions.assertEquals(java.util.List.of("orders[0].items[1].qty"),
+                result.getErrors().stream().map(S2Validator.S2ValidationError::fieldName).toList());
+    }
 }

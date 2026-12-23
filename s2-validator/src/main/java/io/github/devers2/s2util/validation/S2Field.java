@@ -104,14 +104,30 @@ public class S2Field<T> {
      * @param validator Parent validator instance | 부모 검증기 인스턴스
      * @param name      Data identifier (field name, Map key, etc.) | 데이터 식별자 (필드명, 맵 키 등)
      * @param label     Logical display name (label) | 논리적 명칭 (라벨)
+     * @throws IllegalArgumentException If the name is empty or has more than one {@code []} | 이름이 비었거나 {@code []}가 둘 이상일 때
      */
     protected S2Field(S2Validator<T> validator, Object name, String label) {
         if (S2Util.isEmpty(name)) {
             throw new IllegalArgumentException("[S2Field] name cannot be null or empty.");
         }
+        requireSingleWildcard("S2Field", name);
         this.validator = validator;
         this.name = name;
         this.label = label != null && !label.isBlank() ? label : String.valueOf(name);
+    }
+
+    /**
+     * 목록 표시({@code []})가 둘 이상인 이름을 거부한다. 서버·브라우저 모두 안쪽 목록을 펼치지 않아, 규칙이 아무것도 검사하지 않고
+     * 통과하거나(REQUIRED 는 늘 실패) 조건이 늘 거짓이 되는 것을 막는다.
+     */
+    static void requireSingleWildcard(String owner, Object name) {
+        String text = String.valueOf(name);
+        int first = text.indexOf("[]");
+        if (first >= 0 && text.indexOf("[]", first + 2) >= 0) {
+            throw new IllegalArgumentException("[" + owner + "] a name can have only one \"[]\", but was: " + text
+                    + " (validate the inner list with EACH: field(\"" + text.substring(0, text.indexOf("[]", first + 2))
+                    + "\").rule(EACH, rowValidator))");
+        }
     }
 
     /**

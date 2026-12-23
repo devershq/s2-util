@@ -1393,6 +1393,7 @@ const normalizeConditionValue = (val) => {
  * <p>
  * For group fields (radio, checkbox), iterates through the entire element list to check state.
  * Returns single value for radio/text, array for checkboxes, or null for empty fields.
+ * Line breaks are returned as CRLF (two characters), the way a form submits them.
  * </p>
  *
  * <p>
@@ -1402,6 +1403,7 @@ const normalizeConditionValue = (val) => {
  * <p>
  * 그룹 필드(radio, checkbox)의 경우 전체 엘리먼트 리스트를 순회하며 상태를 확인합니다.
  * 라디오/텍스트는 단일 값을, 체크박스는 배열을, 빈 필드는 null을 반환합니다.
+ * 여러 줄 입력의 줄바꿈은 폼 제출과 같이 CRLF(두 글자)로 돌려줍니다.
  * </p>
  *
  * @function getFieldValue
@@ -1436,8 +1438,10 @@ const getFieldValue = (elements) => {
   } else {
     // text, password, email, number, tel, select-one 등 일반 입력 필드
     // 전송되는 원래 값을 유지 (상한 규칙이 공백 포함 길이로 판정하도록). 공백만인 값도 그대로 두고 validateCheck 가 빈 값으로 판정
+    // 브라우저는 줄바꿈을 CRLF 로 바꿔 보내므로(HTML 표준) 같은 값으로 판정한다 — '\n' 한 글자로 세면 서버에서만 길이를 넘는다
     const val = elements[0].value;
-    return val !== undefined && val !== null && val !== '' ? val : null;
+    if (val === undefined || val === null || val === '') return null;
+    return typeof val === 'string' ? val.replace(/\r\n|\r|\n/g, '\r\n') : val;
   }
 };
 

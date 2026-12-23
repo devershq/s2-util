@@ -65,10 +65,12 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      * 일관되게 판정할 수 없는 조건이 바로 실패하도록 생성 시점에 연산자와 비교 값을 검사합니다. IN/NOT_IN 의 배열은 수정할 수 없는
      * 목록으로 저장합니다.
      *
-     * @throws IllegalArgumentException If the value does not fit the operator | 비교 값이 연산자에 맞지 않는 경우
+     * @throws IllegalArgumentException If the value does not fit the operator, or the field name has more than one
+     *                                  {@code []} | 비교 값이 연산자에 맞지 않거나 필드 이름에 {@code []}가 둘 이상인 경우
      */
     public S2Condition {
         Objects.requireNonNull(operator, "operator");
+        S2Field.requireSingleWildcard("S2Condition", fieldName);
         if (operator.isUnary() && value != null) {
             throw new IllegalArgumentException("[S2Condition] " + operator + " takes no value, but was: " + value);
         }

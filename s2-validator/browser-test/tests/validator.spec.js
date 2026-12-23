@@ -213,3 +213,25 @@ test.describe('field names', () => {
     expect(errors).toEqual(['a"b\\c']);
   });
 });
+
+test.describe('line breaks', () => {
+  test('a textarea is judged by the value the browser submits (CRLF)', async ({ page }) => {
+    await ready(page, '/');
+    const result = await page.evaluate(async () => {
+      const form = document.createElement('form');
+      const area = document.createElement('textarea');
+      area.name = 'memo';
+      area.value = '가\n나\n다'; // API 값은 5자, 보내는 값은 줄바꿈이 CRLF 라 7자
+      form.appendChild(area);
+      document.body.appendChild(form);
+      const body = await new Response(new FormData(form)).text();
+      const sent = /name="memo"\r\n\r\n([^]*?)\r\n--/.exec(body)[1].length;
+      const fails = (max) => {
+        const rules = { schemaVersion: 1, fields: [{ name: 'memo', rules: [{ type: 'MAX_LENGTH', value: max, message: '길이' }] }] };
+        return 'memo' in window.S2Validator.validate(form, rules);
+      };
+      return { sent, atSentLength: fails(sent), belowSentLength: fails(sent - 1) };
+    });
+    expect(result).toEqual({ sent: 7, atSentLength: false, belowSentLength: true });
+  });
+});
