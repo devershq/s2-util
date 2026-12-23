@@ -97,6 +97,13 @@ List<Product> results = S2Jpql.from(em)
     .bindParameter("statuses", statuses)
 ```
 
+When the value itself is passed as the condition, the clause is left out for `null`, blank strings, empty collections and an empty `Optional`. A `Boolean` is the condition itself, so `false` leaves the clause out; pass a null check to search for `false`.
+
+```java
+.bindClause("cond_active", active != null, "AND p.active = :active")
+    .bindParameter("active", active)
+```
+
 ---
 
 ## 3. Parameter Binding Methods
@@ -162,6 +169,8 @@ List<Product> results = S2Jpql.from(em)
     .build()
     .getResultList();
 ```
+
+Arrays do not bind to an IN clause; pass `Arrays.asList(ids)` instead.
 
 ---
 
@@ -235,6 +244,8 @@ List<Product> results = S2Jpql.from(em)
 .limit(keyword != null, 0, 20)  // Paginate only if keyword exists
 ```
 
+A negative `limit` means no limit, so every row is read. Check the range first when the page size comes from the request.
+
 ---
 
 ## 5. Ordering
@@ -257,7 +268,7 @@ List<Product> results = S2Jpql.from(em)
     .type(Product.class)
     .query(jpql)
     // Bind conditional ORDER BY
-    .bindOrderBy("sort", sortBy)
+    .bindOrderBy("sort", sortBy, Map.of("name", "p.name", "price", "p.price"))
     .build()
     .getResultList();
 ```
@@ -265,12 +276,20 @@ List<Product> results = S2Jpql.from(em)
 ### 5-2. Supported Sort Values
 
 ```java
-// Order by field name (e.g., "name" → "ORDER BY p.name ASC")
-.bindOrderBy("sort", "name")      // → ORDER BY p.name ASC
-.bindOrderBy("sort", "-name")     // → ORDER BY p.name DESC
+// The field is used as written, so include the alias
+.bindOrderBy("sort", "p.name")                 // → ORDER BY p.name
+.bindOrderBy("sort", "p.name DESC")            // → ORDER BY p.name DESC
+.bindOrderBy("sort", "-p.name")                // → ORDER BY p.name DESC (since 2.2.1)
+.bindOrderBy("sort", "p.price, -p.createdAt")  // → ORDER BY p.price, p.createdAt DESC
+```
 
-// Multiple fields separated by comma
-.bindOrderBy("sort", "price,-date")  // → ORDER BY p.price ASC, p.date DESC
+Only `field`, `field ASC|DESC` and `-field` are accepted. Items with functions or `NULLS LAST` are ignored, so write a fixed complex sort in the template itself.
+
+When the sort comes from the request, pass the allowed names with their JPQL paths. Names not in the map are ignored.
+
+```java
+.bindOrderBy("sort", request.getParameter("sort"),
+        Map.of("name", "p.name", "price", "p.price"))   // ?sort=-price → ORDER BY p.price DESC
 ```
 
 ---
@@ -324,7 +343,7 @@ public String searchProducts(
             .bindParameter("maxPrice", maxPrice)
 
         // Dynamic ordering
-        .bindOrderBy("sort", sort)
+        .bindOrderBy("sort", sort, Map.of("name", "p.name", "price", "p.price"))
 
         // Pagination
         .limit(offset, pageSize)
@@ -357,8 +376,7 @@ public String searchProducts(
 > **RULE 2: Values go through bindParameter()**
 >
 > - All dynamic/user-provided values **MUST** go through `bindParameter()`
-> - Do NOT pass values to the `conditionValue` parameter of `bindClause()`
-> - The `conditionValue` is **ONLY** for checking the condition (null check, boolean check, etc.)
+> - The `conditionValue` of `bindClause()` only decides whether the clause is added and never enters the query. Pass the same value to `bindParameter()` as well
 
 ### 7-1. SAFE Usage
 

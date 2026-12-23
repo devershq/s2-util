@@ -1,9 +1,7 @@
 package io.github.devers2.s2util.jpa;
 
 import java.util.Collection;
-import java.util.Locale;
 import java.util.Map;
-import java.util.StringJoiner;
 import java.util.function.Supplier;
 
 import jakarta.persistence.TypedQuery;
@@ -77,7 +75,7 @@ public interface Executor<T> {
      * @param suffix         String to append to the clause (e.g., ")") | 절 뒤에 붙을 접미사 (예: ")")
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
-    Executor<T> bindClause(String key, boolean condition, Supplier<Object> clauseSupplier, String prefix,
+    Executor<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier, String prefix,
             String suffix);
 
     /**
@@ -142,7 +140,7 @@ public interface Executor<T> {
      * @param prefix         String to prepend to the clause (e.g., "AND ") | 절 앞에 붙을 접두사 (예: "AND ")
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
-    Executor<T> bindClause(String key, boolean condition, Supplier<Object> clauseSupplier, String prefix);
+    Executor<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier, String prefix);
 
     /**
      * Adds the corresponding condition clause to the query only if the condition ({@code condition}) is true.
@@ -204,7 +202,7 @@ public interface Executor<T> {
      * @param clauseSupplier Supplier providing the query clause (e.g., () -> "AND m.name = :name") | 추가될 쿼리 절을 제공하는 함수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
-    Executor<T> bindClause(String key, boolean condition, Supplier<Object> clauseSupplier);
+    Executor<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier);
 
     /**
      * Adds the corresponding condition clause to the query only if the condition value ({@code conditionValue}) is not empty/null.
@@ -227,7 +225,7 @@ public interface Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clause         Query clause to be added (e.g., "AND m.name = :name") | 추가될 쿼리 절 (예: "AND m.name = :name")
      * @param prefix         String to prepend to the clause | 절 앞에 붙을 문자열
      * @param suffix         String to append to the clause | 절 뒤에 붙을 문자열
@@ -264,13 +262,13 @@ public interface Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clauseSupplier Supplier providing the query clause (e.g., () -> "m.id IN (:ids)") | 추가될 쿼리 절을 제공하는 함수
      * @param prefix         String to prepend to the clause (e.g., "AND (") | 절 앞에 붙을 접두사 (예: "AND (")
      * @param suffix         String to append to the clause (e.g., ")") | 절 뒤에 붙을 접미사 (예: ")")
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
-    Executor<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier, String prefix,
+    Executor<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier, String prefix,
             String suffix);
 
     /**
@@ -294,7 +292,7 @@ public interface Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clause         Query clause to be added (e.g., "AND m.name = :name") | 추가될 쿼리 절 (예: "AND m.name = :name")
      * @param prefix         String to prepend to the clause | 절 앞에 붙을 문자열
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
@@ -330,12 +328,12 @@ public interface Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clauseSupplier Supplier providing the query clause (e.g., () -> "m.name = :name") | 추가될 쿼리 절을 제공하는 함수
      * @param prefix         String to prepend to the clause (e.g., "AND ") | 절 앞에 붙을 접두사 (예: "AND ")
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
-    Executor<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier, String prefix);
+    Executor<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier, String prefix);
 
     /**
      * Adds the corresponding condition clause to the query only if the condition value ({@code conditionValue}) is not empty/null.
@@ -358,7 +356,7 @@ public interface Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clause         Query clause to be added (e.g., "AND m.name = :name") | 추가될 쿼리 절 (예: "AND m.name = :name")
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
@@ -393,11 +391,11 @@ public interface Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clauseSupplier Supplier providing the query clause (e.g., () -> "AND m.name = :name") | 추가될 쿼리 절을 제공하는 함수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
-    Executor<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier);
+    Executor<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier);
 
     /**
      * Sets the parameter with the specified name and value, applying the LIKE mode for wildcard handling if provided.
@@ -414,7 +412,7 @@ public interface Executor<T> {
      */
     Executor<T> bindParameter(String parameterName, Object parameterValue, LikeMode likeMode);
 
-    Executor<T> bindParameter(String parameterName, Supplier<Object> parameterValueSupplier, LikeMode likeMode);
+    Executor<T> bindParameter(String parameterName, Supplier<?> parameterValueSupplier, LikeMode likeMode);
 
     /**
      * Sets the parameter with the specified name and value.
@@ -430,7 +428,7 @@ public interface Executor<T> {
      */
     Executor<T> bindParameter(String parameterName, Object parameterValue);
 
-    Executor<T> bindParameter(String parameterName, Supplier<Object> parameterValueSupplier);
+    Executor<T> bindParameter(String parameterName, Supplier<?> parameterValueSupplier);
 
     /**
      * Sets the parameter with the specified name and collection values.
@@ -449,12 +447,16 @@ public interface Executor<T> {
     /**
      * Parses the sort condition string and dynamically adds an ORDER BY clause.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
+     * The field is used as written, so include the alias ({@code m.name}).
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 정렬 조건 문자열을 파싱하여 동적으로 ORDER BY 절을 추가합니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      *
      * @param key            Template key to be replaced (e.g., "order_clause") | 치환 대상 템플릿 키 (예: "order_clause")
      * @param condition      Whether to apply the sort condition | 정렬 조건 적용 여부
@@ -468,6 +470,8 @@ public interface Executor<T> {
      * <p>
      * When {@code condition} is {@code true}, it executes the {@code sortExpressionSupplier} to get the sort string.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
+     * The field is used as written, so include the alias ({@code m.name}).
      * This lazy evaluation prevents NullPointerExceptions when deriving sort strings from potentially null objects.
      * </p>
      *
@@ -478,6 +482,8 @@ public interface Executor<T> {
      * <p>
      * {@code condition}이 {@code true}일 때만 {@code sortExpressionSupplier.get()}을 호출하여 정렬 문자열을 가져옵니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      * 지연 평가 방식을 통해 Pageable 등 정렬 정보를 가진 객체가 null인 상황에서도 안전하게 동작합니다.
      * </p>
      *
@@ -501,12 +507,16 @@ public interface Executor<T> {
     /**
      * Parses the sort condition string and dynamically adds an ORDER BY clause.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
+     * The field is used as written, so include the alias ({@code m.name}).
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 정렬 조건 문자열을 파싱하여 동적으로 ORDER BY 절을 추가합니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      *
      * @param key            Template key to be replaced (e.g., "order_clause") | 치환 대상 템플릿 키 (예: "order_clause")
      * @param sortExpression Sort string (e.g., "m.name DESC, m.age") | 정렬 문자열 (예: "m.name DESC, m.age")
@@ -517,7 +527,7 @@ public interface Executor<T> {
     /**
      * Adds an ORDER BY clause from a client sort expression, allowing only the listed sort keys.
      * <p>
-     * Use this when the sort comes from the request (e.g. {@code ?sort=name,desc}). Each key of the expression is
+     * Use this when the sort comes from the request (e.g. {@code ?sort=-name}). Each key of the expression is
      * looked up in {@code allowedFields} and replaced with its JPQL path; keys not in the map are ignored, so a client
      * cannot sort by columns that are not meant to be sortable (sorting by a hidden column such as a password hash
      * can leak its values through the order). Directions other than ASC/DESC are ignored as well.
@@ -533,7 +543,7 @@ public interface Executor<T> {
      * </p>
      * 클라이언트가 보낸 정렬 문자열로 ORDER BY 절을 추가하되, 허용한 정렬 키만 받습니다.
      * <p>
-     * 정렬 값이 요청에서 올 때(예: {@code ?sort=name,desc}) 쓰십시오. 정렬 문자열의 각 키를 {@code allowedFields}에서 찾아
+     * 정렬 값이 요청에서 올 때(예: {@code ?sort=-name}) 쓰십시오. 정렬 문자열의 각 키를 {@code allowedFields}에서 찾아
      * JPQL 경로로 바꾸고, 목록에 없는 키는 무시하므로 정렬용이 아닌 컬럼으로 정렬할 수 없습니다(비밀번호 해시 같은 숨은 컬럼으로
      * 정렬하면 정렬 순서로 값이 새어 나갈 수 있음). ASC/DESC 가 아닌 방향도 무시합니다.
      * </p>
@@ -547,27 +557,7 @@ public interface Executor<T> {
         if (sortExpression == null || sortExpression.isBlank() || allowedFields == null || allowedFields.isEmpty()) {
             return this;
         }
-        StringJoiner translated = new StringJoiner(", ");
-        for (String sortInfo : sortExpression.split(",")) {
-            String[] parts = sortInfo.trim().split("\\s+");
-            if (parts.length == 0 || parts.length > 2 || parts[0].isEmpty()) {
-                continue;
-            }
-            String path = allowedFields.get(parts[0]);
-            if (path == null) {
-                continue;
-            }
-            if (parts.length == 1) {
-                translated.add(path);
-            } else {
-                String direction = parts[1].toUpperCase(Locale.ROOT);
-                if (direction.equals("ASC") || direction.equals("DESC")) {
-                    translated.add(path + " " + direction);
-                }
-            }
-        }
-        // 경로는 기존 bindOrderBy 에서 식별자 형식 검사를 한 번 더 거친다
-        return bindOrderBy(key, translated.toString());
+        return bindOrderBy(key, S2Jpql.parseSort(sortExpression, allowedFields::get));
     }
 
     /**
@@ -586,7 +576,7 @@ public interface Executor<T> {
      *
      * @param condition Whether to apply pagination | 페이지네이션 적용 여부
      * @param offset    The number of rows to skip (0-based) | 건너뛸 행의 개수 (0부터 시작)
-     * @param limit     The maximum number of rows to return | 반환할 최대 행 수
+     * @param limit     The maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     Executor<T> limit(boolean condition, int offset, int limit);
@@ -611,7 +601,7 @@ public interface Executor<T> {
      *
      * @param condition      Whether to apply pagination | 페이지네이션 적용 여부
      * @param offsetSupplier Supplier for the number of rows to skip | 건너뛸 행의 개수를 제공하는 함수
-     * @param limitSupplier  Supplier for the maximum number of rows to return | 반환할 최대 행 수를 제공하는 함수
+     * @param limitSupplier  Supplier for the maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사를 제공하는 함수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      * @apiNote
      *          The suppliers are only executed if {@code condition} is true.
@@ -642,7 +632,7 @@ public interface Executor<T> {
      * offset 파라미터는 시작 행을 결정하고, limit 파라미터는 반환할 최대 행 수를 결정합니다.
      *
      * @param offset The number of rows to skip (0-based) | 건너뛸 행의 개수 (0부터 시작)
-     * @param limit  The maximum number of rows to return | 반환할 최대 행 수
+     * @param limit  The maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     Executor<T> limit(int offset, int limit);

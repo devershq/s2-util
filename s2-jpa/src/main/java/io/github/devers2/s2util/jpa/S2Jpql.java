@@ -181,7 +181,10 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * </p>
      * bindClause 뒤에 Supplier 기반 파라미터를 바인딩하기 위한 인터페이스입니다.
      * Supplier 는 build() 때 렌더링된 JPQL 이 그 파라미터를 쓸 때만 실행됩니다.
+     *
+     * @deprecated No method returns this type; use {@link Executor}. | 이 타입을 돌려주는 메서드가 없습니다. {@link Executor}를 쓰십시오.
      */
+    @Deprecated(since = "2.2.1")
     public interface SupplierBindStep<T> extends Executor<T> {
         /**
          * Binds a parameter using a Supplier, which is executed in build() only if the rendered JPQL references the parameter.
@@ -191,7 +194,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
          * @param likeMode               LIKE mode for wildcard handling | LIKE 모드
          * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
          */
-        SupplierBindStep<T> bindParameter(String parameterName, Supplier<Object> parameterValueSupplier,
+        SupplierBindStep<T> bindParameter(String parameterName, Supplier<?> parameterValueSupplier,
                 LikeMode likeMode);
 
         /**
@@ -201,7 +204,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
          * @param parameterValueSupplier Supplier providing the parameter value | 파라미터 값을 제공하는 함수
          * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
          */
-        SupplierBindStep<T> bindParameter(String parameterName, Supplier<Object> parameterValueSupplier);
+        SupplierBindStep<T> bindParameter(String parameterName, Supplier<?> parameterValueSupplier);
     }
 
     private static final String ORDER_BY_PREFIX = "ORDER BY ";
@@ -237,7 +240,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     // Supplier 파라미터: build() 때 렌더링된 JPQL 이 그 파라미터를 쓸 때만 실행한다
     private final Map<String, LazyParameter> lazyParameters = new HashMap<>();
 
-    private record LazyParameter(Supplier<Object> supplier, LikeMode likeMode) {
+    private record LazyParameter(Supplier<?> supplier, LikeMode likeMode) {
     }
     private int offset = -1;
     private int limit = -1;
@@ -369,7 +372,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
-    public S2Jpql<T> bindClause(String key, boolean condition, Supplier<Object> clauseSupplier, String prefix,
+    public S2Jpql<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier, String prefix,
             String suffix) {
         super.bindWhen(key, condition, clauseSupplier, prefix, suffix);
         return this;
@@ -442,7 +445,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
-    public S2Jpql<T> bindClause(String key, boolean condition, Supplier<Object> clauseSupplier, String prefix) {
+    public S2Jpql<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier, String prefix) {
         super.bindWhen(key, condition, clauseSupplier, prefix);
         return this;
     }
@@ -512,7 +515,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
-    public S2Jpql<T> bindClause(String key, boolean condition, Supplier<Object> clauseSupplier) {
+    public S2Jpql<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier) {
         super.bindWhen(key, condition, clauseSupplier);
         return this;
     }
@@ -538,7 +541,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clause         Query clause to be added (e.g., "AND m.name = :name") | 추가될 쿼리 절 (예: "AND m.name = :name")
      * @param prefix         String to prepend to the clause | 절 앞에 붙을 문자열
      * @param suffix         String to append to the clause | 절 뒤에 붙을 문자열
@@ -580,14 +583,14 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clauseSupplier Supplier providing the query clause (e.g., () -> "m.id IN (:ids)") | 추가될 쿼리 절을 제공하는 함수
      * @param prefix         String to prepend to the clause (e.g., "AND (") | 절 앞에 붙을 접두사 (예: "AND (")
      * @param suffix         String to append to the clause (e.g., ")") | 절 뒤에 붙을 접미사 (예: ")")
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
-    public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier, String prefix,
+    public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier, String prefix,
             String suffix) {
         boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clauseSupplier, prefix, suffix);
@@ -615,7 +618,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clause         Query clause to be added (e.g., "AND m.name = :name") | 추가될 쿼리 절 (예: "AND m.name = :name")
      * @param prefix         String to prepend to the clause | 절 앞에 붙을 문자열
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
@@ -656,13 +659,13 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clauseSupplier Supplier providing the query clause (e.g., () -> "m.name = :name") | 추가될 쿼리 절을 제공하는 함수
      * @param prefix         String to prepend to the clause (e.g., "AND ") | 절 앞에 붙을 접두사 (예: "AND ")
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
-    public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier, String prefix) {
+    public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier, String prefix) {
         boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clauseSupplier, prefix);
         return this;
@@ -689,7 +692,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clause         Query clause to be added (e.g., "AND m.name = :name") | 추가될 쿼리 절 (예: "AND m.name = :name")
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
@@ -729,12 +732,12 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * </p>
      *
      * @param key            Template key to be replaced (e.g., "where_clause") | 치환 대상 템플릿 키 (예: "where_clause")
-     * @param conditionValue Criteria value used to determine if the clause should be added | 절 추가 여부를 판단하는 기준 값
+     * @param conditionValue Criteria value used to determine if the clause should be added; {@code Boolean.FALSE} turns it off, so pass {@code active != null} to search for false | 절 추가 여부를 판단하는 기준 값. {@code Boolean.FALSE}면 넣지 않으므로 false 를 검색하려면 {@code active != null} 을 넘김
      * @param clauseSupplier Supplier providing the query clause (e.g., () -> "AND m.name = :name") | 추가될 쿼리 절을 제공하는 함수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
-    public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier) {
+    public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier) {
         boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clauseSupplier);
         return this;
@@ -777,7 +780,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
-    public S2Jpql<T> bindParameter(String parameterName, Supplier<Object> parameterValueSupplier, LikeMode likeMode) {
+    public S2Jpql<T> bindParameter(String parameterName, Supplier<?> parameterValueSupplier, LikeMode likeMode) {
         putLazyParameter(parameterName, parameterValueSupplier, likeMode);
         return this;
     }
@@ -816,7 +819,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
-    public S2Jpql<T> bindParameter(String parameterName, Supplier<Object> parameterValueSupplier) {
+    public S2Jpql<T> bindParameter(String parameterName, Supplier<?> parameterValueSupplier) {
         putLazyParameter(parameterName, parameterValueSupplier, null);
         return this;
     }
@@ -842,12 +845,16 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     /**
      * Parses the sort condition string and dynamically adds an ORDER BY clause.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
+     * The field is used as written, so include the alias ({@code m.name}).
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 정렬 조건 문자열을 파싱하여 동적으로 ORDER BY 절을 추가합니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      *
      * @param key            Template key to be replaced (e.g., "order_clause") | 치환 대상 템플릿 키 (예: "order_clause")
      * @param condition      Whether to apply the sort condition | 정렬 조건 적용 여부
@@ -864,23 +871,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
         if (sortStr.regionMatches(true, 0, ORDER_BY_PREFIX, 0, ORDER_BY_PREFIX.length())) {
             sortStr = sortStr.substring(ORDER_BY_PREFIX.length()).trim();
         }
-        String result = java.util.Arrays.stream(sortStr.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .map(sortInfo -> {
-                    String[] parts = sortInfo.split("\\s+");
-                    if (parts.length == 1 && SAFE_SORT_FIELD_PATTERN.matcher(parts[0]).matches())
-                        return parts[0];
-                    if (parts.length == 2 && SAFE_SORT_FIELD_PATTERN.matcher(parts[0]).matches()) {
-                        String direction = parts[1].toUpperCase(java.util.Locale.ROOT);
-                        if (direction.equals("ASC") || direction.equals("DESC")) {
-                            return parts[0] + " " + direction;
-                        }
-                    }
-                    return null;
-                })
-                .filter(java.util.Objects::nonNull)
-                .collect(java.util.stream.Collectors.joining(", "));
+        String result = parseSort(sortStr, java.util.function.UnaryOperator.identity());
 
         // 결과가 있을 때만 부모 템플릿에 바인딩
         super.bindWhen(key, !result.isBlank(), result, ORDER_BY_PREFIX);
@@ -888,10 +879,40 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     }
 
     /**
+     * 정렬 문자열을 {@code ORDER BY} 뒤에 붙일 목록으로 바꾼다. 받는 형식은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)뿐이고
+     * 그 밖의 항목은 버린다.
+     *
+     * @param toPath 필드 이름을 JPQL 경로로 바꾸는 함수(null 을 돌려주면 그 항목을 버림)
+     */
+    static String parseSort(String sortExpression, java.util.function.UnaryOperator<String> toPath) {
+        java.util.StringJoiner result = new java.util.StringJoiner(", ");
+        for (String item : sortExpression.split(",")) {
+            String[] parts = item.trim().split("\\s+");
+            String field = parts[0];
+            String direction = "";
+            if (parts.length == 2 && (parts[1].equalsIgnoreCase("ASC") || parts[1].equalsIgnoreCase("DESC"))) {
+                direction = " " + parts[1].toUpperCase(java.util.Locale.ROOT);
+            } else if (parts.length > 1) {
+                continue;
+            } else if (field.startsWith("-")) {
+                field = field.substring(1);
+                direction = " DESC";
+            }
+            String path = toPath.apply(field);
+            if (path != null && SAFE_SORT_FIELD_PATTERN.matcher(path).matches()) {
+                result.add(path + direction);
+            }
+        }
+        return result.toString();
+    }
+
+    /**
      * Parses the sort condition string from a Supplier and dynamically adds an ORDER BY clause.
      * <p>
      * When {@code condition} is {@code true}, it executes the {@code sortExpressionSupplier} to get the sort string.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
+     * The field is used as written, so include the alias ({@code m.name}).
      * This lazy evaluation prevents NullPointerExceptions when deriving sort strings from potentially null objects.
      * </p>
      *
@@ -902,6 +923,8 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * <p>
      * {@code condition}이 {@code true}일 때만 {@code sortExpressionSupplier.get()}을 호출하여 정렬 문자열을 가져옵니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      * 지연 평가 방식을 통해 Pageable 등 정렬 정보를 가진 객체가 null인 상황에서도 안전하게 동작합니다.
      * </p>
      *
@@ -929,12 +952,16 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     /**
      * Parses the sort condition string and dynamically adds an ORDER BY clause.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
+     * The field is used as written, so include the alias ({@code m.name}).
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 정렬 조건 문자열을 파싱하여 동적으로 ORDER BY 절을 추가합니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      *
      * @param key            Template key to be replaced (e.g., "order_clause") | 치환 대상 템플릿 키 (예: "order_clause")
      * @param sortExpression Sort string (e.g., "m.name DESC, m.age") | 정렬 문자열 (예: "m.name DESC, m.age")
@@ -982,7 +1009,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      *
      * @param condition Whether to apply pagination | 페이지네이션 적용 여부
      * @param offset    The number of rows to skip (0-based) | 건너뛸 행의 개수 (0부터 시작)
-     * @param limit     The maximum number of rows to return | 반환할 최대 행 수
+     * @param limit     The maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
@@ -1015,7 +1042,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      *
      * @param condition      Whether to apply pagination | 페이지네이션 적용 여부
      * @param offsetSupplier Supplier for the number of rows to skip | 건너뛸 행의 개수를 제공하는 함수
-     * @param limitSupplier  Supplier for the maximum number of rows to return | 반환할 최대 행 수를 제공하는 함수
+     * @param limitSupplier  Supplier for the maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사를 제공하는 함수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      * @apiNote
      *          The suppliers are only executed if {@code condition} is true.
@@ -1055,7 +1082,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * 쿼리의 페이지네이션 파라미터(offset, limit)를 설정합니다.
      *
      * @param offset The number of rows to skip (0-based) | 건너뛸 행의 개수 (0부터 시작)
-     * @param limit  The maximum number of rows to return | 반환할 최대 행 수
+     * @param limit  The maximum number of rows to return; a negative value means no limit, so check user input first | 반환할 최대 행 수. 음수면 제한이 없으므로 사용자 입력은 먼저 검사
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      */
     @Override
@@ -1068,7 +1095,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
         boundParameters.put(name, applyLikeMode(value, likeMode));
     }
 
-    private void putLazyParameter(String name, Supplier<Object> supplier, LikeMode likeMode) {
+    private void putLazyParameter(String name, Supplier<?> supplier, LikeMode likeMode) {
         if (supplier == null) {
             return;
         }
@@ -1076,7 +1103,8 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
         lazyParameters.put(name, new LazyParameter(supplier, likeMode));
     }
 
-    private static Object applyLikeMode(Object value, LikeMode likeMode) {
+    private static Object applyLikeMode(Object rawValue, LikeMode likeMode) {
+        Object value = unwrapOptional(rawValue); // bindClause 가 Optional 을 값으로 보므로 파라미터도 안의 값을 쓴다
         // StringBuilder 등 CharSequence 도 문자열로 보고 와일드카드를 붙인다
         if (!(value instanceof CharSequence) || likeMode == null) {
             return value;

@@ -31,6 +31,8 @@ jakarta-servlet-jsp = "4.0.0"
 jakarta-persistence-api = "3.2.0"
 jakarta-validation-api = "3.1.1"
 hibernate-validator = "8.0.6.Final"
+hibernate-core = "7.4.15.Final"
+h2 = "2.3.232"
 expressly = "5.0.0"
 
 [libraries]
@@ -54,6 +56,8 @@ jakarta-servlet-jsp = { group = "jakarta.servlet.jsp", name = "jakarta.servlet.j
 jakarta-persistence-api = { group = "jakarta.persistence", name = "jakarta.persistence-api", version.ref = "jakarta-persistence-api" }
 jakarta-validation-api = { group = "jakarta.validation", name = "jakarta.validation-api", version.ref = "jakarta-validation-api" }
 hibernate-validator = { group = "org.hibernate.validator", name = "hibernate-validator", version.ref = "hibernate-validator" }
+hibernate-core = { group = "org.hibernate.orm", name = "hibernate-core", version.ref = "hibernate-core" }
+h2 = { group = "com.h2database", name = "h2", version.ref = "h2" }
 expressly = { group = "org.glassfish.expressly", name = "expressly", version.ref = "expressly" }
 
 # Testing

@@ -95,6 +95,13 @@ List<Product> results = S2Jpql.from(em)
     .bindParameter("statuses", statuses)
 ```
 
+값을 그대로 조건으로 넘기면 `null`·빈 문자열·빈 컬렉션·빈 `Optional` 일 때 절을 넣지 않습니다. `Boolean` 은 값 자체가 조건이라 `false` 면 넣지 않으므로, `false` 를 검색하려면 null 검사를 넘기십시오.
+
+```java
+.bindClause("cond_active", active != null, "AND p.active = :active")
+    .bindParameter("active", active)
+```
+
 ---
 
 ## 3. 파라미터 바인딩 메서드
@@ -159,6 +166,8 @@ List<Product> results = S2Jpql.from(em)
     .build()
     .getResultList();
 ```
+
+배열은 IN 절에 묶이지 않으니 `Arrays.asList(ids)` 로 바꿔 넘기십시오.
 
 ---
 
@@ -232,6 +241,8 @@ List<Product> results = S2Jpql.from(em)
 .limit(keyword != null, 0, 20)  // 키워드가 있을 때만 페이징
 ```
 
+`limit` 이 음수면 제한 없이 모든 행을 읽습니다. 페이지 크기가 요청에서 오면 먼저 범위를 검사하십시오.
+
 ---
 
 ## 5. 정렬
@@ -254,7 +265,7 @@ List<Product> results = S2Jpql.from(em)
     .type(Product.class)
     .query(jpql)
     // 조건부 ORDER BY 바인딩
-    .bindOrderBy("sort", sortBy)
+    .bindOrderBy("sort", sortBy, Map.of("name", "p.name", "price", "p.price"))
     .build()
     .getResultList();
 ```
@@ -262,12 +273,20 @@ List<Product> results = S2Jpql.from(em)
 ### 5-2. 지원되는 정렬 값
 
 ```java
-// 필드명으로 정렬 (예: "name" → "ORDER BY p.name ASC")
-.bindOrderBy("sort", "name")      // → ORDER BY p.name ASC
-.bindOrderBy("sort", "-name")     // → ORDER BY p.name DESC
+// 필드는 적은 그대로 쓰므로 별칭까지 적습니다
+.bindOrderBy("sort", "p.name")                 // → ORDER BY p.name
+.bindOrderBy("sort", "p.name DESC")            // → ORDER BY p.name DESC
+.bindOrderBy("sort", "-p.name")                // → ORDER BY p.name DESC (2.2.1 부터)
+.bindOrderBy("sort", "p.price, -p.createdAt")  // → ORDER BY p.price, p.createdAt DESC
+```
 
-// 쉼표로 구분된 여러 필드
-.bindOrderBy("sort", "price,-date")  // → ORDER BY p.price ASC, p.date DESC
+받는 형식은 `필드`, `필드 ASC|DESC`, `-필드` 뿐입니다. 함수나 `NULLS LAST` 가 든 항목은 무시하므로, 고정된 복잡한 정렬은 템플릿에 직접 쓰십시오.
+
+정렬 값이 요청에서 오면 허용할 이름과 JPQL 경로를 함께 넘기십시오. 목록에 없는 이름은 무시합니다.
+
+```java
+.bindOrderBy("sort", request.getParameter("sort"),
+        Map.of("name", "p.name", "price", "p.price"))   // ?sort=-price → ORDER BY p.price DESC
 ```
 
 ---
@@ -321,7 +340,7 @@ public String searchProducts(
             .bindParameter("maxPrice", maxPrice)
 
         // 동적 정렬
-        .bindOrderBy("sort", sort)
+        .bindOrderBy("sort", sort, Map.of("name", "p.name", "price", "p.price"))
 
         // 페이징
         .limit(offset, pageSize)
@@ -354,8 +373,7 @@ public String searchProducts(
 > **규칙 2: 값은 bindParameter()로**
 >
 > - 모든 동적/사용자 제공 값은 **반드시** `bindParameter()`를 통해야 합니다
-> - `bindClause()`의 `conditionValue` 파라미터에 값을 전달하지 마세요
-> - `conditionValue`는 **조건 검사(null 체크, 불린 체크 등)용도만**입니다
+> - `bindClause()`의 `conditionValue`는 절을 넣을지 판단하는 데만 쓰이고 쿼리에는 들어가지 않습니다. 같은 값을 `bindParameter()`로도 넘기십시오
 
 ### 7-1. 안전한 사용법
 

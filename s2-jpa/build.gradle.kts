@@ -97,6 +97,8 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.mockito.core)
     testImplementation(libs.jakarta.persistence.api) // 테스트에서 JPA 사용
+    testImplementation(libs.hibernate.core) // 실제 JPA 구현으로 확인(S2JpqlHibernateTest)
+    testRuntimeOnly(libs.h2)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 

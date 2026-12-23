@@ -25,6 +25,10 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - Validation that only asks for the result (`S2Validator.of(target, false)…validate()`) stops at the first error in `items[].x` rows too, like plain fields. Previously it ran every rule, including lambdas, of the remaining rows after the result was decided.
 - `S2Util.getValue` reads values of plain objects and records 3 to 6 times faster (the getter found for each class and field name is kept).
 
+### Deprecated
+
+- `S2Jpql.SupplierBindStep`: no method returns this interface. Use `Executor`.
+
 ### Fixed
 
 - `S2Cache.invalidate(name, key)` during a load no longer leaves the value read before the change in the cache, including when the load took longer than `s2.cache.dynamic.max_wait_ms` and another thread took over.
@@ -37,6 +41,8 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2Copier` into a `Map` dropped nested paths (`map("address.city", "city")`) and all but one key when one source was mapped to several keys.
 - `S2ThreadUtil`: `getCommonExecutor()` returned the closed executor while its shutdown was waiting, and `Future.get()` of tasks waiting in a concurrency-limited executor never returned after `shutdownNow()` (they are now cancelled).
 - `S2StringUtil.clearNewline` kept the line breaks of a value with only whitespace, and `isNaN` accepted `"NaN"` and `"10d"` as numbers.
+- `S2Jpql.bindOrderBy` silently ignored `-field` (descending), which the guide documents. The guide no longer says the alias is added for you; write `p.name`.
+- Passing a variable such as `Supplier<String>` to `S2Jpql.bindParameter` or `S2Template.bindWhen` used the `Supplier` object itself as the value. An `Optional` is now unwrapped as well.
 - `S2JsonUtil.fromJsonList` threw exceptions other than `S2JsonException` when mapping failed, unlike `fromJson`.
 
 ## [2.2.0] - 2026-11-21

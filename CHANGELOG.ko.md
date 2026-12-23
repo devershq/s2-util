@@ -24,6 +24,10 @@
 - 결과만 묻는 검증(`S2Validator.of(대상, false)…validate()`)은 `items[].x` 행에서도 첫 오류에서 멈춥니다(일반 필드와 같음). 이전에는 결과가 정해진 뒤에도 남은 행의 람다 규칙까지 모두 실행했습니다.
 - `S2Util.getValue` 가 일반 객체·레코드의 값을 3~6배 빠르게 읽습니다(클래스와 필드 이름마다 찾은 getter 를 보관).
 
+### 지원 종료 예정
+
+- `S2Jpql.SupplierBindStep` — 돌려주는 메서드가 없는 인터페이스입니다. `Executor` 를 쓰십시오.
+
 ### 수정
 
 - 값을 읽는 도중에 `S2Cache.invalidate(이름, 키)` 를 부르면, 바뀌기 전에 읽은 값이 캐시에 남던 문제. 로더가 `s2.cache.dynamic.max_wait_ms` 보다 오래 걸려 다른 스레드가 이어받은 경우도 포함합니다.
@@ -36,6 +40,8 @@
 - `S2Copier` 로 `Map` 에 복사할 때 중첩 경로(`map("address.city", "city")`)와, 한 원본을 여러 키로 보내는 매핑의 두 번째부터 빠지던 문제.
 - `S2ThreadUtil`: 공용 실행기가 종료를 기다리는 동안 `getCommonExecutor()` 가 닫힌 실행기를 돌려주던 문제, 동시 실행 수를 제한한 실행기를 `shutdownNow()` 하면 대기하던 작업의 `Future.get()` 이 끝나지 않던 문제(이제 취소됨).
 - `S2StringUtil.clearNewline` 이 공백과 줄바꿈만 있는 값의 줄바꿈을 남기던 문제, `isNaN` 이 `"NaN"`·`"10d"` 를 숫자로 보던 문제.
+- `S2Jpql.bindOrderBy` 가 안내서에 적힌 `-필드`(내림차순)를 조용히 무시하던 문제. 별칭이 자동으로 붙는다던 안내서 설명도 실제 동작대로 고쳤습니다(`p.name` 처럼 적음).
+- `S2Jpql.bindParameter`·`S2Template.bindWhen` 에 `Supplier<String>` 같은 변수를 넘기면 안의 값이 아니라 `Supplier` 객체가 값으로 쓰이던 문제. `Optional` 도 이제 안의 값을 씁니다.
 - `S2JsonUtil.fromJsonList` 의 매핑 실패가 `fromJson` 과 달리 `S2JsonException` 이 아닌 예외로 나오던 문제.
 
 ## [2.2.0] - 2026-11-21

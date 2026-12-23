@@ -198,7 +198,7 @@ public class S2Template {
     private S2Template doBind(String key, Object value, String prefix, String suffix) {
         String p = (prefix != null && !prefix.isBlank()) ? prefix : "";
         String s = (suffix != null && !suffix.isBlank()) ? suffix : "";
-        String bindValue = isValid(value) ? p + value.toString() + s : "";
+        String bindValue = isValid(value) ? p + unwrapOptional(value) + s : "";
         putBinding(key, bindValue);
         return this;
     }
@@ -274,7 +274,7 @@ public class S2Template {
      * // Safely evaluates sort string only if pageable is not null and sorted
      * }</pre>
      */
-    public S2Template bindWhen(String key, boolean condition, Supplier<Object> contentSupplier, String prefix,
+    public S2Template bindWhen(String key, boolean condition, Supplier<?> contentSupplier, String prefix,
             String suffix) {
         return doBindWhen(key, condition, contentSupplier, prefix, suffix);
     }
@@ -349,7 +349,7 @@ public class S2Template {
      * // Result: "ORDER BY m.name ASC" if pageable is sorted, safely skips if null
      * }</pre>
      */
-    public S2Template bindWhen(String key, boolean condition, Supplier<Object> contentSupplier, String prefix) {
+    public S2Template bindWhen(String key, boolean condition, Supplier<?> contentSupplier, String prefix) {
         return doBindWhen(key, condition, contentSupplier, prefix, null);
     }
 
@@ -419,7 +419,7 @@ public class S2Template {
      * // Safely skips getSort() if pageable is null
      * }</pre>
      */
-    public S2Template bindWhen(String key, boolean condition, Supplier<Object> contentSupplier) {
+    public S2Template bindWhen(String key, boolean condition, Supplier<?> contentSupplier) {
         return doBindWhen(key, condition, contentSupplier, null, null);
     }
 
@@ -497,7 +497,7 @@ public class S2Template {
      * // Result: "AND s.id IN (:ids)" if idList exists
      * }</pre>
      */
-    public S2Template bindWhen(String key, Object presence, Supplier<Object> contentSupplier, String prefix,
+    public S2Template bindWhen(String key, Object presence, Supplier<?> contentSupplier, String prefix,
             String suffix) {
         return doBindWhen(key, presence, contentSupplier, prefix, suffix);
     }
@@ -573,7 +573,7 @@ public class S2Template {
      * // Result: "AND workspace.name LIKE :searchTerm" if searchTerm exists
      * }</pre>
      */
-    public S2Template bindWhen(String key, Object presence, Supplier<Object> contentSupplier, String prefix) {
+    public S2Template bindWhen(String key, Object presence, Supplier<?> contentSupplier, String prefix) {
         return doBindWhen(key, presence, contentSupplier, prefix, null);
     }
 
@@ -644,7 +644,7 @@ public class S2Template {
      * // Safe even if pageable is null
      * }</pre>
      */
-    public S2Template bindWhen(String key, Object presence, Supplier<Object> contentSupplier) {
+    public S2Template bindWhen(String key, Object presence, Supplier<?> contentSupplier) {
         return doBindWhen(key, presence, contentSupplier, null, null);
     }
 
@@ -666,7 +666,7 @@ public class S2Template {
     private S2Template doBindWhen(String key, Object condition, Object content, String prefix, String suffix) {
         String p = (prefix != null && !prefix.isBlank()) ? prefix : "";
         String s = (suffix != null && !suffix.isBlank()) ? suffix : "";
-        String bindValue = isValid(condition) && S2Util.isNotEmpty(content) ? p + content.toString() + s : "";
+        String bindValue = isValid(condition) && S2Util.isNotEmpty(content) ? p + unwrapOptional(content) + s : "";
         putBinding(key, bindValue);
         return this;
     }
@@ -686,7 +686,7 @@ public class S2Template {
      * @param suffix          내용 주입 시 뒤에 붙일 접미사
      * @return 메서드 체이닝을 위한 S2Template 인스턴스
      */
-    private S2Template doBindWhen(String key, Object condition, Supplier<Object> contentSupplier, String prefix,
+    private S2Template doBindWhen(String key, Object condition, Supplier<?> contentSupplier, String prefix,
             String suffix) {
         return doBindWhen(key, condition, isValid(condition) && contentSupplier != null ? contentSupplier.get() : null,
                 prefix, suffix);
@@ -1008,6 +1008,25 @@ public class S2Template {
         if (value instanceof Boolean b)
             return b;
         return S2Util.isNotEmpty(value);
+    }
+
+    /**
+     * Returns the value inside an {@code Optional}, or null when it is empty; other values are returned as is.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * {@code Optional} 안의 값을 반환하고, 비어 있으면 null 을 반환합니다. 그 밖의 값은 그대로 반환합니다.
+     *
+     * @param value The value | 값
+     * @return The unwrapped value | 꺼낸 값
+     */
+    protected static Object unwrapOptional(Object value) {
+        Object current = value;
+        while (current instanceof java.util.Optional<?> optional) {
+            current = optional.orElse(null);
+        }
+        return current;
     }
 
 }
