@@ -629,4 +629,33 @@ class S2CoreUtilFixesTest {
         org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
                 () -> S2Cache.PRIMITIVE_TO_WRAPPER_MAP.clear());
     }
+
+    @Test
+    void sanitizeInputRemovesControlCharacters() {
+        assertEquals("ab c", S2StringUtil.sanitizeInput("a\u0000b\t \nc\u007f"));
+        assertEquals("", S2StringUtil.sanitizeInput(null));
+        assertEquals("한글 ", S2StringUtil.sanitizeInput("한글 "));
+    }
+
+    @Test
+    void setValueAllWritesEveryEntryAndCanSkipEmptyValues() {
+        NoSetter target = new NoSetter();
+        assertTrue(S2Util.setValueAll(target, Map.of("name", "v")));
+        assertEquals("v", target.getName());
+        // 빈 값 무시: 기존 값 유지
+        assertTrue(S2Util.setValueAll(target, Map.of("name", " "), true));
+        assertEquals("v", target.getName());
+        // 쓸 수 없는 속성이 하나라도 있으면 false(나머지는 씀)
+        java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("name", "w");
+        data.put("fixed", "changed");
+        assertFalse(S2Util.setValueAll(target, data));
+        assertEquals("w", target.getName());
+        assertEquals("f", target.getFixed());
+
+        java.util.Map<String, Object> map = new java.util.HashMap<>();
+        assertTrue(S2Util.setValueAll(map, Map.of("a", 1)));
+        assertEquals(1, map.get("a"));
+        assertFalse(S2Util.setValueAll(target, Map.of()));
+    }
 }
