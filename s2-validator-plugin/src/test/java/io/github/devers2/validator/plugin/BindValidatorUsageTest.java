@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -39,15 +38,7 @@ public class BindValidatorUsageTest {
                 + "}\n");
 
         Project project = ProjectBuilder.builder().withProjectDir(projectDir.toFile()).build();
-        @SuppressWarnings({ "unchecked", "rawtypes", "deprecation" })
-        CheckS2ValidatorsTask task = (CheckS2ValidatorsTask) project.getTasks().create("checkS2", (Class) CheckS2ValidatorsTask.class);
-
-        Method analyze = CheckS2ValidatorsTask.class.getDeclaredMethod("analyzeFile", Path.class);
-        analyze.setAccessible(true);
-        Object result = analyze.invoke(task, source);
-        Field warnings = result.getClass().getDeclaredField("bindValidatorWarnings");
-        warnings.setAccessible(true);
-        return (List<?>) warnings.get(result);
+        return new SourceAnalyzer(List.of(projectDir.toFile()), project.getLogger()).analyze(source).bindValidatorWarnings;
     }
 
     @Test

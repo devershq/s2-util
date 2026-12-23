@@ -134,6 +134,12 @@ S2BuildUtils.configureJavaCompatibility(project)
 S2BuildUtils.configurePublishArtifacts(project)
 S2BuildUtils.configureTestDefaults(project)
 
+// RuleTypeSyncTest 가 읽는 s2-validator 소스 — 바뀌면 시험을 다시 돌린다
+tasks.test {
+    inputs.files(listOf("S2RuleType", "S2Operator").map { "../s2-validator/src/main/java/io/github/devers2/s2util/validation/$it.java" })
+        .withPropertyName("ruleTypeSources").withPathSensitivity(PathSensitivity.NONE)
+}
+
 // 4. Gradle Module Metadata 생성 비활성화 (Maven Central 배포 오류 방지)
 tasks.withType<GenerateModuleMetadata>().configureEach {
     enabled = false
