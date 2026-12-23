@@ -41,6 +41,7 @@
 - 조건 필드의 컬렉션에 `null` 요소가 있으면 검증이 `NullPointerException` 으로 끝나던 문제.
 - `EQUALS_FIELD` 가 크기가 같은 다른 숫자 타입(`Integer` 와 `Long`)을 다르다고 보던 문제, `DATE` 가 `Instant` 값을 항상 거부하던 문제.
 - `NESTED`·`EACH` 하위 검증기의 람다가 던진 예외(`S2RuleExecutionException`)의 필드 경로에 상위 경로가 빠지던 문제(`zip` → `address.zip`).
+- `S2DateUtil.toMaxPrecisionTemporal` 이 문서에 적힌 `java.util.Date` 에 `null` 을 돌려주던 문제. 이제 `Date`·`Timestamp` 는 시스템 시간대의 `ZonedDateTime`, `java.sql.Date` 는 그날 0시, `java.sql.Time` 은 `LocalTime` 이 됩니다.
 - `S2DateUtil.dateFormat` 이 한 자리 월·일이 있는 문자열을 다른 날짜로 바꾸던 문제(`2024-1-15` → `2024-11-01`), `LocalDate` 에 시각 패턴을 쓰면 예외가 나던 문제(이제 00:00).
 - `S2Util.getValue` 가 `List` 의 `size`·`length` 를 `null` 로 돌려주던 문제(`items.size`).
 - `S2Copier` 로 `Map` 에 복사할 때 중첩 경로(`map("address.city", "city")`)와, 한 원본을 여러 키로 보내는 매핑의 두 번째부터 빠지던 문제.

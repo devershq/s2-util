@@ -553,4 +553,20 @@ class S2CoreUtilFixesTest {
         assertTrue(S2StringUtil.isNaN(null));
         assertFalse(S2StringUtil.isNaN("-1.5e3"));
     }
+
+    @Test
+    void toMaxPrecisionTemporalConvertsLegacyDateTypes() {
+        java.time.Instant instant = java.time.Instant.parse("2024-03-01T01:02:03.123456789Z");
+        // java.util.Date·Timestamp: 같은 시점의 시스템 시간대 ZonedDateTime(Timestamp 는 나노초까지)
+        assertEquals(instant.truncatedTo(java.time.temporal.ChronoUnit.MILLIS).atZone(java.time.ZoneId.systemDefault()),
+                S2DateUtil.toMaxPrecisionTemporal(java.util.Date.from(instant), null));
+        assertEquals(instant.atZone(java.time.ZoneId.systemDefault()),
+                S2DateUtil.toMaxPrecisionTemporal(java.sql.Timestamp.from(instant), null));
+        // java.sql.Date·Time 은 toInstant() 가 예외라 날짜·시각으로
+        assertEquals(LocalDate.of(2024, 3, 1).atStartOfDay(),
+                S2DateUtil.toMaxPrecisionTemporal(java.sql.Date.valueOf(LocalDate.of(2024, 3, 1)), null));
+        assertEquals(java.time.LocalTime.of(10, 20, 30),
+                S2DateUtil.toMaxPrecisionTemporal(java.sql.Time.valueOf(java.time.LocalTime.of(10, 20, 30)), null));
+        assertNull(S2DateUtil.toMaxPrecisionTemporal("2024-03-01", null));
+    }
 }

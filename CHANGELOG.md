@@ -42,6 +42,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - A `null` element in a condition field's collection no longer ends validation with a `NullPointerException`.
 - `EQUALS_FIELD` treated equal numbers of different types (`Integer` and `Long`) as different, and `DATE` always rejected `Instant` values.
 - The field path of an exception thrown by a lambda in a `NESTED`/`EACH` sub-validator (`S2RuleExecutionException`) lacked the parent path (`zip` → `address.zip`).
+- `S2DateUtil.toMaxPrecisionTemporal` returned `null` for `java.util.Date`, which its documentation lists. `Date` and `Timestamp` now become a `ZonedDateTime` in the system time zone, `java.sql.Date` the start of its day and `java.sql.Time` a `LocalTime`.
 - `S2DateUtil.dateFormat` turned text with a single-digit month or day into another date (`2024-1-15` → `2024-11-01`), and threw for a `LocalDate` with a time pattern (now 00:00).
 - `S2Util.getValue` returned `null` for `size`/`length` of a `List` (`items.size`).
 - `S2Copier` into a `Map` dropped nested paths (`map("address.city", "city")`) and all but one key when one source was mapped to several keys.

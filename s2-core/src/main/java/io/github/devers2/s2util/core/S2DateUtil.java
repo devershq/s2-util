@@ -824,6 +824,9 @@ public class S2DateUtil {
      * <p>
      * Prioritization: {@link ZonedDateTime} &gt; {@link OffsetDateTime} &gt; {@link LocalDateTime} &gt;
      * {@link LocalDate} (converted via {@code atStartOfDay()}).
+     * A {@link java.util.Date} or {@link java.sql.Timestamp} becomes a {@link ZonedDateTime} in the system time zone
+     * (nanoseconds of a Timestamp are kept), a {@link java.sql.Date} the start of its day ({@link LocalDateTime}) and
+     * a {@link java.sql.Time} a {@link java.time.LocalTime}.
      * If native types are not matched, an optional custom converter is applied.
      * </p>
      *
@@ -833,6 +836,8 @@ public class S2DateUtil {
      * 입력된 객체를 분석하여 가능한 가장 높은 정밀도의 {@link Temporal} 객체로 변환합니다.
      * <p>
      * 우선순위: ZonedDateTime &gt; OffsetDateTime &gt; LocalDateTime &gt; LocalDate (00시 변환).
+     * {@link java.util.Date}·{@link java.sql.Timestamp}는 시스템 시간대의 ZonedDateTime(Timestamp 의 나노초 유지),
+     * {@link java.sql.Date}는 그날 0시(LocalDateTime), {@link java.sql.Time}은 LocalTime 으로 바꿉니다.
      * 기본 타입으로 처리가 안 될 경우, 외부에서 주입된 customConverter를 통해 최종 변환을 시도합니다.
      * </p>
      *
@@ -863,6 +868,17 @@ public class S2DateUtil {
         // 5. 기타 Temporal 구현체 처리
         if (value instanceof Temporal t) {
             return t;
+        }
+        // 6. 옛 날짜 타입. java.sql.Date·Time 은 toInstant() 가 UnsupportedOperationException 이라 먼저 처리
+        if (value instanceof java.sql.Date sqlDate) {
+            return sqlDate.toLocalDate().atStartOfDay();
+        }
+        if (value instanceof java.sql.Time sqlTime) {
+            return sqlTime.toLocalTime();
+        }
+        // java.util.Date·java.sql.Timestamp 는 한 시점 — 시스템 시간대의 ZonedDateTime(Timestamp 는 나노초 유지)
+        if (value instanceof java.util.Date date) {
+            return date.toInstant().atZone(ZoneId.systemDefault());
         }
 
         // 사용자 정의 컨버터 시도
