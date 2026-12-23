@@ -446,7 +446,7 @@ S2Validator.<PaymentDTO>builder()
 
 | Operator | Satisfied when |
 |---|---|
-| `EQ` (default) | Equal. For a checkbox group, it contains the value. `when(field, null)` means empty |
+| `EQ` (default) | Equal. For a checkbox group, it contains the value. A numeric value compares by magnitude (`1` = `"1.0"`), a string as text (`"01"` ≠ `"1"`). `when(field, null)` means empty |
 | `NE` | Not equal (the negation of `EQ`, so an empty value also satisfies it) |
 | `GT` `GTE` `LT` `LTE` | Numeric comparison. Only plain numbers count, as with `MIN_VALUE`; empty or non-numeric values such as `"1,000"` do not satisfy it |
 | `IN` / `NOT_IN` | Equal to one of the listed values (collection or array) / to none of them. A checkbox group satisfies `IN` if it contains any |

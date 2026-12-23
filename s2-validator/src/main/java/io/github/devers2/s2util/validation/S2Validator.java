@@ -1348,16 +1348,7 @@ public class S2Validator<T> {
 
             if (rule.getRuleType() == S2RuleType.NESTED) {
                 if (value != null) {
-                    boolean subOk = subObj.run(value, (S2ValidationError err) -> {
-                        reportError(
-                                errorHandler, new S2ValidationError(
-                                        path + (S2Util.isEmpty(err.fieldName()) ? ""
-                                                : "." + err.fieldName()),
-                                        err.errorCode(),
-                                        err.errorArgs(),
-                                        err.defaultMessage()),
-                                config.failFastWithException);
-                    }, locale, visited, depth + 1, subOuter, withOuterValidator());
+                    boolean subOk = runAt(path, subObj, value, subOuter, errorHandler, locale, visited, depth);
                     if (!subOk)
                         valid = false;
                 }
@@ -1383,17 +1374,8 @@ public class S2Validator<T> {
                             idx++;
                             continue;
                         }
-                        boolean subOk = subObj.run(item, (S2ValidationError err) -> {
-                            reportError(
-                                    errorHandler, new S2ValidationError(
-                                            path + "[" + finalIdx + "]"
-                                                    + (S2Util.isEmpty(err.fieldName()) ? ""
-                                                            : "." + err.fieldName()),
-                                            err.errorCode(),
-                                            err.errorArgs(),
-                                            err.defaultMessage()),
-                                    config.failFastWithException);
-                        }, locale, visited, depth + 1, subOuter, withOuterValidator());
+                        boolean subOk = runAt(path + "[" + finalIdx + "]", subObj, item, subOuter, errorHandler, locale, visited,
+                                depth);
                         if (!subOk)
                             valid = false;
                         idx++;
@@ -1416,23 +1398,35 @@ public class S2Validator<T> {
                             }
                             continue;
                         }
-                        boolean subOk = subObj.run(item, (S2ValidationError err) -> {
-                            reportError(
-                                    errorHandler, new S2ValidationError(
-                                            path + "[" + finalIdx + "]"
-                                                    + (S2Util.isEmpty(err.fieldName()) ? ""
-                                                            : "." + err.fieldName()),
-                                            err.errorCode(),
-                                            err.errorArgs(),
-                                            err.defaultMessage()),
-                                    config.failFastWithException);
-                        }, locale, visited, depth + 1, subOuter, withOuterValidator());
+                        boolean subOk = runAt(path + "[" + finalIdx + "]", subObj, item, subOuter, errorHandler, locale, visited,
+                                depth);
                         if (!subOk)
                             valid = false;
                     }
                 }
             }
             return valid;
+        }
+
+        /** 하위 검증기를 객체 하나에 실행한다. 하위의 오류와 커스텀 규칙 예외의 필드 이름 앞에 {@code path} 를 붙인다 */
+        private boolean runAt(String path, S2Validator<Object> subObj, Object value, List<Object> subOuter,
+                Consumer<S2ValidationError> errorHandler, Locale locale, java.util.Set<Object> visited, int depth) {
+            try {
+                return subObj.run(
+                        value,
+                        (S2ValidationError err) -> reportError(
+                                errorHandler,
+                                new S2ValidationError(pathOf(path, err.fieldName()), err.errorCode(), err.errorArgs(),
+                                        err.defaultMessage()),
+                                config.failFastWithException),
+                        locale, visited, depth + 1, subOuter, withOuterValidator());
+            } catch (S2RuleExecutionException e) {
+                throw new S2RuleExecutionException(pathOf(path, e.getFieldName()), e.getCause());
+            }
+        }
+
+        private static String pathOf(String parent, String fieldName) {
+            return S2Util.isEmpty(fieldName) ? parent : parent + "." + fieldName;
         }
 
         /**

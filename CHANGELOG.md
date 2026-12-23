@@ -18,10 +18,21 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 
 - **`S2Cache.resolve` runs the loader once when several threads miss the same key at the same time**; the others wait and share the result. Previously every one of them ran it, so an expired entry sent all concurrent requests to the database. A waiting thread loads by itself if the loader throws or takes longer than `s2.cache.dynamic.max_wait_ms` (2 seconds by default) (manual 9-2).
 - **`expiryMs` of `S2Cache.resolve` now counts from when the value was stored** (Caffeine and the lightweight cache). Previously it counted from the last read, so a value read more often than its expiry never expired and stayed stale after its source changed. Frequently read values are now reloaded once per expiry period. The expiry of `S2OptimisticCache(int, long)`, `SimpleCacheAdapter(int, long, boolean)` and `CaffeineCacheAdapter.createBuilder`/`createCache` changed the same way. Caches without expiry (0) are unchanged.
+- **A numeric condition value (`when`) compares by magnitude** — `when("rate", 1)` equals `1`, `1.0` and `"1.00"` on the server and in the browser. Previously it compared text, so with a server value of `Double 1.0` or `BigDecimal 1.00` the server skipped a conditional `REQUIRED` that the browser enforced. Text values still compare as text (`"01"` and `"1"` differ).
+- When `S2Copier` copies into a `Map`, `exclude` also applies to target keys renamed with `map`. Previously only the source name was checked, so an excluded key was copied.
 
 ### Fixed
 
 - `S2Cache.invalidate(name, key)` during a load no longer leaves the value read before the change in the cache, including when the load took longer than `s2.cache.dynamic.max_wait_ms` and another thread took over.
+- A `null` element in a condition field's collection no longer ends validation with a `NullPointerException`.
+- `EQUALS_FIELD` treated equal numbers of different types (`Integer` and `Long`) as different, and `DATE` always rejected `Instant` values.
+- The field path of an exception thrown by a lambda in a `NESTED`/`EACH` sub-validator (`S2RuleExecutionException`) lacked the parent path (`zip` → `address.zip`).
+- `S2DateUtil.dateFormat` turned text with a single-digit month or day into another date (`2024-1-15` → `2024-11-01`), and threw for a `LocalDate` with a time pattern (now 00:00).
+- `S2Util.getValue` returned `null` for `size`/`length` of a `List` (`items.size`).
+- `S2Copier` into a `Map` dropped nested paths (`map("address.city", "city")`) and all but one key when one source was mapped to several keys.
+- `S2ThreadUtil`: `getCommonExecutor()` returned the closed executor while its shutdown was waiting, and `Future.get()` of tasks waiting in a concurrency-limited executor never returned after `shutdownNow()` (they are now cancelled).
+- `S2StringUtil.clearNewline` kept the line breaks of a value with only whitespace, and `isNaN` accepted `"NaN"` and `"10d"` as numbers.
+- `S2JsonUtil.fromJsonList` threw exceptions other than `S2JsonException` when mapping failed, unlike `fromJson`.
 
 ## [2.2.0] - 2026-11-21
 

@@ -17,10 +17,21 @@
 
 - **`S2Cache.resolve` 는 여러 스레드가 같은 키를 동시에 찾았을 때 로더를 한 번만 실행합니다.** 나머지는 기다렸다가 그 결과를 같이 씁니다. 이전에는 저마다 실행해, 값이 만료된 순간 동시에 들어온 요청이 모두 DB 로 갔습니다. 로더가 예외를 던지거나 `s2.cache.dynamic.max_wait_ms`(기본 2초)보다 오래 걸리면 기다리던 스레드가 직접 읽습니다(매뉴얼 9-2).
 - **`S2Cache.resolve` 의 `expiryMs` 는 값을 저장한 때부터 셉니다**(Caffeine·경량 캐시 모두). 이전에는 마지막으로 읽은 때부터 세어, 만료 시간보다 자주 읽는 값은 만료되지 않고 원본이 바뀌어도 옛 값이 계속 나왔습니다. 자주 읽는 값도 이제 만료 시간마다 다시 읽습니다. `S2OptimisticCache(int, long)`·`SimpleCacheAdapter(int, long, boolean)`·`CaffeineCacheAdapter.createBuilder`/`createCache` 의 만료 시간도 같습니다. 만료를 쓰지 않는 캐시(0)는 그대로입니다.
+- **조건(`when`)의 값이 숫자면 크기로 비교합니다** — `when("rate", 1)` 은 `1`·`1.0`·`"1.00"` 과 같습니다(서버·브라우저 같음). 이전에는 글자로 비교해, 서버 값이 `Double 1.0`·`BigDecimal 1.00` 이면 브라우저가 막는 조건부 필수를 서버가 건너뛰었습니다. 문자열 값은 지금처럼 글자로 비교합니다(`"01"` 과 `"1"` 은 다름).
+- `S2Copier` 로 `Map` 에 복사할 때 `exclude` 가 `map` 으로 바꾼 대상 키에도 적용됩니다. 이전에는 원본 이름만 봐서 제외한 키가 들어갔습니다.
 
 ### 수정
 
 - 값을 읽는 도중에 `S2Cache.invalidate(이름, 키)` 를 부르면, 바뀌기 전에 읽은 값이 캐시에 남던 문제. 로더가 `s2.cache.dynamic.max_wait_ms` 보다 오래 걸려 다른 스레드가 이어받은 경우도 포함합니다.
+- 조건 필드의 컬렉션에 `null` 요소가 있으면 검증이 `NullPointerException` 으로 끝나던 문제.
+- `EQUALS_FIELD` 가 크기가 같은 다른 숫자 타입(`Integer` 와 `Long`)을 다르다고 보던 문제, `DATE` 가 `Instant` 값을 항상 거부하던 문제.
+- `NESTED`·`EACH` 하위 검증기의 람다가 던진 예외(`S2RuleExecutionException`)의 필드 경로에 상위 경로가 빠지던 문제(`zip` → `address.zip`).
+- `S2DateUtil.dateFormat` 이 한 자리 월·일이 있는 문자열을 다른 날짜로 바꾸던 문제(`2024-1-15` → `2024-11-01`), `LocalDate` 에 시각 패턴을 쓰면 예외가 나던 문제(이제 00:00).
+- `S2Util.getValue` 가 `List` 의 `size`·`length` 를 `null` 로 돌려주던 문제(`items.size`).
+- `S2Copier` 로 `Map` 에 복사할 때 중첩 경로(`map("address.city", "city")`)와, 한 원본을 여러 키로 보내는 매핑의 두 번째부터 빠지던 문제.
+- `S2ThreadUtil`: 공용 실행기가 종료를 기다리는 동안 `getCommonExecutor()` 가 닫힌 실행기를 돌려주던 문제, 동시 실행 수를 제한한 실행기를 `shutdownNow()` 하면 대기하던 작업의 `Future.get()` 이 끝나지 않던 문제(이제 취소됨).
+- `S2StringUtil.clearNewline` 이 공백과 줄바꿈만 있는 값의 줄바꿈을 남기던 문제, `isNaN` 이 `"NaN"`·`"10d"` 를 숫자로 보던 문제.
+- `S2JsonUtil.fromJsonList` 의 매핑 실패가 `fromJson` 과 달리 `S2JsonException` 이 아닌 예외로 나오던 문제.
 
 ## [2.2.0] - 2026-11-21
 

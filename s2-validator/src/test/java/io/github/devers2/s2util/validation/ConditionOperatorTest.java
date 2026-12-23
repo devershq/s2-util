@@ -104,4 +104,63 @@ public class ConditionOperatorTest {
         Assertions.assertTrue(json.contains("{\"field\":\"age\",\"op\":\"GT\",\"value\":19}"), json);
         Assertions.assertTrue(json.contains("{\"field\":\"email\",\"op\":\"NOT_EMPTY\",\"value\":null}"), json);
     }
+
+    private static boolean met(Object value, Object criterion) {
+        return new S2Condition("c", criterion).isSatisfied(input("c", value));
+    }
+
+    @Test
+    void numbersAreEqualByMagnitudeAndTextByCharacters() {
+        Assertions.assertTrue(met(1.0, 1));
+        Assertions.assertTrue(met(new java.math.BigDecimal("1.00"), 1));
+        Assertions.assertTrue(met(1, 1.0));
+        Assertions.assertTrue(met("1.0", 1));
+        Assertions.assertTrue(met(1.0, "1"));
+        Assertions.assertFalse(met(1, "01"));
+        Assertions.assertFalse(met("01", "1")); // 코드 값은 글자 그대로
+        Assertions.assertFalse(met(2, 1));
+    }
+
+    @Test
+    void nullElementOfAConditionCollectionIsIgnored() {
+        Assertions.assertTrue(met(java.util.Arrays.asList(null, "ADMIN"), "ADMIN"));
+        Assertions.assertFalse(met(java.util.Arrays.asList(null, "USER"), "ADMIN"));
+    }
+
+    @Test
+    void equalsFieldComparesNumbersOfDifferentTypes() {
+        S2Validator<Map<String, Object>> rule = S2Validator.<Map<String, Object>>builder()
+                .field("a").rule(S2RuleType.EQUALS_FIELD, "b").build();
+        Assertions.assertTrue(rule.validate(input("a", 1, "b", 1L), e -> { }));
+        Assertions.assertTrue(rule.validate(input("a", 1.5, "b", new java.math.BigDecimal("1.50")), e -> { }));
+        Assertions.assertFalse(rule.validate(input("a", 1, "b", 2L), e -> { }));
+        Assertions.assertFalse(rule.validate(input("a", "01", "b", "1"), e -> { }));
+    }
+
+    @Test
+    void instantIsAValidDate() {
+        S2Validator<Map<String, Object>> rule = S2Validator.<Map<String, Object>>builder().field("d").rule(S2RuleType.DATE).build();
+        Assertions.assertTrue(rule.validate(input("d", java.time.Instant.now()), e -> { }));
+        Assertions.assertFalse(rule.validate(input("d", java.time.LocalTime.NOON), e -> { }));
+    }
+
+    @Test
+    void failingLambdaOfASubValidatorReportsTheWholePath() {
+        S2Validator<Map<String, Object>> sub = S2Validator.<Map<String, Object>>builder()
+                .field("zip").rule((v, t) -> {
+                    throw new IllegalStateException("boom");
+                }).build();
+        Map<String, Object> zip = input("zip", "1");
+        assertFailingPath("addr.zip", "addr", S2RuleType.NESTED, sub, input("addr", zip));
+        assertFailingPath("rows[1].zip", "rows", S2RuleType.EACH, sub, input("rows", java.util.Arrays.asList(null, zip)));
+        assertFailingPath("rows[0].zip", "rows", S2RuleType.EACH, sub, input("rows", new Object[] { zip }));
+        assertFailingPath("rows[0].addr.zip", "rows[].addr", S2RuleType.NESTED, sub, input("rows", List.of(input("addr", zip))));
+    }
+
+    private static void assertFailingPath(String expected, String field, S2RuleType type, S2Validator<?> sub, Map<String, Object> data) {
+        S2Validator<Map<String, Object>> rule = S2Validator.<Map<String, Object>>builder().field(field).rule(type, sub).build();
+        S2RuleExecutionException e = Assertions.assertThrows(S2RuleExecutionException.class, () -> rule.validate(data, x -> { }));
+        Assertions.assertEquals(expected, e.getFieldName());
+        Assertions.assertEquals("boom", e.getCause().getMessage());
+    }
 }

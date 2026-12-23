@@ -162,16 +162,32 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
             return value == null;
         if (value == null)
             return false;
-        String expected = normalizeValue(value);
-        return valuesOf(actualValue).stream().map(this::normalizeValue).anyMatch(expected::equals);
+        return valuesOf(actualValue).stream().anyMatch(actual -> matches(actual, value));
     }
 
     /** IN: any of the actual values is one of the listed values; empty never matches. | IN: 실제 값 중 하나가 목록에 있으면 일치, 빈 값은 불일치 */
     private boolean isIn(Object actualValue) {
         if (actualValue == null)
             return false;
-        List<String> expected = ((List<?>) value).stream().map(this::normalizeValue).toList();
-        return valuesOf(actualValue).stream().map(this::normalizeValue).anyMatch(expected::contains);
+        List<?> expected = (List<?>) value;
+        return valuesOf(actualValue).stream().anyMatch(actual -> expected.stream().anyMatch(e -> matches(actual, e)));
+    }
+
+    /**
+     * 값 하나가 기대값과 같은지 본다. 기대값이 숫자면 크기로 비교하고(1, 1.0, "1.00" 은 같음), 그 밖은 글자로 비교한다("01" 과 "1" 은 다름).
+     * 브라우저도 같은 방식이다(s2.validator.js 의 matchesCondition). 숫자 필드를 문자열 기대값과 견줄 때는 브라우저가 보는 글자("1")를
+     * 기준으로 한다 — 1.0 은 "1" 과 같고 "01" 과는 다르다.
+     */
+    private boolean matches(Object actual, Object expected) {
+        if (actual instanceof Number || expected instanceof Number) {
+            java.math.BigDecimal a = S2Rule.toDecimal(actual);
+            java.math.BigDecimal e = S2Rule.toDecimal(expected);
+            if (a != null && e != null && (expected instanceof Number
+                    || e.stripTrailingZeros().toPlainString().equals(normalizeValue(expected)))) {
+                return a.compareTo(e) == 0;
+            }
+        }
+        return java.util.Objects.equals(normalizeValue(actual), normalizeValue(expected));
     }
 
     /** GT/GTE/LT/LTE on plain numbers; empty, non-numeric and collection values do not match. | 일반 숫자의 크기 비교. 빈 값·숫자 아님·컬렉션은 불일치 */
@@ -192,10 +208,10 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
         };
     }
 
-    /** The actual value as a list: collection/array elements, or the single value. | 실제 값을 목록으로: 컬렉션/배열 요소 또는 단일 값 */
-    private static List<?> valuesOf(Object actualValue) {
+    /** The actual values: collection/array elements, or the single value. | 실제 값들: 컬렉션/배열 요소 또는 단일 값 */
+    private static Collection<?> valuesOf(Object actualValue) {
         if (actualValue instanceof Collection<?> collection)
-            return List.copyOf(collection);
+            return collection; // null 요소가 있을 수 있어 List.copyOf 를 쓰지 않는다
         if (actualValue instanceof Object[] array)
             return Arrays.asList(array);
         return List.of(actualValue);
@@ -228,7 +244,7 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      *
      * <ul>
      * <li>Boolean: "true"/"false"로 정규화</li>
-     * <li>Number: toString() 후 정규화 (1과 1.0은 구분)</li>
+     * <li>Number: toString() 후 정규화 (숫자끼리의 크기 비교는 matches 가 먼저 한다)</li>
      * <li>Enum: name()으로 정규화</li>
      * <li>String: 양쪽 공백 제거 (필요시 Boolean 문자열 소문자 정규화)</li>
      * </ul>

@@ -404,7 +404,8 @@ public class S2Rule implements S2RuleMessageStep {
                 // No year lower bound: a fixed "current year - 100" limit rejected valid dates such as birth dates of people over 100. | 연도 하한 없음: "현재 연도 - 100" 고정 하한은 100세 이상 생년월일 같은 정상 날짜를 거부했음
                 if (value instanceof Temporal temporal) {
                     // Temporal 객체 (LocalDate, LocalDateTime 등): 날짜(연도)를 가진 타입이면 유효 (LocalTime 등은 무효)
-                    yield temporal.isSupported(java.time.temporal.ChronoField.YEAR);
+                    // Instant 는 연도 필드가 없지만 날짜가 정해지는 시각이므로 유효(DATE_AFTER·DATE_BEFORE 와 같음)
+                    yield temporal instanceof Instant || temporal.isSupported(java.time.temporal.ChronoField.YEAR);
                 }
                 if (value instanceof java.util.Date) {
                     // java.util.Date / java.sql.Date: 이미 유효한 날짜 객체
@@ -463,6 +464,14 @@ public class S2Rule implements S2RuleMessageStep {
                 List<Object> targets = multiValues(targetValue);
                 if (values != null && targets != null) {
                     yield sortedTexts(values).equals(sortedTexts(targets));
+                }
+                if (value instanceof Number && targetValue instanceof Number) {
+                    // 타입이 달라도(Integer 와 Long) 크기가 같으면 같은 값
+                    BigDecimal number = toDecimal(value);
+                    BigDecimal targetNumber = toDecimal(targetValue);
+                    if (number != null && targetNumber != null) {
+                        yield number.compareTo(targetNumber) == 0;
+                    }
                 }
                 yield Objects.equals(value, targetValue);
             }

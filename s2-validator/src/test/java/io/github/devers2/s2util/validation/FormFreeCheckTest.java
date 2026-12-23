@@ -125,4 +125,28 @@ public class FormFreeCheckTest {
 
         Assertions.assertTrue(check("not json", Map.of()).hasMember("__system_error__"));
     }
+
+    @Test
+    void conditionEqualityIsJudgedLikeTheServerForEveryValueType() {
+        List<Object> criteria = List.of(1, 1L, 1.0, new java.math.BigDecimal("1.00"), "1", "01", "A", true, "true", 2.5);
+        List<Object> values = new java.util.ArrayList<>(List.of(1, 1L, 1.0, new java.math.BigDecimal("1.00"), 2.5, 0,
+                "1", " 1 ", "1.0", "01", "2.50", "A", true, false, "TRUE", "", List.of("1", "2"), List.of(1, 2)));
+        values.add(java.util.Arrays.asList(null, "1"));
+        for (Object criterion : criteria) {
+            for (Object value : values) {
+                Map<String, Object> data = new HashMap<>();
+                data.put("c", value);
+                for (S2Condition condition : List.of(new S2Condition("c", criterion),
+                        new S2Condition("c", S2Operator.NE, criterion), new S2Condition("c", S2Operator.IN, List.of("Z", criterion)))) {
+                    S2Validator<Map<String, Object>> rule = S2Validator.<Map<String, Object>>builder()
+                            .field("memo", "메모").rule(S2RuleType.REQUIRED)
+                            .when(condition.fieldName(), condition.operator(), condition.value()).build();
+                    boolean server = !rule.validate(data, e -> { }, Locale.KOREAN);
+                    boolean client = check(rule.getRulesJson(Locale.KOREAN), data).hasMember("memo");
+                    Assertions.assertEquals(server, client, condition.operator() + " 조건 값 " + criterion + "("
+                            + criterion.getClass().getSimpleName() + "), 필드 값 " + value);
+                }
+            }
+        }
+    }
 }

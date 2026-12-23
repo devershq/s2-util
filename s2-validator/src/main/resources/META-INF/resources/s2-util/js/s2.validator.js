@@ -1196,6 +1196,27 @@ const isEmptyConditionValue = (value) =>
   value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
 
 /**
+ * Compares one field value with one condition value. A numeric condition value compares by magnitude, so "1", "1.0" and
+ * 1 are equal; anything else compares as text, so "01" and "1" differ (same as the server's S2Condition).
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 필드 값 하나를 조건 값 하나와 비교합니다. 조건 값이 숫자면 크기로 비교하여 "1", "1.0", 1 이 같고, 그 밖은 글자로 비교하여
+ * "01" 과 "1" 은 다릅니다 (서버 S2Condition 과 같음).
+ *
+ * @param {string|null} actual - Normalized field value | 정규화한 필드 값
+ * @param {*} criterion - The condition value from the rules JSON | 규칙 JSON 의 조건 값
+ * @returns {boolean} Whether they are equal | 같은지 여부
+ */
+const matchesCondition = (actual, criterion) => {
+  if (typeof criterion === 'number') {
+    const cmp = compareExactDecimal(actual, criterion);
+    if (!Number.isNaN(cmp)) return cmp === 0;
+  }
+  return actual === normalizeConditionValue(criterion);
+};
+
+/**
  * Judges one condition operator (replicates server S2Condition, see S2Operator).
  * <p>
  * <b>[한국어 설명]</b>
@@ -1210,15 +1231,13 @@ const isEmptyConditionValue = (value) =>
 const evaluateCondition = (op, actual, criterion) => {
   const values = Array.isArray(actual) ? actual : [actual];
   const isEqual = () => {
-    const expected = normalizeConditionValue(criterion);
-    if (actual === null) return expected === null;
-    if (expected === null) return false;
-    return values.some((v) => v === expected);
+    if (actual === null) return criterion === null || criterion === undefined;
+    if (criterion === null || criterion === undefined) return false;
+    return values.some((v) => matchesCondition(v, criterion));
   };
   const isIn = () => {
     if (actual === null || !Array.isArray(criterion)) return false;
-    const expected = criterion.map(normalizeConditionValue);
-    return values.some((v) => expected.includes(v));
+    return values.some((v) => criterion.some((c) => matchesCondition(v, c)));
   };
   switch (op) {
     case 'EQ':
