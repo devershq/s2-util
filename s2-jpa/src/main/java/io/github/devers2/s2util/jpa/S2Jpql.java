@@ -31,7 +31,6 @@ import jakarta.persistence.Parameter;
 import jakarta.persistence.TypedQuery;
 
 import io.github.devers2.s2util.core.S2Template;
-import io.github.devers2.s2util.core.S2Util;
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
 
@@ -156,7 +155,7 @@ import io.github.devers2.s2util.log.S2Logger;
 
 public class S2Jpql<T> extends S2Template implements Executor<T> {
 
-    S2Logger logger = S2LogManager.getLogger(S2Jpql.class);
+    private static final S2Logger logger = S2LogManager.getLogger(S2Jpql.class);
 
     /**
      * Step 1: Specify EntityManager
@@ -547,7 +546,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, String clause, String prefix, String suffix) {
-        boolean condition = isConditionValid(conditionValue);
+        boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clause, prefix, suffix);
         return this;
     }
@@ -590,7 +589,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier, String prefix,
             String suffix) {
-        boolean condition = isConditionValid(conditionValue);
+        boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clauseSupplier, prefix, suffix);
         return this;
     }
@@ -623,7 +622,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, String clause, String prefix) {
-        boolean condition = isConditionValid(conditionValue);
+        boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clause, prefix);
         return this;
     }
@@ -664,7 +663,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier, String prefix) {
-        boolean condition = isConditionValid(conditionValue);
+        boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clauseSupplier, prefix);
         return this;
     }
@@ -696,7 +695,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, String clause) {
-        boolean condition = isConditionValid(conditionValue);
+        boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clause);
         return this;
     }
@@ -736,7 +735,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<Object> clauseSupplier) {
-        boolean condition = isConditionValid(conditionValue);
+        boolean condition = isValid(conditionValue);
         super.bindWhen(key, condition, clauseSupplier);
         return this;
     }
@@ -1109,21 +1108,6 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
             }
             from = i + 1;
         }
-    }
-
-    /**
-     * Validates if the condition value is not empty/null.
-     * This is a helper method used internally for Object-based bindClause methods.
-     *
-     * @param value The condition value to check
-     * @return true if the value is not empty/null, false otherwise
-     */
-    private boolean isConditionValid(Object value) {
-        if (value == null)
-            return false;
-        if (value instanceof Boolean b)
-            return b;
-        return S2Util.isNotEmpty(value);
     }
 
     /**

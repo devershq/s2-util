@@ -20,9 +20,12 @@
  */
 package io.github.devers2.s2util.validation;
 
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -83,9 +86,10 @@ final class S2RulesJsonWriter {
      * @return The rules JSON | 규칙 JSON
      */
     static String write(S2Validator<?> validator, Locale locale) {
-        StringBuilder sb = new StringBuilder("{\"schemaVersion\":").append(SCHEMA_VERSION).append(",\"fields\":");
-        appendRulesJson(sb, validator, locale, List.of());
-        return escapeForHtml(sb.append('}').toString());
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("schemaVersion", SCHEMA_VERSION);
+        root.put("fields", fields(validator, locale, List.of()));
+        return escapeForHtml(S2JsonUtil.toJson(root));
     }
 
     /**
@@ -106,131 +110,87 @@ final class S2RulesJsonWriter {
     }
 
     /**
-     * Writes S2Validator rules directly to StringBuilder in JSON format (supports recursion).
-     * <p>
-     * Optimizes for performance and memory by avoiding intermediate Map/List creation.
-     * This method recursively traverses nested validators and conditions to construct
-     * a complete JSON representation.
-     * </p>
+     * Converts the validator's fields to JSON-writable maps (supports recursion).
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * S2Validator의 규칙들을 StringBuilder에 JSON 형식으로 직접 작성합니다 (재귀 지원).
-     * 중간 Map/List 생성을 생략하여 성능과 메모리 효율을 극대화합니다.
+     * 검증기의 필드들을 JSON 으로 쓸 수 있는 Map 으로 바꿉니다 (재귀 지원).
      *
-     * @param sb        The StringBuilder to append JSON content to | JSON 컨텐츠를 추가할 StringBuilder
-     * @param validator The validator instance to export | 내보낼 검증기 인스턴스
-     * @param locale    The locale for error message resolution | 에러 메시지 해석용 로케일
+     * @param validator       The validator instance to export | 내보낼 검증기 인스턴스
+     * @param locale          The locale for error message resolution | 에러 메시지 해석용 로케일
+     * @param outerValidators The validators around this one, nearest first | 바깥 검증기들(가까운 순서)
+     * @return One map per field | 필드마다 Map 하나
      */
-    private static void appendRulesJson(StringBuilder sb, S2Validator<?> validator, Locale locale,
-            List<S2Validator<?>> outerValidators) {
-        sb.append("[");
-        boolean firstField = true;
+    private static List<Object> fields(S2Validator<?> validator, Locale locale, List<S2Validator<?>> outerValidators) {
+        List<Object> fields = new ArrayList<>();
         for (S2Field<?> field : validator.getFields()) {
             List<S2Rule> rules = field.getRules();
 
             // [서버-클라이언트 일관성] 규칙이 하나도 없으면 서버와 동일하게 REQUIRED 규칙을 기본으로 적용한다.
             if (rules.isEmpty() && field.getCustomRules().isEmpty()) {
-                rules = Collections.singletonList(S2Rule.required());
+                rules = List.of(S2Rule.required());
             }
-
             if (!field.getCustomRules().isEmpty()) {
                 noticeServerOnlyRules(field);
             }
 
-            if (!firstField)
-                sb.append(",");
-            firstField = false;
-
-            sb.append("{");
-            sb.append("\"name\":").append(jsonString(String.valueOf(field.getName()))).append(",");
-            sb.append("\"label\":").append(jsonString(field.getLabel(locale))).append(",");
-
-            // Rules 작성
-            sb.append("\"rules\":[");
-            boolean firstRule = true;
+            Map<String, Object> json = new LinkedHashMap<>();
+            json.put("name", String.valueOf(field.getName()));
+            json.put("label", Objects.toString(field.getLabel(locale), "")); // 라벨은 항상 문자열
+            List<Object> ruleList = new ArrayList<>(rules.size());
             for (S2Rule rule : rules) {
-                if (!firstRule)
-                    sb.append(",");
-                firstRule = false;
-
-                S2RuleType ruleType = rule.getRuleType();
-                if (ruleType == S2RuleType.REGEX) {
-                    rejectClientIncompatibleRegex(field, String.valueOf(rule.getCheckValue()));
-                }
-                sb.append("{");
-                sb.append("\"type\":\"").append(ruleType.name()).append("\",");
-                sb.append("\"regex\":").append(S2JsonUtil.toJson(ruleType.getRegex())).append(",");
-                sb.append("\"message\":").append(S2JsonUtil.toJson(field.getErrorMessage(rule, locale, outerValidators)));
-
-                if (ruleType == S2RuleType.NESTED || ruleType == S2RuleType.EACH) {
-                    if (rule.getCheckValue() instanceof S2Validator<?> sub) {
-                        sb.append(",\"nestedRules\":");
-                        List<S2Validator<?>> chain = new java.util.ArrayList<>(outerValidators.size() + 1);
-                        chain.add(validator);
-                        chain.addAll(outerValidators);
-                        appendRulesJson(sb, sub, locale, chain);
-                    }
-                } else {
-                    sb.append(",\"value\":").append(S2JsonUtil.toJson(clientValue(rule.getCheckValue())));
-                }
-                sb.append("}");
+                ruleList.add(rule(validator, field, rule, locale, outerValidators));
             }
-            sb.append("]");
-
-            // Conditions 작성
+            json.put("rules", ruleList);
             if (!field.getConditionGroups().isEmpty()) {
-                sb.append(",\"conditions\":[");
-                boolean firstGroup = true;
-                for (List<S2Condition> group : field.getConditionGroups()) {
-                    if (!firstGroup)
-                        sb.append(",");
-                    firstGroup = false;
-
-                    sb.append("[");
-                    boolean firstCond = true;
-                    for (S2Condition cond : group) {
-                        if (!firstCond)
-                            sb.append(",");
-                        firstCond = false;
-                        sb.append("{");
-                        sb.append("\"field\":").append(jsonString(String.valueOf(cond.fieldName()))).append(",");
-                        // EQ is the default and omitted, keeping plain conditions unchanged. | EQ 는 기본값이라 생략하여 기존 조건 JSON 을 그대로 유지
-                        if (cond.operator() != S2Operator.EQ) {
-                            sb.append("\"op\":\"").append(cond.operator().name()).append("\",");
-                        }
-                        sb.append("\"value\":").append(S2JsonUtil.toJson(clientValue(cond.value())));
-                        sb.append("}");
-                    }
-                    sb.append("]");
-                }
-                sb.append("]");
+                json.put("conditions", conditions(field.getConditionGroups()));
             }
-
-            sb.append("}");
+            fields.add(json);
         }
-        sb.append("]");
+        return fields;
     }
 
-    /**
-     * Converts an object to a JSON string representation (removes Jackson dependency).
-     * <p>
-     * Supports Map, List, String, Number, Boolean, null, and Enum types.
-     * For unsupported types, falls back to {@code toString()}.
-     * </p>
-     *
-     * <p>
-     * <b>[한국어 설명]</b>
-     * </p>
-     * 객체를 JSON 문자열로 변환합니다 (Jackson 의존성 제거).
-     * <p>
-     * Map, List, String, Number, Boolean, null, Enum을 지원합니다.
-     * </p>
-     *
-     * @param obj The object to convert | 변환할 객체
-     * @return JSON string representation | JSON 문자열 표현
-     */
+    private static Map<String, Object> rule(S2Validator<?> validator, S2Field<?> field, S2Rule rule, Locale locale,
+            List<S2Validator<?>> outerValidators) {
+        S2RuleType ruleType = rule.getRuleType();
+        if (ruleType == S2RuleType.REGEX) {
+            rejectClientIncompatibleRegex(field, String.valueOf(rule.getCheckValue()));
+        }
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("type", ruleType.name());
+        json.put("regex", ruleType.getRegex());
+        json.put("message", field.getErrorMessage(rule, locale, outerValidators));
+        if (ruleType != S2RuleType.NESTED && ruleType != S2RuleType.EACH) {
+            json.put("value", clientValue(rule.getCheckValue()));
+        } else if (rule.getCheckValue() instanceof S2Validator<?> sub) {
+            List<S2Validator<?>> chain = new ArrayList<>(outerValidators.size() + 1);
+            chain.add(validator);
+            chain.addAll(outerValidators);
+            json.put("nestedRules", fields(sub, locale, chain));
+        }
+        return json;
+    }
+
+    private static List<Object> conditions(List<List<S2Condition>> groups) {
+        List<Object> json = new ArrayList<>(groups.size());
+        for (List<S2Condition> group : groups) {
+            List<Object> conditions = new ArrayList<>(group.size());
+            for (S2Condition cond : group) {
+                Map<String, Object> condition = new LinkedHashMap<>();
+                condition.put("field", String.valueOf(cond.fieldName()));
+                // EQ is the default and omitted, keeping plain conditions unchanged. | EQ 는 기본값이라 생략하여 기존 조건 JSON 을 그대로 유지
+                if (cond.operator() != S2Operator.EQ) {
+                    condition.put("op", cond.operator().name());
+                }
+                condition.put("value", clientValue(cond.value()));
+                conditions.add(condition);
+            }
+            json.add(conditions);
+        }
+        return json;
+    }
+
     /**
      * Fails fast when a REGEX rule uses Java-only syntax that the browser cannot evaluate the same way.
      * <p>
@@ -307,17 +267,6 @@ final class S2RulesJsonWriter {
     }
 
     /**
-     * Writes a string as a JSON string literal; {@code null} becomes {@code ""}, as before, so field names and labels are
-     * always strings.
-     *
-     * @param value The string | 문자열
-     * @return The JSON literal | JSON 리터럴
-     */
-    private static String jsonString(String value) {
-        return S2JsonUtil.toJson(value == null ? "" : value);
-    }
-
-    /**
      * Converts a criterion or condition value to what the browser compares: strings, numbers, booleans and
      * {@code null} as is, enums by {@code name()}, lists element-wise, anything else by {@code toString()}. This matches
      * the server's normalization in {@link S2Condition}, so both sides compare the same text.
@@ -339,7 +288,7 @@ final class S2RulesJsonWriter {
             return e.name();
         }
         if (value instanceof List<?> list) {
-            List<Object> converted = new java.util.ArrayList<>(list.size());
+            List<Object> converted = new ArrayList<>(list.size());
             for (Object item : list) {
                 converted.add(clientValue(item));
             }

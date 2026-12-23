@@ -1914,12 +1914,6 @@ public class S2Validator<T> {
         }
     }
 
-    protected void startField(Object name, String label) {
-        ensureNotBuilt();
-        S2Field<T> field = new S2Field<>(this, name, label);
-        this.fields.add(field);
-    }
-
     /**
      * Data record representing a single validation failure.
      *

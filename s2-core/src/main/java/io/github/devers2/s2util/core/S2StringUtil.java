@@ -273,29 +273,7 @@ public class S2StringUtil {
      * @return snake_case string | snake_case 문자열
      */
     public static String toSnakeCase(String input) {
-        if (input == null || input.isBlank()) {
-            return "";
-        }
-
-        var optionalPattern = S2Cache.getPattern(SPLIT_REGEX);
-        if (optionalPattern.isEmpty())
-            return input;
-
-        String[] parts = optionalPattern.get().split(input.trim());
-        StringBuilder result = new StringBuilder(input.length() + parts.length);
-
-        boolean first = true;
-        for (String part : parts) {
-            if (!part.isBlank()) {
-                if (!first) {
-                    result.append("_");
-                }
-                result.append(part.toLowerCase(Locale.ROOT));
-                first = false;
-            }
-        }
-
-        return result.toString();
+        return joinLowerWords(input, "_");
     }
 
     /**
@@ -310,6 +288,11 @@ public class S2StringUtil {
      * @return kebab-case string | kebab-case 문자열
      */
     public static String toKebabCase(String input) {
+        return joinLowerWords(input, "-");
+    }
+
+    /** 단어로 나눠 소문자로 바꾸고 구분자로 잇는다(snake_case·kebab-case 공통) */
+    private static String joinLowerWords(String input, String separator) {
         if (input == null || input.isBlank()) {
             return "";
         }
@@ -325,7 +308,7 @@ public class S2StringUtil {
         for (String part : parts) {
             if (!part.isBlank()) {
                 if (!first) {
-                    result.append("-");
+                    result.append(separator);
                 }
                 result.append(part.toLowerCase(Locale.ROOT));
                 first = false;

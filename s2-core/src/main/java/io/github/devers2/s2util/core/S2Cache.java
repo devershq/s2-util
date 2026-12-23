@@ -743,7 +743,7 @@ public class S2Cache {
         CacheAdapter<K, Optional<V>> cache = (CacheAdapter<K, Optional<V>>) entry.adapter;
 
         // 3. 입력 데이터 타입 검증함 (O(1))
-        if (!keyType.isInstance(key)) {
+        if (!keyType.isInstance(key) && !toWrapper(keyType).isInstance(key)) {
             throw new IllegalArgumentException(
                     String.format(
                             "[S2Cache] Type mismatch: cache '%s' requires a key of type %s but got %s",
@@ -857,7 +857,7 @@ public class S2Cache {
         return touched;
     }
 
-    private static Class<?> toWrapper(Class<?> type) {
+    static Class<?> toWrapper(Class<?> type) {
         return type.isPrimitive() ? PRIMITIVE_TO_WRAPPER_MAP.getOrDefault(type, type) : type;
     }
 
@@ -1001,6 +1001,25 @@ public class S2Cache {
     }
 
     /**
+     * 클래스·필드명마다 값을 읽을 핸들을 보관한다. {@link #getMethodHandle} 은 후보 이름(getX, isX, x)마다 조회하므로, 고른 결과를 필드명
+     * 하나로 바로 찾기 위한 것이다. 없는 필드(빈 Optional)도 보관한다.
+     *
+     * @param finder 보관된 것이 없을 때 핸들을 찾는 함수
+     */
+    static Optional<MethodHandle> getReader(Class<?> clazz, String fieldName,
+            java.util.function.BiFunction<Class<?>, String, Optional<MethodHandle>> finder) {
+        ConcurrentHashMap<String, Optional<MethodHandle>> readers = MethodHandleResolver.READERS.get(clazz);
+        Optional<MethodHandle> reader = readers.get(fieldName);
+        if (reader == null) {
+            reader = finder.apply(clazz, fieldName);
+            if (readers != MethodHandleResolver.NO_READERS && readers.size() < MethodHandleResolver.MAX_KEYS_PER_CLASS) {
+                readers.putIfAbsent(fieldName, reader);
+            }
+        }
+        return reader;
+    }
+
+    /**
      * Retrieves a compiled and cached {@link Pattern} for the given regex string.
      * <p>
      * Compiling regular expressions is expensive; this method ensures that identical regex
@@ -1123,6 +1142,17 @@ public class S2Cache {
                 return seesThisLibrary(type) ? new ConcurrentHashMap<>() : USE_SHARED_CACHE;
             }
         };
+
+        /** {@link S2Cache#getReader} 의 클래스별 보관소. {@link #CACHE} 와 같은 이유로 이 라이브러리를 볼 수 없는 로더의 클래스는 보관하지 않는다 */
+        private static final ClassValue<ConcurrentHashMap<String, Optional<MethodHandle>>> READERS = new ClassValue<>() {
+            @Override
+            protected ConcurrentHashMap<String, Optional<MethodHandle>> computeValue(Class<?> type) {
+                return seesThisLibrary(type) ? new ConcurrentHashMap<>() : NO_READERS;
+            }
+        };
+
+        /** 보관하지 않는다는 표시(항상 비어 있음) */
+        private static final ConcurrentHashMap<String, Optional<MethodHandle>> NO_READERS = new ConcurrentHashMap<>(1);
 
         /** 클래스별 캐시 대신 공용 캐시를 쓰라는 표시(비어 있는 JDK 맵이라 어떤 로더도 붙잡지 않음). */
         private static final ConcurrentHashMap<ResolveKey, Optional<MethodHandle>> USE_SHARED_CACHE = new ConcurrentHashMap<>(1);

@@ -992,9 +992,17 @@ public class S2Template {
     }
 
     /**
-     * 값의 유효성을 체크합니다.
+     * Whether a condition value turns a clause on: a {@code Boolean} as is, anything else when it is not empty.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 조건 값이 구문을 켜는지 판단합니다. {@code Boolean}은 그대로, 그 밖은 비어 있지 않으면 켭니다.
+     *
+     * @param value The condition value | 조건 값
+     * @return {@code true} if the clause applies | 구문을 적용하면 true
      */
-    private boolean isValid(Object value) {
+    protected static boolean isValid(Object value) {
         if (value == null)
             return false;
         if (value instanceof Boolean b)

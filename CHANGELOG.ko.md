@@ -22,10 +22,12 @@
 - **`build()` 한 검증기의 규칙 객체도 바꿀 수 없습니다** — `getFields().get(i).getRules().get(j).storeMessage(…)`·`ko(…)` 와 람다 규칙의 `setIncludeEmpty`·`setFieldName` 등이 `IllegalStateException` 을 냅니다. 이전에는 공유 검증기의 메시지와 빈 값 검사 여부가 모든 요청에서 바뀌었습니다. 문구는 `build()` 전에 정하십시오.
 - `s2.validator.js`: 목록 안에 목록이 있는 큰 폼의 검증 시간이 행 수의 제곱으로 늘지 않습니다(1,000행 약 80ms → 6ms). 실시간 검증(`data-s2-live`)은 입력한 칸으로 이어지는 규칙만 판정합니다. 판정 결과는 같습니다.
 - 결과만 묻는 검증(`S2Validator.of(대상, false)…validate()`)은 `items[].x` 행에서도 첫 오류에서 멈춥니다(일반 필드와 같음). 이전에는 결과가 정해진 뒤에도 남은 행의 람다 규칙까지 모두 실행했습니다.
+- `S2Util.getValue` 가 일반 객체·레코드의 값을 3~6배 빠르게 읽습니다(클래스와 필드 이름마다 찾은 getter 를 보관).
 
 ### 수정
 
 - 값을 읽는 도중에 `S2Cache.invalidate(이름, 키)` 를 부르면, 바뀌기 전에 읽은 값이 캐시에 남던 문제. 로더가 `s2.cache.dynamic.max_wait_ms` 보다 오래 걸려 다른 스레드가 이어받은 경우도 포함합니다.
+- `S2Cache.resolve` 에 키 타입을 `int.class` 처럼 기본형으로 주면 항상 예외가 나던 문제.
 - 조건 필드의 컬렉션에 `null` 요소가 있으면 검증이 `NullPointerException` 으로 끝나던 문제.
 - `EQUALS_FIELD` 가 크기가 같은 다른 숫자 타입(`Integer` 와 `Long`)을 다르다고 보던 문제, `DATE` 가 `Instant` 값을 항상 거부하던 문제.
 - `NESTED`·`EACH` 하위 검증기의 람다가 던진 예외(`S2RuleExecutionException`)의 필드 경로에 상위 경로가 빠지던 문제(`zip` → `address.zip`).

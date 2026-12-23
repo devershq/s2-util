@@ -350,8 +350,6 @@ public class S2Rule implements S2RuleMessageStep {
         }
 
         return switch (ruleType) {
-            case ASSERT_TRUE -> isTrue(value);
-            case ASSERT_FALSE -> isFalse(value);
             case LENGTH -> {
                 var targetValue = String.valueOf(rawValue);
                 var length = toIntCriterion(checkValue);

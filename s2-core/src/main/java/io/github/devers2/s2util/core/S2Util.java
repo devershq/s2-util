@@ -390,48 +390,8 @@ public class S2Util {
                 else {
                     Class<?> clazz = finalTarget.getClass();
 
-                    // 6-1. Record는 필드명과 동일한 메서드를 가짐 (METHOD 타입 즉시 조회)
-                    if (clazz.isRecord()) {
-                        var accessor = S2Cache.getMethodHandle(new MethodKey(clazz, fieldNameStr), LookupType.METHOD);
-                        value = accessor.isPresent() ? invokeGetter(accessor.get(), finalTarget, fieldNameStr) : null;
-                    }
-                    // 6-2. 일반 VO는 Getter(get+Name)를 우선 탐색하고, 실패 시 필드 직접 접근(BOTH)으로 폴백한다.
-                    else {
-                        String getterName = toGetterName(fieldNameStr, false);
-                        var methodHandle = S2Cache.getMethodHandle(
-                                new MethodKey(clazz, getterName),
-                                LookupType.METHOD);
-
-                        // "get" 접두사로 못 찾으면 boolean 프로퍼티(isXxx)도 시도함. 백킹 필드 없이
-                        // isXxx()만 제공하는 계산된 boolean 프로퍼티는 이 시도가 없으면 항상 null로 조회됨 |
-                        // Falls back to the "is" prefix when "get" fails, so computed boolean properties
-                        // exposed only via isXxx() (no backing field of the same name) can be resolved too.
-                        if (methodHandle.isEmpty()) {
-                            String booleanGetterName = toGetterName(fieldNameStr, true);
-                            methodHandle = S2Cache.getMethodHandle(
-                                    new MethodKey(clazz, booleanGetterName),
-                                    LookupType.METHOD);
-                        }
-
-                        // 필드명이 이미 getter 모양("isDeleted")이면 그 이름 그대로 찾았으므로, Lombok 이 Boolean 래퍼에 만드는
-                        // "get" + 필드명(getIsDeleted)도 찾는다
-                        if (methodHandle.isEmpty() && isGetter(fieldNameStr)) {
-                            methodHandle = S2Cache.getMethodHandle(
-                                    new MethodKey(clazz, buildMethodName("get", fieldNameStr)),
-                                    LookupType.METHOD);
-                        }
-
-                        // 그래도 없으면 필드명과 같은 메서드·필드 직접 접근(BOTH) — getter 모양 이름("is3d")의 필드도 읽는다
-                        if (methodHandle.isEmpty()) {
-                            methodHandle = S2Cache.getMethodHandle(
-                                    new MethodKey(clazz, fieldNameStr),
-                                    LookupType.BOTH);
-                        }
-
-                        if (methodHandle.isPresent()) {
-                            value = invokeGetter(methodHandle.get(), finalTarget, fieldNameStr);
-                        }
-                    }
+                    var reader = S2Cache.getReader(clazz, fieldNameStr, S2Util::findReader);
+                    value = reader.isPresent() ? invokeGetter(reader.get(), finalTarget, fieldNameStr) : null;
                 }
             }
         } catch (S2PropertyAccessException | VirtualMachineError e) {
@@ -452,6 +412,36 @@ public class S2Util {
         }
 
         return cast(value, castClass, defaultValue, emptyAsDefault);
+    }
+
+    /** Record·일반 VO 에서 필드 값을 읽을 핸들을 찾는다(결과는 {@link S2Cache#getReader} 가 클래스·필드명마다 보관) */
+    private static Optional<java.lang.invoke.MethodHandle> findReader(Class<?> clazz, String fieldName) {
+        // Record는 필드명과 동일한 메서드를 가짐 (METHOD 타입 즉시 조회)
+        if (clazz.isRecord()) {
+            return S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.METHOD);
+        }
+        // 일반 VO는 Getter(get+Name)를 우선 탐색하고, 실패 시 필드 직접 접근(BOTH)으로 폴백한다.
+        var methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, toGetterName(fieldName, false)), LookupType.METHOD);
+
+        // "get" 접두사로 못 찾으면 boolean 프로퍼티(isXxx)도 시도함. 백킹 필드 없이
+        // isXxx()만 제공하는 계산된 boolean 프로퍼티는 이 시도가 없으면 항상 null로 조회됨 |
+        // Falls back to the "is" prefix when "get" fails, so computed boolean properties
+        // exposed only via isXxx() (no backing field of the same name) can be resolved too.
+        if (methodHandle.isEmpty()) {
+            methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, toGetterName(fieldName, true)), LookupType.METHOD);
+        }
+
+        // 필드명이 이미 getter 모양("isDeleted")이면 그 이름 그대로 찾았으므로, Lombok 이 Boolean 래퍼에 만드는
+        // "get" + 필드명(getIsDeleted)도 찾는다
+        if (methodHandle.isEmpty() && isGetter(fieldName)) {
+            methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, buildMethodName("get", fieldName)), LookupType.METHOD);
+        }
+
+        // 그래도 없으면 필드명과 같은 메서드·필드 직접 접근(BOTH) — getter 모양 이름("is3d")의 필드도 읽는다
+        if (methodHandle.isEmpty()) {
+            methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.BOTH);
+        }
+        return methodHandle;
     }
 
     private static boolean isSizeName(Object fieldName) {
@@ -775,22 +765,7 @@ public class S2Util {
         if (value == null) {
             return !parameterType.isPrimitive();
         }
-        return wrap(parameterType).isInstance(value);
-    }
-
-    private static Class<?> wrap(Class<?> type) {
-        if (!type.isPrimitive()) {
-            return type;
-        }
-        if (type == int.class) return Integer.class;
-        if (type == long.class) return Long.class;
-        if (type == boolean.class) return Boolean.class;
-        if (type == double.class) return Double.class;
-        if (type == float.class) return Float.class;
-        if (type == short.class) return Short.class;
-        if (type == byte.class) return Byte.class;
-        if (type == char.class) return Character.class;
-        return Void.class;
+        return S2Cache.toWrapper(parameterType).isInstance(value);
     }
 
     /**

@@ -23,10 +23,12 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - **Rule objects of a built validator can no longer be changed** — `getFields().get(i).getRules().get(j).storeMessage(…)`/`ko(…)` and `setIncludeEmpty`/`setFieldName` of lambda rules throw `IllegalStateException`. Previously they changed the messages and the empty-value handling of a shared validator for every request. Set messages before `build()`.
 - `s2.validator.js`: validating a large form with lists inside lists no longer takes time proportional to the square of the row count (1,000 rows: about 80 ms → 6 ms). Live validation (`data-s2-live`) judges only the rules that lead to the edited field. The results are the same.
 - Validation that only asks for the result (`S2Validator.of(target, false)…validate()`) stops at the first error in `items[].x` rows too, like plain fields. Previously it ran every rule, including lambdas, of the remaining rows after the result was decided.
+- `S2Util.getValue` reads values of plain objects and records 3 to 6 times faster (the getter found for each class and field name is kept).
 
 ### Fixed
 
 - `S2Cache.invalidate(name, key)` during a load no longer leaves the value read before the change in the cache, including when the load took longer than `s2.cache.dynamic.max_wait_ms` and another thread took over.
+- `S2Cache.resolve` always threw when the key type was a primitive such as `int.class`.
 - A `null` element in a condition field's collection no longer ends validation with a `NullPointerException`.
 - `EQUALS_FIELD` treated equal numbers of different types (`Integer` and `Long`) as different, and `DATE` always rejected `Instant` values.
 - The field path of an exception thrown by a lambda in a `NESTED`/`EACH` sub-validator (`S2RuleExecutionException`) lacked the parent path (`zip` → `address.zip`).

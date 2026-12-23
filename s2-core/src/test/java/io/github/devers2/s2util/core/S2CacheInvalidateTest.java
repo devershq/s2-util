@@ -14,6 +14,17 @@ import org.junit.jupiter.api.Test;
 class S2CacheInvalidateTest {
 
     @Test
+    void primitiveKeyTypeIsAcceptedByResolveAndInvalidate() {
+        java.util.concurrent.atomic.AtomicInteger loads = new java.util.concurrent.atomic.AtomicInteger();
+        Supplier<Optional<Integer>> get = () -> S2Cache.resolve("test-primitive-key", 7, int.class, Integer.class, 10, 60_000,
+                k -> Optional.of(loads.incrementAndGet()));
+        assertEquals(Optional.of(1), get.get());
+        assertEquals(Optional.of(1), get.get());
+        S2Cache.invalidate("test-primitive-key", 7);
+        assertEquals(Optional.of(2), get.get());
+    }
+
+    @Test
     void invalidate_drops_only_the_named_cache_and_reloads() {
         AtomicInteger loads = new AtomicInteger();
         AtomicInteger otherLoads = new AtomicInteger();

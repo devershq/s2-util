@@ -73,6 +73,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
+import io.github.devers2.s2util.core.S2Cache;
+
 /**
  * Lightweight, dependency-free JSON utility: writes and parses JSON and maps it to and from plain Java types.
  * <p>
@@ -1705,26 +1707,7 @@ public final class S2JsonUtil {
     }
 
     private static Class<?> box(Class<?> type) {
-        if (!type.isPrimitive()) {
-            return type;
-        }
-        if (type == int.class)
-            return Integer.class;
-        if (type == long.class)
-            return Long.class;
-        if (type == double.class)
-            return Double.class;
-        if (type == float.class)
-            return Float.class;
-        if (type == boolean.class)
-            return Boolean.class;
-        if (type == char.class)
-            return Character.class;
-        if (type == short.class)
-            return Short.class;
-        if (type == byte.class)
-            return Byte.class;
-        return Void.class;
+        return S2Cache.PRIMITIVE_TO_WRAPPER_MAP.getOrDefault(type, type);
     }
 
     private static Object defaultValue(Class<?> type) {

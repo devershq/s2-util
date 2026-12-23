@@ -777,18 +777,6 @@ const readRules = (form, rulesSource) => {
 };
 
 /**
- * Field reader for forms: additional data first, else the elements' value; fields without elements are absent.
- * <p>
- * <b>[한국어 설명]</b>
- * </p>
- * 폼용 필드 읽기: 추가 데이터를 먼저, 없으면 요소의 값. 요소가 없는 필드는 없는 것으로 봅니다.
- *
- * @function formFieldReader
- * @param {HTMLFormElement} form - Form | 폼
- * @param {Object} [additionalData] - Additional data | 추가 데이터
- * @returns {Function} name → {present, value} | 이름 → {present, value}
- */
-/**
  * Indexes the form's elements that have a {@code name} attribute by that name, in document order — the same elements
  * {@code form.querySelectorAll('[name="…"]')} returns, found with one pass instead of one scan per field.
  * <p>
@@ -811,6 +799,18 @@ const elementsByName = (form) => {
   return map;
 };
 
+/**
+ * Field reader for forms: additional data first, else the elements' value; fields without elements are absent.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 폼용 필드 읽기: 추가 데이터를 먼저, 없으면 요소의 값. 요소가 없는 필드는 없는 것으로 봅니다.
+ *
+ * @function formFieldReader
+ * @param {HTMLFormElement} form - Form | 폼
+ * @param {Object} [additionalData] - Additional data | 추가 데이터
+ * @returns {Function} name → {present, value} | 이름 → {present, value}
+ */
 const formFieldReader = (form, additionalData, byName = elementsByName(form)) => (name) => {
   if (additionalData && Object.prototype.hasOwnProperty.call(additionalData, name)) {
     return { present: true, value: additionalData[name] };

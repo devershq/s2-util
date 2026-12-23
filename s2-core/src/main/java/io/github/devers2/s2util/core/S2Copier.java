@@ -836,7 +836,7 @@ public class S2Copier<S> {
                 } catch (Exception e) {
                     logSkipped(name, e);
                 }
-                if (value != null && !wrap(type).isInstance(value)) {
+                if (value != null && !S2Cache.toWrapper(type).isInstance(value)) {
                     try {
                         value = S2Util.cast(value, type);
                     } catch (ClassCastException e) {
@@ -857,18 +857,6 @@ public class S2Copier<S> {
             throw new RuntimeException("Failed to instantiate record " + recordClass.getName()
                     + " (한국어: 레코드 인스턴스 생성 실패)", e);
         }
-    }
-
-    private static Class<?> wrap(Class<?> type) {
-        if (!type.isPrimitive()) return type;
-        if (type == int.class) return Integer.class;
-        if (type == long.class) return Long.class;
-        if (type == boolean.class) return Boolean.class;
-        if (type == double.class) return Double.class;
-        if (type == float.class) return Float.class;
-        if (type == short.class) return Short.class;
-        if (type == byte.class) return Byte.class;
-        return Character.class;
     }
 
     private static Object defaultValue(Class<?> type) {
