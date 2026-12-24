@@ -169,11 +169,11 @@ public class DefaultS2Logger implements S2Logger {
 
         // 3. 레벨별 ANSI 색상 코드
         String ansiColor = !COLOR ? "" : switch (level != null ? level.toUpperCase(java.util.Locale.ROOT) : "") {
-            case "DEBUG" -> ansiColor = "\u001B[90m"; // 회색
-            case "INFO" -> ansiColor = "\u001B[32m"; // 초록색
-            case "WARN" -> ansiColor = "\u001B[33m"; // 노란색
-            case "ERROR" -> ansiColor = "\u001B[31m"; // 빨간색
-            default -> ansiColor = "\u001B[0m"; // 기본값 (Reset)
+            case "DEBUG" -> "\u001B[90m"; // 회색
+            case "INFO" -> "\u001B[32m"; // 초록색
+            case "WARN" -> "\u001B[33m"; // 노란색
+            case "ERROR" -> "\u001B[31m"; // 빨간색
+            default -> "\u001B[0m"; // 기본값 (Reset)
         };
         var ansiReset = COLOR ? "\u001B[0m" : "";
 
