@@ -115,17 +115,15 @@ final class S2TypeConverter {
                 Long l = toExactLong(value);
                 return l != null && l >= Byte.MIN_VALUE && l <= Byte.MAX_VALUE ? (T) Byte.valueOf(l.byteValue()) : defaultValue;
             }
+            // 글자는 BigDecimal 로도 읽히는 것만 받는다. Double.valueOf 는 "NaN"·"Infinity"·"10d" 도 받는데, NaN 은 모든 크기 비교가 거짓이라 요청 값이
+            // 범위 검사(v < 0 || v > 100)를 빠져나간다. 범위를 넘어 무한대가 되는 값도 변환 실패(원래 NaN·무한대인 숫자는 그대로)
             if (castCls == float.class || castCls == Float.class) {
-                if (value instanceof Number n) {
-                    return (T) Float.valueOf(n.floatValue());
-                }
-                return (T) Float.valueOf(value.toString().trim());
+                Number n = value instanceof Number number ? number : toBigDecimal(value) == null ? null : Float.valueOf(value.toString().trim());
+                return n != null && isConverted(value, n.floatValue()) ? (T) Float.valueOf(n.floatValue()) : defaultValue;
             }
             if (castCls == double.class || castCls == Double.class) {
-                if (value instanceof Number n) {
-                    return (T) Double.valueOf(n.doubleValue());
-                }
-                return (T) Double.valueOf(value.toString().trim());
+                Number n = value instanceof Number number ? number : toBigDecimal(value) == null ? null : Double.valueOf(value.toString().trim());
+                return n != null && isConverted(value, n.doubleValue()) ? (T) Double.valueOf(n.doubleValue()) : defaultValue;
             }
             if (castCls == BigDecimal.class) {
                 BigDecimal d = toBigDecimal(value);
@@ -180,6 +178,11 @@ final class S2TypeConverter {
             // 숫자 변환 실패 시 기본값 반환 (원본 유지, 로그 없음)
             return defaultValue;
         }
+    }
+
+    /** 결과가 유한한지. 원래 NaN·무한대인 Double·Float 를 바꾼 것이면 그대로 받는다 */
+    private static boolean isConverted(Object value, double result) {
+        return Double.isFinite(result) || (value instanceof Double || value instanceof Float) && !Double.isFinite(((Number) value).doubleValue());
     }
 
     /**

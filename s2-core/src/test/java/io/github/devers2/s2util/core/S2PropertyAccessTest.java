@@ -220,6 +220,25 @@ class S2PropertyAccessTest {
         assertThrows(S2PropertyAccessException.class, () -> S2Util.getValue(detached, "memo"));
         assertThrows(S2PropertyAccessException.class, () -> S2Util.setValue(detached, "name", "x"));
         assertEquals((Object) 1L, S2Util.getValue(detached, "id"));
+        // 엔티티에 선언되지 않은 속성은 초기화하지 못해도 없는 속성이다
+        assertNull(S2Util.getValue(detached, "region"));
+        assertFalse(S2Util.setValue(detached, "region", "서울"));
+    }
+
+    public static class SalesTeam extends Team {
+        private String region = "서울";
+    }
+
+    /** 프록시는 선언된 타입(Team)으로 만들어지므로 하위 엔티티의 속성은 실제 엔티티에만 있다. */
+    @Test
+    void propertyOfASubEntityIsFoundBehindTheProxy() {
+        SalesTeam team = new SalesTeam();
+        Team proxy = new Team$HibernateProxy$Abc(team);
+        assertEquals("서울", S2Util.getValue(proxy, "region"));
+        assertTrue(S2Util.setValue(proxy, "region", "부산"));
+        assertEquals("부산", team.region);
+        assertNull(S2Util.getValue(proxy, "nothing"));
+        assertFalse(S2Util.setValue(proxy, "nothing", 1));
     }
 
     @Test
@@ -229,5 +248,160 @@ class S2PropertyAccessTest {
         assertNull(S2Util.getValue(Map.of("v", Float.NaN), "v", BigDecimal.class));
         Map<String, Object> request = Map.of("page", "9".repeat(2_000_000));
         assertEquals(1, assertTimeoutPreemptively(Duration.ofSeconds(1), () -> S2Util.getValue(request, "page", 1)));
+    }
+
+    /** "NaN" 은 모든 크기 비교가 거짓이라 요청 값이 범위 검사를 빠져나간다. */
+    @Test
+    void textThatIsNotAPlainNumberIsNotADouble() {
+        for (String text : List.of("NaN", "Infinity", "-Infinity", "10d", "1f", "0x1p3", "1e400")) {
+            assertEquals(-1.0, S2Util.getValue(Map.of("v", text), "v", -1.0), text);
+            assertEquals(-1f, S2Util.getValue(Map.of("v", text), "v", -1f), text);
+            assertNull(S2Util.cast(text, Double.class), text);
+        }
+        assertNull(S2Util.cast(1e300, Float.class));
+        assertNull(S2Util.cast("1e39", Float.class));
+        assertEquals(1.5, S2Util.cast(" 1.5 ", Double.class));
+        assertEquals(-0.0, S2Util.cast("-0.0", Double.class));
+        assertEquals(-1200.0, S2Util.cast("-1.2e3", Double.class));
+        assertEquals(0.1f, S2Util.cast("0.1", Float.class));
+        // 이미 숫자인 NaN·무한대는 그대로
+        assertEquals(Double.NaN, S2Util.cast(Float.NaN, Double.class));
+        assertEquals(Float.POSITIVE_INFINITY, S2Util.cast(Double.POSITIVE_INFINITY, Float.class));
+    }
+
+    /** 읽을 때 실패하는 목록·Map(세션이 닫힌 지연 로딩 컬렉션 등) */
+    private static final class Broken {
+        static final List<String> LIST = new java.util.AbstractList<>() {
+            @Override
+            public String get(int index) {
+                throw new IllegalStateException("no session");
+            }
+
+            @Override
+            public String set(int index, String element) {
+                throw new IllegalStateException("no session");
+            }
+
+            @Override
+            public int size() {
+                throw new IllegalStateException("no session");
+            }
+        };
+
+        static final Map<String, Object> KEYS_ONLY = new java.util.AbstractMap<>() {
+            @Override
+            public boolean containsKey(Object key) {
+                return "a".equals(key);
+            }
+
+            @Override
+            public Object get(Object key) {
+                return "a".equals(key) ? 1 : null;
+            }
+
+            @Override
+            public Set<Entry<String, Object>> entrySet() {
+                throw new UnsupportedOperationException();
+            }
+        };
+    }
+
+    @Test
+    void failureOfACollectionIsNotTakenForAnEmptyValue() {
+        Map<String, Object> order = Map.of("tags", Broken.LIST);
+        for (String path : List.of("tags[0]", "tags.size")) {
+            var e = assertThrows(S2PropertyAccessException.class, () -> S2Util.getValue(order, path, "기본값"), path);
+            assertEquals(path, e.getPropertyPath());
+            assertEquals("no session", e.getCause().getMessage());
+        }
+        assertThrows(S2PropertyAccessException.class, () -> S2Util.setValue(order, "tags[0]", "x"));
+
+        // 받지 않는 것은 실패가 아니다
+        assertFalse(S2Util.setValue(List.of("a"), "0", "x"));
+        assertFalse(S2Util.setValue(new ArrayList<>(List.of("a")), "3", "x"));
+        assertEquals((Object) 1, S2Util.getValue(Broken.KEYS_ONLY, "a"));
+        assertEquals("없음", S2Util.getValue(Broken.KEYS_ONLY, "b", "없음"));
+    }
+
+    public static class Address {
+        public String getZip() {
+            throw new IllegalStateException("read");
+        }
+
+        public void setZip(String zip) {
+            throw new IllegalStateException("write");
+        }
+
+        public Address getInner() {
+            throw new IllegalStateException("inner");
+        }
+    }
+
+    @Test
+    void failureNamesTheWholePath() {
+        Map<String, Object> user = Map.of("address", new Address());
+        for (String path : List.of("address.zip", "address.inner.zip")) {
+            assertEquals(path, assertThrows(S2PropertyAccessException.class, () -> S2Util.getValue(user, path)).getPropertyPath());
+            assertEquals(path, assertThrows(S2PropertyAccessException.class, () -> S2Util.setValue(user, path, "1")).getPropertyPath());
+        }
+    }
+
+    public static class Basket {
+        final String used;
+
+        public Basket(Collection<String> items) {
+            used = "collection";
+        }
+
+        public Basket(List<String> items) {
+            used = "list";
+        }
+
+        public Basket(int count, Number price) {
+            used = count + ":" + price;
+        }
+
+        private Basket(String hidden) {
+            used = "hidden";
+        }
+    }
+
+    @Test
+    void constructorThatTakesAWiderTypeIsFound() {
+        assertEquals("list", S2Util.createInstance(Basket.class, new ArrayList<>()).used);
+        assertEquals("collection", S2Util.createInstance(Basket.class, new HashSet<>()).used);
+        assertEquals("list", S2Util.createInstance(Basket.class, (Object) null).used);
+        assertEquals("1:2", S2Util.createInstance(Basket.class, 1, 2L).used);
+        assertNull(S2Util.createInstance(Basket.class, null, 2L), "int does not take null");
+        assertNull(S2Util.createInstance(Basket.class, "x"), "not public");
+    }
+
+    /** 요청 헤더(Accept-Language)로 온 긴 로케일이 파일을 수천 번 찾게 하지 않는다. */
+    @Test
+    void longLocaleVariantDoesNotCauseThousandsOfLookups() {
+        StringBuilder tag = new StringBuilder("en-US");
+        for (int i = 0; i < 1500; i++) {
+            tag.append('-').append(1000 + i);
+        }
+        var locale = java.util.Locale.forLanguageTag(tag.toString());
+        assertTrue(locale.getVariant().length() > 7000);
+
+        var lookups = new java.util.concurrent.atomic.AtomicInteger();
+        ClassLoader counting = new ClassLoader(getClass().getClassLoader()) {
+            @Override
+            public java.net.URL getResource(String name) {
+                lookups.incrementAndGet();
+                return super.getResource(name);
+            }
+        };
+        Thread thread = Thread.currentThread();
+        ClassLoader original = thread.getContextClassLoader();
+        thread.setContextClassLoader(counting);
+        try {
+            S2Cache.ResourceBundleResolver.resolve("no.such.bundle", locale);
+        } finally {
+            thread.setContextClassLoader(original);
+        }
+        assertTrue(lookups.get() < 50, "lookups=" + lookups.get());
     }
 }

@@ -129,17 +129,21 @@ public interface CacheAdapter<K, V> {
     void clear();
 
     /**
-     * Removes the entry for one key. The next {@link #get} for that key runs the loader again.
+     * Removes the entry for one key. The next {@link #get} for that key runs the loader again. The default implementation
+     * clears the whole cache, so adapters written before this method existed keep working.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 키 하나의 항목만 지웁니다. 그 키를 다음에 {@link #get} 하면 생성 함수를 다시 실행합니다.
-     * 한 사용자의 값이 바뀌었을 때 캐시 전체를 비우지 않고 그 사용자 것만 지울 때 씁니다.
+     * 한 사용자의 값이 바뀌었을 때 캐시 전체를 비우지 않고 그 사용자 것만 지울 때 씁니다. 기본 구현은 캐시 전체를 비우므로, 이 메서드가
+     * 생기기 전에 만든 어댑터도 그대로 동작합니다.
      *
      * @param key Key to remove | 지울 키
      */
-    void invalidate(K key);
+    default void invalidate(K key) {
+        clear();
+    }
 
     /**
      * Returns the estimated number of entries currently stored in the cache.

@@ -24,6 +24,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -74,6 +75,10 @@ final class MethodHandleLookup {
             methodHandle = findWithConvertedTypes(key, allowPrivate);
             if (methodHandle != null)
                 return methodHandle;
+
+            if ("<init>".equals(key.methodName())) {
+                return findAcceptingConstructor(clazz, key.paramTypes());
+            }
         }
 
         if (key.fieldName() != null && key.paramTypes().length == 1) {
@@ -114,17 +119,50 @@ final class MethodHandleLookup {
         for (Method method : key.targetClass().getMethods()) {
             if (method.getParameterCount() == 1 && method.getName().equals(key.methodName()) && !method.isBridge()
                     && !java.lang.reflect.Modifier.isStatic(method.getModifiers())
-                    && method.getParameterTypes()[0].isAssignableFrom(S2Cache.toWrapper(valueType))) {
+                    && isAssignable(method.getParameterTypes()[0], valueType)) {
                 setters.add(method);
             }
         }
-        for (Method setter : setters) {
-            Class<?> type = setter.getParameterTypes()[0];
-            if (setters.stream().allMatch(other -> other.getParameterTypes()[0].isAssignableFrom(type))) {
-                return createHandle(setter, key.targetClass(), false);
+        Method setter = narrowest(setters);
+        return setter == null ? null : createHandle(setter, key.targetClass(), false);
+    }
+
+    /** 인자 타입을 받는 공개 생성자를 {@link #findAcceptingSetter} 와 같은 기준으로 찾는다. null 인자는 타입을 몰라 Object 로 온다 */
+    private static MethodHandle findAcceptingConstructor(Class<?> clazz, Class<?>[] argTypes) {
+        List<Constructor<?>> constructors = new ArrayList<>();
+        for (Constructor<?> constructor : clazz.getConstructors()) {
+            Class<?>[] types = constructor.getParameterTypes();
+            boolean accepted = types.length == argTypes.length;
+            for (int i = 0; accepted && i < types.length; i++) {
+                accepted = argTypes[i] == Object.class ? !types[i].isPrimitive() : isAssignable(types[i], argTypes[i]);
+            }
+            if (accepted) {
+                constructors.add(constructor);
+            }
+        }
+        Constructor<?> constructor = narrowest(constructors);
+        return constructor == null ? null : createConstructor(clazz, constructor.getParameterTypes(), false);
+    }
+
+    /** 다른 것이 모두 자기 파라미터 타입을 받는(가장 좁은) 것. 정할 수 없으면 null */
+    private static <E extends Executable> E narrowest(List<E> candidates) {
+        for (E candidate : candidates) {
+            Class<?>[] types = candidate.getParameterTypes();
+            boolean narrowest = true;
+            for (E other : candidates) {
+                for (int i = 0; i < types.length; i++) {
+                    narrowest &= isAssignable(other.getParameterTypes()[i], types[i]);
+                }
+            }
+            if (narrowest) {
+                return candidate;
             }
         }
         return null;
+    }
+
+    private static boolean isAssignable(Class<?> parameterType, Class<?> valueType) {
+        return S2Cache.toWrapper(parameterType).isAssignableFrom(S2Cache.toWrapper(valueType));
     }
 
     /**

@@ -1015,14 +1015,15 @@ S2Util.setValue(user, "address.city", "대전");
 - **엔터프라이즈 모드 (Caffeine)**: 클래스패스에 Caffeine 라이브러리가 감지되면 최고 성능의 **Caffeine W-TinyLFU**로 자동 전환됩니다.
 - **상태 확인**: `S2Cache.isCaffeineEnabled()`로 현재 활성화된 캐시 엔진을 확인할 수 있습니다.
 - **직접 쓰는 캐시**: `S2Cache.resolve(이름, 키, 키타입.class, 값타입.class, 최대 개수, 만료 ms, 로더)` — 이름은 고정 상수로 씁니다.
-  `S2Cache.invalidate(이름)` 은 그 캐시를 바로 버립니다(설정값을 고쳤을 때). 애플리케이션 컨텍스트가 멈출 때(`@PreDestroy`)도 부르세요 —
+  `S2Cache.invalidate(이름)` 은 그 캐시를, `S2Cache.invalidate(이름, 키)` 는 키 하나를 바로 버립니다(원본을 고쳤을 때). 애플리케이션 컨텍스트가 멈출 때(`@PreDestroy`)도 부르세요 —
   다시 시작한 뒤(Spring Boot DevTools, 재배포) 값 타입이 `List` 같은 JDK 클래스인 캐시가 이전 클래스 로더의 객체를 새 코드에 넘기는 일을 막습니다.
 - **만료**: 만료 ms 는 값을 저장한 때부터 셉니다. 자주 읽어도 미뤄지지 않으므로, 원본이 바뀌면 늦어도 그 시간 뒤에는 새 값이 나옵니다
   (Caffeine 을 쓰면 캐시마다 0~2초가 더해집니다). 0 이면 만료되지 않습니다.
 - **동시에 찾을 때**: 값이 없을 때 여러 스레드가 같은 키를 찾으면 하나만 로더를 실행하고 나머지는 그 결과를 같이 씁니다. 로더가 예외를 던지면
   기다리던 스레드가 직접 읽습니다. `s2.cache.dynamic.max_wait_ms`(시스템 속성, 기본 2000)보다 오래 걸리면 경고를 한 번 남기고, 한 스레드만 다시
   읽으며 나머지는 먼저 끝나는 쪽을 한 번 더 기다립니다. 원래 오래 걸리는 조회면 이 값을 늘리세요.
-- **순환**: 로더들이 서로의 키를 계속 부르면(A → B → A) `IllegalStateException` 으로 끝납니다.
+- **순환**: 로더들이 서로의 키를 계속 부르면(A → B → A) `IllegalStateException` 으로 끝납니다(병렬 스트림 안에서는 `StackOverflowError` 일 수
+  있습니다).
 - **크기**: 상한은 개수입니다(용량이 아님). 큰 객체를 담는 캐시는 최대 개수를 작게 주세요.
 
 ### 9-3. 버전 적응형 스레드 풀 (`S2ThreadUtil`)
@@ -1036,6 +1037,8 @@ S2Util.setValue(user, "address.city", "대전");
 | `getCommonExecutor()` | 동시 실행 제한 없음 (`s2.thread.virtual.max_concurrency` 로 상한 지정 가능) | 코어 수~코어 수×2 스레드, 대기열 1,000. 가득 차면 제출한 스레드가 직접 실행 |
 | `newExecutor(n)` | 동시에 n개 실행 (0 이하: 제한 없음) | n개 고정 풀 (0 이하: 기본 크기) |
 | `newExecutor(n, maxPending)` | 동시에 n개 실행, 대기 최대 maxPending개 | 같음 |
+
+Java 21+ 에서는 `newExecutor(1)` 도 제출한 순서대로 실행한다는 보장이 없습니다. 순서가 중요하면 `Executors.newSingleThreadExecutor()` 를 쓰십시오.
 
 **과부하 대비**
 

@@ -430,6 +430,10 @@ public class S2ThreadUtil {
      * tasks accumulate until memory runs out. Use {@link #newExecutor(int, int)} to bound them.
      * </p>
      * <p>
+     * With virtual threads the order of execution is not the order of submission, even when {@code maxThreads} is 1. Use
+     * {@link Executors#newSingleThreadExecutor()} when the order matters.
+     * </p>
+     * <p>
      * On a bounded virtual-thread executor, {@code shutdownNow()} interrupts tasks that are still waiting for
      * a permit; they end without running and are not included in the returned list; the {@code Future}s returned by
      * {@code submit} for them are cancelled.
@@ -452,6 +456,10 @@ public class S2ThreadUtil {
      * <p>
      * 대기 작업 수에는 제한이 없습니다. 처리보다 빠른 제출이 오래 이어지면 대기 작업이 메모리가 바닥날 때까지 쌓이므로,
      * 제한이 필요하면 {@link #newExecutor(int, int)}를 쓰십시오.
+     * </p>
+     * <p>
+     * 가상 스레드에서는 {@code maxThreads}가 1 이어도 제출한 순서대로 실행된다는 보장이 없습니다. 순서가 중요하면
+     * {@link Executors#newSingleThreadExecutor()}를 쓰십시오.
      * </p>
      * <p>
      * 제한된 가상 스레드 실행기에서 {@code shutdownNow()}는 허가를 기다리던 작업을 인터럽트하며, 그 작업은 실행되지 않고

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.devers2.s2util.core.S2Copier;
 import io.github.devers2.s2util.core.S2Util;
+import io.github.devers2.s2util.exception.S2PropertyAccessException;
 
 /** DB 에서 읽은 엔티티(Hibernate 컬렉션)의 깊은 복사. s2-core 에는 Hibernate 가 없어 여기서 확인한다. */
 class S2CopierHibernateTest {
@@ -148,5 +150,31 @@ class S2CopierHibernateTest {
             assertEquals("운영팀", em.find(Dept.class, 1L).readName());
             em.getTransaction().rollback();
         }
+    }
+
+    /** 세션이 닫힌 지연 로딩 목록·Map 의 요소를 "없음"으로 읽거나 성공한 것처럼 쓰지 않는다. */
+    @Test
+    void lazyCollectionOfAClosedSessionFails() {
+        Team team;
+        try (var factory = new HibernatePersistenceConfiguration("s2-lazy-test").managedClasses(Team.class, Member.class)
+                .property("jakarta.persistence.jdbc.url", "jdbc:h2:mem:s2lazy")
+                .property("jakarta.persistence.schema-generation.database.action", "create")
+                .createEntityManagerFactory()) {
+            try (var em = factory.createEntityManager()) {
+                em.getTransaction().begin();
+                Team saved = new Team();
+                saved.id = 1L;
+                saved.attributes.put("색", "빨강");
+                em.persist(saved);
+                em.getTransaction().commit();
+            }
+            try (var em = factory.createEntityManager()) {
+                team = em.find(Team.class, 1L);
+            }
+        }
+        for (String path : List.of("members[0]", "members.size", "tags.size", "attributes.색")) {
+            assertThrows(S2PropertyAccessException.class, () -> S2Util.getValue(team, path, "기본값"), path);
+        }
+        assertThrows(S2PropertyAccessException.class, () -> S2Util.setValue(team, "members[0]", null));
     }
 }

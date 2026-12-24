@@ -240,7 +240,7 @@ public class S2OptimisticCache<K, V> {
      * <b>Safe:</b> If your {@code mappingFunction} is idempotent or side-effect free,
      * double creation is harmless.<br>
      * <b>Caution:</b> If creation is expensive (e.g., DB queries, external API calls) and not idempotent,
-     * consider using {@link CaffeineCacheAdapter} or adding external synchronization.
+     * use {@link io.github.devers2.s2util.core.S2Cache#resolve}, which runs the loader once per key.
      * </p>
      *
      * <h4>Null Value Handling</h4>
@@ -264,7 +264,7 @@ public class S2OptimisticCache<K, V> {
      * <p>
      * <b>안전함:</b> {@code mappingFunction}이 멱등성(idempotent)이거나 부작용이 없으면 이중 생성은 무해합니다.<br>
      * <b>주의:</b> 생성 비용이 큼(DB 쿼리, 외부 API 호출 등)이고 멱등성이 없으면
-     * {@link CaffeineCacheAdapter} 사용 또는 외부 동기화 추가를 권장합니다.
+     * 같은 키의 생성 함수를 한 번만 실행하는 {@link io.github.devers2.s2util.core.S2Cache#resolve} 를 쓰십시오.
      * </p>
      *
      * <h4>Null 값 처리</h4>

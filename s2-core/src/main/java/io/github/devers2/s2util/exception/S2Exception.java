@@ -76,7 +76,7 @@ public class S2Exception extends Exception implements S2Localizable {
      * </p>
      * 지정된 상세 오류 메시지와 원인이 되는 예외를 사용하여 새로운 예외를 생성합니다.
      *
-     * @param defaultMessage The detail message (format string supported) | 상세 오류 메시지 (포맷 문자열 지원)
+     * @param defaultMessage The detail message | 상세 오류 메시지
      * @param cause          The cause of the exception | 원인 예외
      */
     public S2Exception(String defaultMessage, Throwable cause) {

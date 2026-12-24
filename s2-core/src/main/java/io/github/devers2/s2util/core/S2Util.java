@@ -21,8 +21,6 @@
 package io.github.devers2.s2util.core;
 
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
@@ -206,6 +204,7 @@ public class S2Util {
      * @return The extracted value converted to {@code castClass} (an empty value is not replaced), or {@code null} if not
      *         found or not convertible | castClass 로 변환한 값 (빈 값을 바꾸지 않음), 찾지 못하거나 변환할 수 없으면 null
      * @throws S2PropertyAccessException if the getter itself throws (a missing property is not an error) | getter 자체가 예외를 던질 때 (속성이 없는 것은 오류가 아님)
+     * @throws ClassCastException if there is no conversion to {@code castClass} (such as text for {@code LocalDate}) | castClass 로 바꾸는 방법이 없는 타입일 때 (예: 문자열을 {@code LocalDate} 로)
      */
     @SuppressWarnings("null")
     public static <T, F, R> R getValue(T target, F fieldName, Class<R> castClass) {
@@ -264,12 +263,12 @@ public class S2Util {
             // (첫 마디가 있으면 중첩 경로가 우선 — 정상적인 null 리프값이 같은 이름의 리터럴 키로 바뀌지 않도록)
             if (isStringField && target instanceof Map<?, ?> flatMap && isFlatMapLiteralKey(flatMap, fieldNameStr)
                     && containsKey(flatMap, fieldNameStr)) {
-                Object literal = flatMap.get(fieldNameStr);
-                return S2TypeConverter.convert(literal, castClass, defaultValue, emptyAsDefault);
+                value = flatMap.get(fieldNameStr);
+                nestedPathResolved = true;
             }
 
             // 0. Dot Notation (Nested Access) & Bracket Notation ([0]) 처리
-            if (isStringField) {
+            else if (isStringField) {
                 // 1. Bracket Notation 정규화 (S2StringUtil.replaceAll 유지)
                 if (fieldNameStr.indexOf('[') > -1) {
                     fieldNameStr = normalizeBrackets(fieldNameStr);
@@ -379,11 +378,14 @@ public class S2Util {
                 }
                 // 6. Record 및 일반 VO 처리
                 else {
-                    Class<?> clazz = finalTarget.getClass();
-
-                    var reader = S2Cache.getReader(clazz, fieldNameStr, S2Util::findReader);
-                    value = reader.isPresent() && !isRuntimeInternal(finalTarget)
-                            ? invokeGetter(reader.get(), finalTarget, fieldNameStr)
+                    Object source = finalTarget;
+                    var reader = S2Cache.getReader(source.getClass(), fieldNameStr, S2Util::findReader);
+                    if (reader.isEmpty() && isHibernateProxy(source.getClass())) {
+                        source = entityBehind(source, fieldNameStr, false);
+                        reader = source == null ? reader : S2Cache.getReader(source.getClass(), fieldNameStr, S2Util::findReader);
+                    }
+                    value = reader.isPresent() && !isRuntimeInternal(source)
+                            ? invokeGetter(reader.get(), source, fieldNameStr)
                             : null;
                     if (isRuntimeInternal(value)) {
                         value = null;
@@ -392,6 +394,11 @@ public class S2Util {
             }
         } catch (S2PropertyAccessException | VirtualMachineError e) {
             throw e;
+        } catch (UnsupportedOperationException e) {
+            return defaultValue; // 훑어보기를 지원하지 않는 Map — 없는 키로 본다
+        } catch (RuntimeException e) {
+            // 지연 로딩 목록·Map 의 초기화 실패 등 — getter 의 실패와 같이 빈 값으로 삼키지 않는다
+            throw new S2PropertyAccessException(String.valueOf(fieldName), target.getClass(), e);
         } catch (Throwable e) {
             if (logger.isDebugEnabled()) {
                 if (isKorean()) {
@@ -442,12 +449,10 @@ public class S2Util {
 
         // 그래도 없으면 필드명과 같은 메서드·필드 직접 접근(BOTH) — getter 모양 이름("is3d")의 필드도 읽는다
         if (methodHandle.isEmpty()) {
-            methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.BOTH);
+            boolean proxy = isHibernateProxy(clazz); // 프록시의 필드는 비어 있다 — 부르는 쪽이 실제 엔티티에서 읽는다
+            methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), proxy ? LookupType.METHOD : LookupType.BOTH);
             if (methodHandle.isPresent() && !returnsValue(methodHandle.get())) {
-                methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD);
-            }
-            if (S2Cache.isProxyClass(clazz)) {
-                methodHandle = methodHandle.map(S2Util::readRealObject);
+                methodHandle = proxy ? Optional.empty() : S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD);
             }
         }
         return methodHandle;
@@ -458,45 +463,33 @@ public class S2Util {
         return handle.type().returnType() != void.class;
     }
 
-    private static final MethodHandle REAL_OBJECT;
-    static {
+    /** Hibernate 지연 로딩 프록시인지(Hibernate 에 의존하지 않도록 이름으로 본다). @Configuration 클래스 등 다른 프록시는 자기 필드에 값이 있다 */
+    private static boolean isHibernateProxy(Class<?> clazz) {
+        if (!S2Cache.isProxyClass(clazz)) {
+            return false;
+        }
         try {
-            REAL_OBJECT = MethodHandles.lookup().findStatic(S2Util.class, "realObject", MethodType.methodType(Object.class, Object.class));
-        } catch (ReflectiveOperationException e) {
-            throw new ExceptionInInitializerError(e);
+            clazz.getMethod("getHibernateLazyInitializer");
+            return true;
+        } catch (NoSuchMethodException e) {
+            return false;
         }
-    }
-
-    /** 프록시 클래스의 읽기 핸들을 {@link #realObject} 에서 읽게 바꾼다 */
-    private static MethodHandle readRealObject(MethodHandle handle) {
-        if (handle.type().parameterCount() != 1) {
-            return handle; // static 멤버 — 부르는 쪽이 속성이 아닌 것으로 처리한다
-        }
-        return MethodHandles.filterArguments(handle, 0,
-                REAL_OBJECT.asType(REAL_OBJECT.type().changeReturnType(handle.type().parameterType(0))));
     }
 
     /**
-     * Hibernate 프록시 뒤의 실제 엔티티(아니면 그대로). 프록시 자신의 필드는 비어 있어, 필드에 직접 쓰면 저장되지 않고 읽으면 null 이다.
-     * 초기화하므로 세션이 열려 있어야 한다. Hibernate 에 의존하지 않도록 이름으로 부른다.
+     * 프록시에 메서드가 없는 속성을 읽거나 쓸 실제 엔티티. 프록시 자신의 필드는 비어 있고(거기에 쓰면 저장되지 않음), 하위 엔티티의 속성은
+     * 프록시에 없다. 초기화하므로 세션이 열려 있어야 한다. 초기화하지 못하면 엔티티에 선언된 속성은 예외, 그 밖에는 없는 속성으로 보아 null.
      */
-    private static Object realObject(Object target) throws Throwable {
-        if (!S2Cache.isProxyClass(target.getClass())) {
-            return target;
-        }
-        Method initializerMethod;
+    private static Object entityBehind(Object proxy, String fieldName, boolean write) {
         try {
-            initializerMethod = target.getClass().getMethod("getHibernateLazyInitializer");
-        } catch (NoSuchMethodException e) {
-            return target; // 다른 종류의 프록시(@Configuration 클래스 등)는 자기 필드에 값이 있다
-        }
-        try {
-            Object initializer = initializerMethod.invoke(target);
-            Method implementation = initializer.getClass().getMethod("getImplementation");
-            implementation.setAccessible(true);
-            return implementation.invoke(initializer);
-        } catch (InvocationTargetException e) {
-            throw e.getCause();
+            Method initializer = proxy.getClass().getMethod("getHibernateLazyInitializer");
+            return initializer.getReturnType().getMethod("getImplementation").invoke(initializer.invoke(proxy));
+        } catch (ReflectiveOperationException e) {
+            if (S2Cache.getReader(proxy.getClass().getSuperclass(), fieldName, S2Util::findReader).isEmpty()) {
+                return null;
+            }
+            throw new S2PropertyAccessException(fieldName, proxy.getClass(),
+                    e instanceof InvocationTargetException ? e.getCause() : e, write);
         }
     }
 
@@ -688,7 +681,12 @@ public class S2Util {
 
                         String part = fieldNameStr.substring(start, dotIndex);
                         // getValue를 통해 다음 단계 객체 획득
-                        current = getValue(current, part, null, null, false);
+                        try {
+                            current = getValue(current, part, null, null, false);
+                        } catch (S2PropertyAccessException e) {
+                            // getValue 처럼 실패한 마디가 아니라 요청한 전체 경로와 시작 객체 클래스로 알린다
+                            throw new S2PropertyAccessException(String.valueOf(fieldName), target.getClass(), e.getCause());
+                        }
 
                         start = dotIndex + 1;
                         dotIndex = fieldNameStr.indexOf('.', start);
@@ -700,7 +698,11 @@ public class S2Util {
                     String lastPart = fieldNameStr.substring(start);
 
                     // 마지막 요소에 대해 단일 레벨 setValue 호출 (기존 parts[parts.length - 1]과 동일)
-                    return setValue(current, lastPart, valueClass, value);
+                    try {
+                        return setValue(current, lastPart, valueClass, value);
+                    } catch (S2PropertyAccessException e) {
+                        throw new S2PropertyAccessException(String.valueOf(fieldName), target.getClass(), e.getCause(), true);
+                    }
                 }
             }
 
@@ -758,8 +760,12 @@ public class S2Util {
                         LookupType.METHOD);
             }
 
+            if (methodHandle.isEmpty() && isHibernateProxy(clazz)) {
+                Object entity = entityBehind(finalTargetOrigin, fieldNameStr, true);
+                return entity != null && setValue(entity, fieldName, valueClass, value);
+            }
+
             // setter 가 없으면 필드 직접 접근(BOTH) 시도
-            boolean fieldWrite = false;
             if (methodHandle.isEmpty()) {
                 // 필드명과 같은 이름의 메서드(예: name(String))만 받는다 — BOTH 가 돌려주는 필드 읽기 핸들은 값을 쓸 수 없음
                 methodHandle = S2Cache.getMethodHandle(
@@ -768,7 +774,6 @@ public class S2Util {
                 // 그래도 없으면 필드에 직접 쓴다(static·final 필드 제외)
                 if (methodHandle.isEmpty()) {
                     methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldNameStr), LookupType.FIELD_SETTER);
-                    fieldWrite = true;
                 }
             }
 
@@ -779,7 +784,7 @@ public class S2Util {
                     return false;
                 }
                 try {
-                    setter.invoke(fieldWrite ? realObject(finalTargetOrigin) : finalTargetOrigin, value);
+                    setter.invoke(finalTargetOrigin, value);
                 } catch (VirtualMachineError e) {
                     throw e;
                 } catch (Throwable e) {
@@ -1093,14 +1098,17 @@ public class S2Util {
         return setValueAll(target, data, false);
     }
 
-    /** 목록의 요소를 바꾼다. 목록이 받지 않으면(수정 불가, 범위 밖, 타입) false. */
+    /** 목록의 요소를 바꾼다. 목록이 받지 않으면(수정 불가, 범위 밖, 타입) false, 그 밖의 예외는 {@link #putIfAccepted} 와 같이 알린다. */
     @SuppressWarnings("unchecked")
     private static boolean setElement(List<?> list, int index, Object value) {
         try {
             ((List<Object>) list).set(index, value);
             return true;
-        } catch (RuntimeException e) {
+        } catch (UnsupportedOperationException | ClassCastException | IllegalArgumentException | NullPointerException
+                | IndexOutOfBoundsException e) {
             return false;
+        } catch (RuntimeException e) {
+            throw new S2PropertyAccessException(String.valueOf(index), list.getClass(), e, true);
         }
     }
 
@@ -1442,7 +1450,7 @@ public class S2Util {
      * @param clazz 생성할 클래스 타입
      * @param args  생성자에 전달할 인자 (전달하지 않으면 기본 생성자 호출)
      * @param <T>   반환할 인스턴스 타입
-     * @return The created instance, or {@code null} if no constructor accepts the arguments | 생성된 인스턴스, 인자를 받는 생성자가 없으면 {@code null}
+     * @return The created instance, or {@code null} if no public constructor accepts the arguments | 생성된 인스턴스, 인자를 받는 공개 생성자가 없으면 {@code null}
      * @throws io.github.devers2.s2util.exception.S2RuntimeException if the constructor itself throws | 생성자 자체가 예외를 던질 때
      */
     @SuppressWarnings({ "unchecked", "null" })

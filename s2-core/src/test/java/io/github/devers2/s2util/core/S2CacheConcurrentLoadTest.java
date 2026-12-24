@@ -144,6 +144,49 @@ class S2CacheConcurrentLoadTest {
         assertEquals(2, loaded);
     }
 
+    /** 병렬 스트림의 스레드가 모두 기다려도, 생성 함수가 같은 풀에 맡긴 작업은 바로 돈다(제한 시간까지 멈추지 않음). */
+    @Test
+    void waiting_pool_threads_do_not_starve_the_loader() {
+        for (int round = 0; round < 5; round++) {
+            String name = "test-once-starve-" + round;
+            long start = System.nanoTime();
+            IntStream.range(0, 100).parallel().forEach(i -> resolve(name, "k", k -> Optional.of(CompletableFuture.supplyAsync(() -> {
+                sleep(20);
+                return "v";
+            }).join())));
+            long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertTrue(millis < 1000, "round " + round + ": " + millis + "ms");
+        }
+    }
+
+    /** 기다리는 사이 그 키가 버려져도 한꺼번에 읽지 않고 한 스레드만 새로 읽는다. */
+    @Test
+    void waiting_threads_share_one_load_after_the_key_was_invalidated() throws Exception {
+        AtomicInteger loads = new AtomicInteger();
+        CountDownLatch loading = new CountDownLatch(1);
+        CountDownLatch never = new CountDownLatch(1);
+        Function<String, Optional<String>> loader = k -> {
+            if (loads.incrementAndGet() == 1) {
+                loading.countDown();
+                await(never);
+            } else {
+                sleep(300);
+            }
+            return Optional.of("v");
+        };
+        pool.submit(() -> resolve("test-once-dropped", "k", loader));
+        await(loading);
+        pool.submit(() -> {
+            sleep(500);
+            S2Cache.invalidate("test-once-dropped", "k");
+        });
+        List<Optional<String>> values = together(() -> resolve("test-once-dropped", "k", loader));
+        int loaded = loads.get();
+        never.countDown();
+        assertTrue(values.stream().allMatch(Optional.of("v")::equals), values.toString());
+        assertEquals(2, loaded);
+    }
+
     /** 먼저 읽던 쪽이 느리게 실패해도 이어받은 쪽의 결과를 같이 쓴다. */
     @Test
     void slow_failure_does_not_wake_the_threads_waiting_for_the_successor() throws Exception {

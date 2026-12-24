@@ -37,7 +37,9 @@ import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinWorkerThread;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -565,12 +567,16 @@ public class S2Cache {
             // 생성 함수 안에서 같은 키를 다시 찾음 — 기다리면 자기 자신(또는 나를 기다리는 스레드)을 기다리게 된다
             return loader.apply(key);
         }
-        InFlightLoad<V> mine = new InFlightLoad<>(entry.invalidations.get(), new LoadResult<>());
-        @SuppressWarnings("unchecked")
-        InFlightLoad<V> running = (InFlightLoad<V>) entry.loads.putIfAbsent(key, mine);
-        if (running != null) {
+        // 오래 걸리면 한 번만 더 돈다 — 이어받은 스레드나, 그사이 키가 버려져 새로 읽기 시작한 스레드를 기다리거나 내가 읽는다
+        for (int attempt = 0; attempt < 2; attempt++) {
+            InFlightLoad<V> mine = new InFlightLoad<>(entry.invalidations.get(), new LoadResult<>());
+            @SuppressWarnings("unchecked")
+            InFlightLoad<V> running = (InFlightLoad<V>) entry.loads.putIfAbsent(key, mine);
+            if (running == null) {
+                return loadAndShare(entry, cache, key, loader, mine);
+            }
             try {
-                if (running.result.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                if (awaitDone(running.result.done)) {
                     return running.result.loaded ? running.result.value : loader.apply(key);
                 }
             } catch (InterruptedException e) {
@@ -581,10 +587,45 @@ public class S2Cache {
             // 너무 오래 걸림 — 한 스레드만 이어받아 읽고 나머지는 둘 중 먼저 끝나는 쪽을 한 번 더 기다린다. 모두 한꺼번에 읽으면
             // 느려진 DB 에 같은 조회가 몰린다. 결과를 같이 써서 어느 쪽이 끝나도 깨어나 그 값을 받는다
             mine = new InFlightLoad<>(entry.invalidations.get(), running.result);
-            if (!entry.loads.replace(key, running, mine)) {
-                return awaitTakenOver(entry, running, key, loader);
+            if (attempt == 0 && entry.loads.replace(key, running, mine)) {
+                return loadAndShare(entry, cache, key, loader, mine);
             }
         }
+        return loader.apply(key); // 무한정 기다리지 않게
+    }
+
+    /**
+     * 읽기가 끝나기를 기다린다. ForkJoinPool 의 스레드(병렬 스트림·CompletableFuture)면 풀에 알리고 기다린다 — 풀의 스레드가 모두 여기서
+     * 기다리면, 생성 함수가 같은 풀에 맡긴 작업을 돌릴 스레드가 없어 제한 시간까지 멈춘다.
+     *
+     * @return 제한 시간 안에 끝났으면 true
+     */
+    private static boolean awaitDone(CountDownLatch done) throws InterruptedException {
+        if (!(Thread.currentThread() instanceof ForkJoinWorkerThread)) {
+            return done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS);
+        }
+        try {
+            ForkJoinPool.managedBlock(new ForkJoinPool.ManagedBlocker() {
+                @Override
+                public boolean block() throws InterruptedException {
+                    done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS);
+                    return true;
+                }
+
+                @Override
+                public boolean isReleasable() {
+                    return done.getCount() == 0;
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS); // 풀이 스레드를 더 만들 수 없음
+        }
+        return done.getCount() == 0;
+    }
+
+    /** 자리({@link DynamicCacheEntry#loads})를 맡은 스레드가 읽고, 기다리는 스레드에 결과를 넘긴다. */
+    private static <K, V> V loadAndShare(DynamicCacheEntry entry, CacheAdapter<K, V> cache, K key, Function<K, V> loader,
+            InFlightLoad<V> mine) {
         try {
             // get 은 캐시를 한 번 더 본 뒤 읽는다 — 찾아보고 여기까지 오는 사이에 앞 스레드가 막 넣었을 수 있다
             V value = cache.get(key, loader);
@@ -603,25 +644,6 @@ public class S2Cache {
                 mine.result.done.countDown();
             }
         }
-    }
-
-    /** 이어받은 스레드가 있을 때 한 번 더 기다린다. 그래도 끝나지 않거나 실패하면 직접 읽는다(무한정 기다리지 않게). */
-    private static <K, V> V awaitTakenOver(DynamicCacheEntry entry, InFlightLoad<V> running, K key, Function<K, V> loader) {
-        @SuppressWarnings("unchecked")
-        InFlightLoad<V> next = (InFlightLoad<V>) entry.loads.get(key);
-        // 그사이 키가 버려졌으면 다음 스레드가 새로 읽는 중일 수 있다(결과를 같이 쓰지 않음) — 그것을 기다린다
-        LoadResult<V> result = next != null ? next.result : running.result;
-        if (next != null) {
-            try {
-                result.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
-        if (result.loaded) {
-            return result.value;
-        }
-        return running.result.loaded ? running.result.value : loader.apply(key);
     }
 
     private static void warnSlowLoader(String cacheName, DynamicCacheEntry entry) {
@@ -1972,8 +1994,15 @@ public class S2Cache {
             return existing.orElseGet(Locale::getDefault);
         }
 
+        /**
+         * 살펴볼 변형(variant)의 최대 길이. 변형 마디마다 파일을 찾아보므로, 요청 헤더(Accept-Language)에 마디를 1,600개 넣으면 요청 하나가
+         * CPU 를 몇 초 쓴다. 번들 파일 이름의 변형은 이보다 훨씬 짧다
+         */
+        private static final int MAX_VARIANT_LENGTH = 40;
+
         private static Optional<Locale> narrowToExisting(String basename, Locale locale, ClassLoader loader) {
             String language = locale.getLanguage();
+            String variant = locale.getVariant().length() <= MAX_VARIANT_LENGTH ? locale.getVariant() : "";
             boolean chinese = language.equals("zh");
             boolean norwegian = language.equals("no") || language.equals("nb") || language.equals("nn");
             // JDK 가 후보에 더하는 이름까지 본다: 중국어는 지역 ↔ 문자(TW ↔ Hant), 노르웨이어는 no·nb·nn(no_NO_NY), 옛 언어 코드
@@ -1986,7 +2015,7 @@ public class S2Cache {
             var scripts = new java.util.LinkedHashSet<>(java.util.Arrays.asList("", locale.getScript()));
             var regions = new java.util.LinkedHashSet<>(java.util.Arrays.asList("", locale.getCountry()));
             var variants = new java.util.LinkedHashSet<>(java.util.Arrays.asList(""));
-            for (String v = locale.getVariant(); !v.isEmpty(); v = v.substring(0, Math.max(v.lastIndexOf('_'), 0))) {
+            for (String v = variant; !v.isEmpty(); v = v.substring(0, Math.max(v.lastIndexOf('_'), 0))) {
                 variants.add(v);
             }
             if (chinese) {
@@ -2001,7 +2030,7 @@ public class S2Cache {
             boolean keepScript = chinese && List.of("Hans", "Hant").contains(locale.getScript());
             boolean keepRegion = chinese && List.of("CN", "SG", "TW", "HK", "MO").contains(locale.getCountry())
                     || norwegian && locale.getCountry().equals("NO");
-            String keptVariant = norwegian && locale.getVariant().equals("NY") ? "NY" : "";
+            String keptVariant = norwegian && variant.equals("NY") ? "NY" : "";
             for (String l : languages) {
                 for (String s : scripts) {
                     for (String r : regions) {
@@ -2012,7 +2041,7 @@ public class S2Cache {
                             found = true;
                             keepScript |= !s.isEmpty() && s.equals(locale.getScript());
                             keepRegion |= !r.isEmpty() && r.equals(locale.getCountry());
-                            keptVariant = v.length() > keptVariant.length() && locale.getVariant().startsWith(v) ? v : keptVariant;
+                            keptVariant = v.length() > keptVariant.length() && variant.startsWith(v) ? v : keptVariant;
                         }
                     }
                 }

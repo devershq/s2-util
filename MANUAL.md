@@ -1016,7 +1016,8 @@ A missing property or a `null` along the path yields `null` (or the default valu
 - **Enterprise Mode (Caffeine)**: Seamlessly enables **Caffeine W-TinyLFU** when present on the classpath.
 - **Verification**: Check active cache engine via `S2Cache.isCaffeineEnabled()`.
 - **Your own caches**: `S2Cache.resolve(name, key, KeyType.class, ValueType.class, maxSize, expiryMs, loader)` with a fixed
-  constant `name`. `S2Cache.invalidate(name)` drops that cache at once (a setting was edited), and call it when the
+  constant `name`. `S2Cache.invalidate(name)` drops that cache and `S2Cache.invalidate(name, key)` a single key at once
+  (when the source was edited). Also call `invalidate(name)` when the
   application context stops (`@PreDestroy`): after a hot restart (Spring Boot DevTools, redeploy) a cache whose value
   type is a JDK class such as `List` would otherwise hand objects of the old class loader to the new code.
 - **Expiry**: `expiryMs` counts from when the value was stored. Reading does not extend it, so a change of the source shows
@@ -1025,7 +1026,8 @@ A missing property or a `null` along the path yields `null` (or the default valu
   waiting thread loads by itself if that loader throws. If it takes longer than `s2.cache.dynamic.max_wait_ms` (system
   property, 2000 by default), a warning is logged once, one thread loads again and the others wait once more for
   whichever finishes first. Raise the value when a lookup is normally that slow.
-- **Circular loaders**: loaders that keep asking for each other's keys (A → B → A) fail with `IllegalStateException`.
+- **Circular loaders**: loaders that keep asking for each other's keys (A → B → A) fail with `IllegalStateException`
+  (inside a parallel stream it may be a `StackOverflowError`).
 - **Size**: the limit is a number of entries, not bytes. Give caches of large objects a small maximum.
 
 ### 9-3. Version-Adaptive Threading (`S2ThreadUtil`)
@@ -1039,6 +1041,8 @@ A missing property or a `null` along the path yields `null` (or the default valu
 | `getCommonExecutor()` | Unbounded concurrency (cap with `s2.thread.virtual.max_concurrency`) | cores to cores×2 threads, queue of 1,000; when full, the submitting thread runs the task |
 | `newExecutor(n)` | n tasks at once (&le; 0: unbounded) | Fixed pool of n (&le; 0: default size) |
 | `newExecutor(n, maxPending)` | n tasks at once, at most maxPending waiting | Same |
+
+On Java 21+, even `newExecutor(1)` does not promise to run tasks in the order they were submitted. Use `Executors.newSingleThreadExecutor()` when the order matters.
 
 **Overload protection**
 
