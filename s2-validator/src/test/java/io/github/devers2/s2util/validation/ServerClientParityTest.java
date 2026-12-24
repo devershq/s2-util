@@ -138,6 +138,9 @@ public class ServerClientParityTest {
                 // ── ASSERT_TRUE ──────────────────────────────────────────
                 Arguments.of("ASSERT_TRUE: 'true' → 성공", S2RuleType.ASSERT_TRUE, null, "true", true),
                 Arguments.of("ASSERT_TRUE: 'on' → 성공", S2RuleType.ASSERT_TRUE, null, "on", true),
+                Arguments.of("ASSERT_TRUE: '1' → 성공", S2RuleType.ASSERT_TRUE, null, "1", true),
+                Arguments.of("ASSERT_TRUE: 'Yes' → 성공", S2RuleType.ASSERT_TRUE, null, "Yes", true),
+                Arguments.of("ASSERT_TRUE: '0' → 실패", S2RuleType.ASSERT_TRUE, null, "0", false),
                 Arguments.of("ASSERT_TRUE: 'false' → 실패", S2RuleType.ASSERT_TRUE, null, "false", false),
                 Arguments.of("ASSERT_TRUE: null → 실패", S2RuleType.ASSERT_TRUE, null, null, false),
 
@@ -145,6 +148,9 @@ public class ServerClientParityTest {
                 Arguments.of("ASSERT_FALSE: 'false' → 성공", S2RuleType.ASSERT_FALSE, null, "false", true),
                 Arguments.of("ASSERT_FALSE: 'off' → 성공", S2RuleType.ASSERT_FALSE, null, "off", true),
                 Arguments.of("ASSERT_FALSE: null → 성공", S2RuleType.ASSERT_FALSE, null, null, true),
+                Arguments.of("ASSERT_FALSE: '0' → 성공", S2RuleType.ASSERT_FALSE, null, "0", true),
+                Arguments.of("ASSERT_FALSE: 'no' → 성공", S2RuleType.ASSERT_FALSE, null, "no", true),
+                Arguments.of("ASSERT_FALSE: '1' → 실패", S2RuleType.ASSERT_FALSE, null, "1", false),
                 Arguments.of("ASSERT_FALSE: 'true' → 실패", S2RuleType.ASSERT_FALSE, null, "true", false),
 
                 // ── LENGTH ───────────────────────────────────────────────

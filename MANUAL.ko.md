@@ -382,7 +382,7 @@ S2Validator.check(order.isPayable())
 - **`ASSERT_TRUE` / `ASSERT_FALSE` (체크박스·동의)**:
   - 빈 값(체크하지 않아 전송되지 않은 체크박스)도 판정합니다. 따라서 필수 동의 체크박스는 `ASSERT_TRUE` 하나로 충분합니다.
   - `REQUIRED`를 함께 붙이면 체크하지 않았을 때 메시지가 2개(필수 입력 + 선택 필요) 나갑니다.
-  - `true`/`on`(체크), `false`/`off`/빈 문자열(미체크) 문자열도 인식하므로 `Map` 바인딩에서도 동작합니다.
+  - `true`/`on`/`yes`/`1`(체크), `false`/`off`/`no`/`0`/빈 문자열(미체크) 문자열도 인식하므로 `Map` 바인딩이나 `value="1"` 체크박스에서도 동작합니다.
 - **앞뒤 공백과 길이 상한 (`LENGTH` / `MAX_LENGTH` / `MAX_BYTE`)**:
   - 규칙은 앞뒤 공백을 뺀 값으로 판정하지만, 상한 규칙은 실제로 전송·저장되는 원래 값으로 판정합니다. 공백을 덧붙여 길이 제한을 넘기는 값(`"ab" + 공백 1000자`)을 막습니다.
   - 공백만 있는 값은 빈 값이고, `MIN_LENGTH`·`MIN_BYTE` 는 공백을 뺀 내용으로 판정합니다(공백으로 하한을 채울 수 없음).
@@ -447,7 +447,7 @@ S2Validator.<PaymentDTO>builder()
 
 | 연산자 | 조건 충족 |
 |---|---|
-| `EQ` (기본) | 같음. 체크박스 그룹이면 해당 값을 포함. 비교 값이 숫자면 크기로 비교(`1` = `"1.0"`), 문자열이면 글자로 비교(`"01"` ≠ `"1"`). `when(field, null)`은 비었음 |
+| `EQ` (기본) | 같음. 체크박스 그룹이면 해당 값을 포함. 비교 값이 숫자면 크기로 비교(`1` = `"1.0"`), 문자열이면 글자로 비교(`"01"` ≠ `"1"`), 불리언이면 체크박스가 보내는 `on`·`1` 등도 `true`로 봄. `when(field, null)`은 비었음 |
 | `NE` | 같지 않음 (`EQ`의 반대이므로 빈 값도 충족) |
 | `GT` `GTE` `LT` `LTE` | 숫자 비교. `MIN_VALUE`와 같이 일반 숫자만 인정하며, 비었거나 `"1,000"`처럼 숫자가 아니면 불충족 |
 | `IN` / `NOT_IN` | 목록(컬렉션 또는 배열) 중 하나와 같음 / 어느 것과도 같지 않음. 체크박스 그룹은 하나라도 포함하면 `IN` |
@@ -688,7 +688,7 @@ S2BindValidator.bind(validator).validate(command, bindingResult);   // 이후는
 
 | 위치 | 키 |
 |---|---|
-| 필드 | `name`(필수), `label`, `rules`, `conditions`. 규칙이 없으면 필수 검증 |
+| 필드 | `name`(필수), `label`, `rules`, `conditions`. `rules`를 생략하면 필수 검증, 빈 배열이면 검사하지 않음 |
 | 규칙 | `type`(필수, `S2RuleType` 이름), `value`(기준값, `REGEX`는 패턴), `message`(모든 언어), `messages`(언어 태그 → 템플릿), `key`(번들 키), `nestedRules`(`NESTED`/`EACH`) |
 | 조건 | `field`, `op`(`S2Operator` 이름, 생략 시 `EQ`), `value`. 바깥 배열은 OR, 안쪽 배열은 AND |
 
@@ -733,12 +733,12 @@ S2Validator<JoinForm> withExtra = S2BeanValidation.of(JoinForm.class)
 | `@PositiveOrZero` / `@NegativeOrZero` | `MIN_VALUE 0` / `MAX_VALUE 0` | `@Positive`·`@Negative`는 서버 전용 |
 | `@Pattern` | `REGEX` | `flags`가 있거나 브라우저에서 같은 의미가 아닌 Java 전용 문법이면 서버 전용 |
 | `@Email(regexp = ...)` | `REGEX` | 기본 `@Email`은 서버 전용(실용 모드에서 `EMAIL`) |
-| `@NotNull` (숫자·날짜 등) | `REQUIRED` | 문자열·컬렉션의 `@NotNull`은 실용 모드에서만 |
+| `@NotNull` (숫자·날짜 등) | `REQUIRED` | 문자열·컬렉션·불리언의 `@NotNull`은 실용 모드에서만 |
 | `@NotEmpty` | `REQUIRED` | 실용 모드에서만 |
 | `@AssertTrue` | `ASSERT_TRUE` | `boolean` 이거나 `@NotNull`이 함께 있을 때만 (Bean Validation 은 `null`을 통과시킴) |
 | `@AssertFalse` | `ASSERT_FALSE` | |
-| `@Valid` 객체 / 컬렉션(`List<@Valid Item>` 포함) | `NESTED` / `EACH` | 자기 자신을 다시 참조하면 한 단계까지만 |
-| `@Past` `@Future` `@Digits` `@Null`, 클래스 단위·커스텀 제약, `List<@NotBlank String>`, getter 의 제약, 다른 그룹 | — | 서버 전용 (`serverOnly()`로 확인, 클래스당 한 번 INFO 로그) |
+| `@Valid` 객체 / 컬렉션(`List<@Valid Item>` 포함) | `NESTED` / `EACH` | 자기 자신을 다시 참조하면 한 단계까지만. `Map` 값·목록 안의 목록·`@ConvertGroup`은 서버 전용 |
+| `@Past` `@Future` `@Digits` `@Null`, 클래스 단위·커스텀 제약, `List<@NotBlank String>`, getter 의 제약 | — | 서버 전용 (`serverOnly()`로 확인, 클래스당 한 번 INFO 로그). 기본 그룹이 아닌 제약은 옮기지도 알리지도 않음 |
 
 **옵션**
 
@@ -746,11 +746,11 @@ S2Validator<JoinForm> withExtra = S2BeanValidation.of(JoinForm.class)
 | :--- | :--- |
 | `labels(Map<String, String>)` | 필드 경로(`"name"`, `"address.zip"`, 행은 `"items.qty"`)별 라벨. Bean Validation 에는 화면 이름이 없으므로 지정을 권장합니다. |
 | `labelResolver(Function<String, String>)` | `labels`에 없을 때 경로로 라벨을 찾는 함수. 예: `path -> messageSource.getMessage("joinForm." + path, null, path, locale)`. null 이면 필드명. |
-| `practical()` | `@NotEmpty`, 문자열·컬렉션의 `@NotNull`, 기본 `@Email`도 변환합니다. 공백만 입력한 값이나 도메인에 점이 없는 이메일처럼 특이한 입력에서만 Bean Validation 보다 엄격합니다. |
+| `practical()` | `@NotEmpty`, 문자열·컬렉션·불리언의 `@NotNull`, 기본 `@Email`도 변환합니다. 공백만 입력한 값이나 도메인에 점이 없는 이메일처럼 특이한 입력에서만 Bean Validation 보다 엄격합니다. |
 | `toBuilder()` | 변환한 필드가 들어 있는 S2 빌더. `.field(...)`로 S2 규칙을 더한 뒤 `build()`. |
 | `serverOnly()` | 변환하지 않은 제약 목록(`"birthDate @Past"` 형식). 클래스당 한 번 INFO 로그로도 남깁니다. |
 
-**메시지**: Bean Validation 기본 메시지는 S2 내장 메시지(한국어 조사 자동 완성 포함)로 바뀝니다. 어노테이션에 직접 쓴 문구(`message = "이름은 {min}자 이상"`)는 그대로 쓰고 `{min}`·`{max}`·`{value}`·`{regexp}`를 실제 값으로 바꿉니다. 메시지 키(`{custom.key}`)와 EL(`${...}`)은 S2 내장 메시지로 대신합니다.
+**메시지**: Bean Validation 기본 메시지는 S2 내장 메시지(한국어 조사 자동 완성 포함)로 바뀝니다. 어노테이션에 직접 쓴 문구(`message = "이름은 {min}자 이상"`)는 그대로 쓰고 `{min}`·`{max}`·`{value}`·`{regexp}`를 실제 값으로 바꿉니다. 메시지 키(`{custom.key}`, 글과 섞어 쓴 것 포함)와 EL(`${...}`)은 S2 내장 메시지로 대신합니다.
 
 **알려진 차이**: S2 는 앞뒤 공백(NBSP·전각 공백 포함)을 뺀 값으로 필수·최소 길이·형식을 판정하므로, `"a "` 같은 값의 `@Size(min = 2)`나 NBSP 만 있는 값의 `@NotBlank`는 브라우저에서만 실패할 수 있습니다. 일반 입력에서는 차이가 없고, 무작위 입력으로 Hibernate Validator 와 비교하는 시험이 이 범위를 확인합니다.
 

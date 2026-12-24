@@ -360,6 +360,12 @@ export const S2Validator = {
     // 이름 → 요소 색인을 한 번만 만든다(필드마다 querySelectorAll 로 폼을 다시 훑으면 요소 수의 제곱으로 느려짐)
     const byName = elementsByName(form);
 
+    // 지난 검증에서 글자를 넣은 대리 요소를 비운다(additionalData 필드처럼 입력칸이 없는 것 포함)
+    (errorTextsByForm.get(form) || []).forEach((el) => {
+      el.textContent = '';
+    });
+    errorTextsByForm.delete(form);
+
     // Custom renderer: clear the previous error display before validating | 사용자 렌더러: 검증 전 이전 오류 표시 제거
     callRenderer('clear', form);
 
@@ -411,7 +417,7 @@ export const S2Validator = {
     });
 
     const rules = readRules(form, rulesSource);
-    if (rules.length === 0) {
+    if (!rules) {
       // 제출은 계속 막되(fail-closed) 화면에 아무 표시가 없으므로 원인을 콘솔에 남김
       console.error(
         '[S2Validator] 검증 규칙 JSON 이 없거나 올바르지 않아 제출을 막았습니다. data-s2-rules 값을 확인하세요. | ' +
@@ -490,7 +496,7 @@ export const S2Validator = {
    */
   check(rulesSource, data) {
     const rules = parseRules(rulesSource);
-    if (rules.length === 0) {
+    if (!rules) {
       return {
         __system_error__: [
           systemMessage(
@@ -734,7 +740,8 @@ export const S2Validator = {
     const form = typeof formSource === 'string' ? document.querySelector(formSource) : formSource;
     if (!form || !collection) return 0;
 
-    const pattern = new RegExp(`^${escapeRegExp(collection)}\\[(\\d+)\\]`);
+    // '_'·'!' 는 Spring 의 체크박스·다중 선택 표시자와 기본값 이름(_items[0].agree). 함께 바꾸지 않으면 표시자만으로 빈 행이 생긴다
+    const pattern = new RegExp(`^([_!]?)${escapeRegExp(collection)}\\[(\\d+)\\]`);
     const attributes = ['name', 'data-s2-error-for'];
     const elements = Array.from(form.querySelectorAll('[name], [data-s2-error-for]'));
 
@@ -743,11 +750,11 @@ export const S2Validator = {
     elements.forEach((el) => {
       attributes.forEach((attr) => {
         const match = el.getAttribute(attr)?.match(pattern);
-        if (match && !mapping.has(match[1])) mapping.set(match[1], mapping.size);
+        if (match && !mapping.has(match[2])) mapping.set(match[2], mapping.size);
       });
     });
 
-    const renamed = (value) => value.replace(pattern, (whole, index) => (mapping.has(index) ? `${collection}[${mapping.get(index)}]` : whole));
+    const renamed = (value) => value.replace(pattern, (whole, mark, index) => (mapping.has(index) ? `${mark}${collection}[${mapping.get(index)}]` : whole));
     const changes = [];
     elements.forEach((el) => {
       attributes.forEach((attr) => {
@@ -762,7 +769,12 @@ export const S2Validator = {
     });
     changes.forEach(({ el, attr, value }) => el.setAttribute(attr, value));
     if (form.__s2_live_invalid__) {
-      form.__s2_live_invalid__ = new Set(Array.from(form.__s2_live_invalid__, renamed));
+      // 지운 행의 오류 기록이 같은 번호를 이어받은 행에 붙지 않게 버린다
+      const kept = Array.from(form.__s2_live_invalid__).filter((name) => {
+        const match = name.match(pattern);
+        return !match || mapping.has(match[2]);
+      });
+      form.__s2_live_invalid__ = new Set(kept.map(renamed));
     }
     return mapping.size;
   }
@@ -800,18 +812,19 @@ let liveMode = null;
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * JSON 문자열, 파싱한 객체, 배열로 받은 규칙을 읽습니다. 읽을 수 없으면 빈 배열입니다.
+ * JSON 문자열, 파싱한 객체, 배열로 받은 규칙을 읽습니다. 읽을 수 없으면 null 입니다. 서버가 내보낼 규칙이 없는 검증기(서버 전용 제약만 있는
+ * 경우)의 <code>{"fields":[]}</code>는 읽을 수 있는 빈 규칙입니다.
  *
  * @function parseRules
  * @param {string|Object|Array} rulesSource - Rules | 규칙
- * @returns {Array} Field rules | 필드 규칙
+ * @returns {Array|null} Field rules, or null when unreadable | 필드 규칙, 읽을 수 없으면 null
  */
 const parseRules = (rulesSource) => {
-  if (!rulesSource) return [];
+  if (!rulesSource) return null;
   try {
     return toFieldRules(typeof rulesSource === 'string' ? JSON.parse(rulesSource) : rulesSource);
   } catch {
-    return [];
+    return null;
   }
 };
 
@@ -825,14 +838,14 @@ const parseRules = (rulesSource) => {
  * @function readRules
  * @param {HTMLFormElement} form - Form | 폼
  * @param {string|Object|Array} [rulesSource] - Explicit rules | 명시한 규칙
- * @returns {Array} Field rules | 필드 규칙
+ * @returns {Array|null} Field rules, or null when unreadable | 필드 규칙, 읽을 수 없으면 null
  */
 const readRules = (form, rulesSource) => {
   const explicit = parseRules(rulesSource);
-  if (explicit.length > 0) return explicit;
+  if (explicit) return explicit;
   if (form.dataset.s2Rules) return parseRules(form.dataset.s2Rules);
   const holder = form.querySelector('[data-s2-rules]');
-  return holder ? parseRules(holder.dataset.s2Rules) : [];
+  return holder ? parseRules(holder.dataset.s2Rules) : null;
 };
 
 /**
@@ -855,7 +868,8 @@ const elementsByName = (form) => {
     if (seen.has(el)) return;
     seen.add(el);
     // 폼 안에 있어도 form 속성으로 다른 폼에 속한 입력칸은 이 폼의 것이 아니다
-    if (el.form !== undefined && el.form !== form) return;
+    // (label·legend 의 form 은 연결된 입력칸의 폼이라 비어 있을 수 있어 보지 않는다)
+    if (el.form !== undefined && el.form !== form && el.tagName !== 'LABEL' && el.tagName !== 'LEGEND') return;
     const name = typeof el.getAttribute === 'function' ? el.getAttribute('name') : el.name;
     if (name) pushTo(map, name, el);
   };
@@ -1151,7 +1165,7 @@ const liveInvalid = (form) => {
  */
 const validateLiveField = (form, name) => {
   const rules = readRules(form);
-  if (rules.length === 0) return;
+  if (!rules || rules.length === 0) return;
   const byName = elementsByName(form);
   const formData = getFormData(form);
   const messages = collectErrors(rules, formData, formFieldReader(formData), name)[name];
@@ -1172,8 +1186,8 @@ const validateLiveField = (form, name) => {
     });
     const proxy = (byName.get(name + '_error') || [])[0];
     if (proxy) {
-      if (typeof proxy.setCustomValidity === 'function') setNativeError(form, proxy, message);
-      else proxy.textContent = message;
+      if (isTextProxy(proxy)) setErrorText(form, proxy, message);
+      else setNativeError(form, proxy, message);
     }
   }
 
@@ -1300,20 +1314,31 @@ const isConditionSatisfied = (rule, formData, prefix = '', wildcardIndex = null)
       // Look the field up in the current object, then in each outer object up to the root, while empty (same order as
       // the server's S2Condition). | 값이 비어 있으면 현재 객체 → 바깥 객체들 → 루트 순서로 조회 (서버 S2Condition 과 같은 순서)
       let actual = null;
-      let scope = prefix;
+      // 와일드카드 행에서 이름만 쓴 조건은 그 행(items[0].)부터 찾는다(비교 대상 필드와 같은 순서)
+      const inRow = wildcardIndex !== null && !cond.field.includes('[]');
+      let scope = inRow ? `${prefix}${rule.name.substring(0, rule.name.indexOf('[]'))}[${wildcardIndex}].` : prefix;
+      let isRow = inRow;
       for (;;) {
         const candidate = normalizeConditionValue(formData[scope + condField]);
         if (!isEmptyConditionValue(candidate)) {
           actual = candidate;
           break;
         }
+        // 체크하지 않은 체크박스는 전송되지 않지만 Spring 표시자(_agree)가 함께 있으면 서버에서 false 가 된다
+        if (isBooleanCriterion(cond.value) && Object.prototype.hasOwnProperty.call(formData, `_${scope}${condField}`)) {
+          actual = 'false';
+          break;
+        }
         if (!scope) break;
-        scope = parentPrefix(scope);
+        scope = isRow ? prefix : parentPrefix(scope);
+        isRow = false;
       }
       return evaluateCondition(cond.op || 'EQ', actual, cond.value);
     });
   });
 };
+
+const isBooleanCriterion = (value) => typeof value === 'boolean' || (Array.isArray(value) && value.some((v) => typeof v === 'boolean'));
 
 /**
  * Empty for conditions: null, '' or an empty array (unchecked group), same as the server's S2Condition.
@@ -1342,12 +1367,19 @@ const isEmptyConditionValue = (value) =>
  * @returns {boolean} Whether they are equal | 같은지 여부
  */
 const matchesCondition = (actual, criterion) => {
+  if (typeof criterion === 'boolean') {
+    // 체크박스가 보내는 글자(on 등)를 Spring 의 불리언 변환과 같게 본다
+    return (criterion ? TRUE_TEXTS : FALSE_TEXTS).includes(String(actual).toLowerCase());
+  }
   if (typeof criterion === 'number') {
     const cmp = compareExactDecimal(actual, criterion);
     if (!Number.isNaN(cmp)) return cmp === 0;
   }
   return actual === normalizeConditionValue(criterion);
 };
+
+const TRUE_TEXTS = ['true', 'on', 'yes', '1'];
+const FALSE_TEXTS = ['false', 'off', 'no', '0'];
 
 /**
  * Judges one condition operator (replicates server S2Condition, see S2Operator).
@@ -1737,11 +1769,10 @@ const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
       if (typeof value === 'string') return value.trim().length > 0;
       return value !== null && value !== undefined;
     case 'ASSERT_TRUE':
-      // 체크박스는 'on' 또는 'true' (문자열/불리언) 일 때 통과
+      // 체크박스는 'on' 또는 'true' (문자열/불리언) 일 때 통과. value="1"·"yes" 도 Spring 이 true 로 바꾸므로 통과
       if (firstValue === true) return true;
       if (typeof firstValue === 'string') {
-        const trimmed = firstValue.trim().toLowerCase();
-        return trimmed === 'true' || trimmed === 'on';
+        return TRUE_TEXTS.includes(firstValue.trim().toLowerCase());
       }
       return false;
     case 'ASSERT_FALSE':
@@ -1749,7 +1780,7 @@ const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
       if (firstValue === false || firstValue === null || firstValue === undefined) return true;
       if (typeof firstValue === 'string') {
         const trimmed = firstValue.trim().toLowerCase();
-        return trimmed === '' || trimmed === 'false' || trimmed === 'off';
+        return trimmed === '' || FALSE_TEXTS.includes(trimmed);
       }
       return false;
     case 'LENGTH':
@@ -1887,7 +1918,14 @@ const javaWhitespace = (pattern) => {
     const c = pattern[i];
     if (c === '\\' && i + 1 < pattern.length) {
       const next = pattern[i + 1];
-      if (next === 's') out += inClass ? JAVA_SPACE : `[${JAVA_SPACE}]`;
+      if (next === 's') {
+        out += inClass ? JAVA_SPACE : `[${JAVA_SPACE}]`;
+        // [\s-_] 의 '-' 는 글자인데, 펼친 목록의 마지막 글자(공백)와 범위가 되지 않게 이스케이프한다
+        if (inClass && pattern[i + 2] === '-' && pattern[i + 3] !== ']') {
+          out += '\\-';
+          i++;
+        }
+      }
       else if (next === 'S' && !inClass) out += `[^${JAVA_SPACE}]`;
       else if (!/[A-Za-z0-9^$\\.*+?()[\]{}|/]/.test(next) && !(inClass && next === '-')) out += next; // \- 처럼 뜻이 같은 이스케이프는 u 플래그에서 문법 오류라 뺀다
       else out += c + next;
@@ -2203,7 +2241,7 @@ const showNativeErrors = (form, errors, byName) => {
   const lastAnchors = new Map();
   places.forEach(({ message, text, targets, host, linkTo }) => {
     if (text) {
-      text.textContent = message;
+      setErrorText(form, text, message);
     } else if (targets) {
       targets.forEach((el) => setNativeError(form, el, message));
     } else if (host) {
@@ -2218,12 +2256,18 @@ const showNativeErrors = (form, errors, byName) => {
   });
 };
 
+/** 글자를 넣어 표시하는 대리 요소인지(입력칸이 아닌 요소와 output) */
+const isTextProxy = (proxy) => typeof proxy.setCustomValidity !== 'function' || proxy.tagName === 'OUTPUT';
+
 /** 필드의 오류를 표시할 곳: 글자를 넣을 대리 요소(text), 말풍선을 띄울 요소들(targets), 앵커를 뒤에 둘 요소(host)와 연결할 폼 id(linkTo). 요소가 없으면 빈 객체 */
 const errorPlace = (form, fieldName, byName) => {
   const proxy = (byName.get(fieldName + '_error') || [])[0];
-  if (proxy) return typeof proxy.setCustomValidity === 'function' ? { targets: [proxy] } : { text: proxy };
+  if (proxy && isTextProxy(proxy)) return { text: proxy };
+  // hidden·readonly 인 대리 입력칸에는 브라우저가 말풍선을 띄우지 않으므로 필드 자신이나 앵커에 표시한다
+  if (proxy && proxy.willValidate !== false) return { targets: [proxy] };
 
   const elements = (byName.get(fieldName) || []).filter((el) => typeof el.setCustomValidity === 'function');
+  if (elements.length === 0 && proxy) elements.push(proxy);
   if (elements.length === 0) return {};
   // readonly·disabled 요소(willValidate 가 false)는 그려져 있어도 브라우저가 말풍선을 띄우지 않는다
   const targets = elements.filter((el) => el.willValidate !== false && !isNotRendered(el));
@@ -2259,6 +2303,15 @@ const createAnchor = (message, linkTo) => {
 // 폼 → 임시 앵커들, 폼 → 이 라이브러리가 오류를 건 요소들
 const anchorsByForm = new WeakMap();
 const nativeErrorsByForm = new WeakMap();
+// 폼 → 오류 글자를 넣은 대리 요소들
+const errorTextsByForm = new WeakMap();
+
+const setErrorText = (form, el, message) => {
+  el.textContent = message;
+  if (!message) return;
+  if (!errorTextsByForm.has(form)) errorTextsByForm.set(form, new Set());
+  errorTextsByForm.get(form).add(el);
+};
 
 const removeAnchors = (form) => {
   (anchorsByForm.get(form) || []).forEach((anchor) => anchor.remove());
@@ -2461,11 +2514,11 @@ const warnedSchemaVersions = new Set();
  *
  * @function toFieldRules
  * @param {*} parsed - Parsed rules JSON | 파싱한 규칙 JSON
- * @returns {Array} The field rules, or an empty array when the shape is unknown | 필드 규칙 배열, 형식을 모르면 빈 배열
+ * @returns {Array|null} The field rules, or null when the shape is unknown | 필드 규칙 배열, 형식을 모르면 null
  */
 const toFieldRules = (parsed) => {
-  if (Array.isArray(parsed)) return parsed;
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.fields)) return [];
+  if (Array.isArray(parsed)) return parsed.length > 0 ? parsed : null;
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.fields)) return null;
   const version = parsed.schemaVersion;
   if (typeof version === 'number' && version > SCHEMA_VERSION && !warnedSchemaVersions.has(version)) {
     warnedSchemaVersions.add(version);

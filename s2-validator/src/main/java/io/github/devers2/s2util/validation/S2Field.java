@@ -675,12 +675,17 @@ public class S2Field<T> {
      * @return Error message | 에러 메시지
      */
     String getErrorMessage(S2Rule rule, Locale locale, List<S2Validator<?>> outerValidators) {
+        return getErrorMessage(rule.getErrorMessageTemplate(locale), localizedCriterion(rule, locale, outerValidators), locale);
+    }
+
+    /** 메시지와 오류 인자에 넣을 기준값 */
+    Object localizedCriterion(S2Rule rule, Locale locale, List<S2Validator<?>> outerValidators) {
         Object criterion = resolveMessageCriterion(rule, outerValidators);
         if (criterion instanceof String targetLabel && isCrossFieldRule(rule)) {
             // 비교 대상 필드의 라벨도 메시지 키 참조면 로케일에 맞게 푼다
             criterion = resolveLabel(targetLabel, locale);
         }
-        return getErrorMessage(rule.getErrorMessageTemplate(locale), criterion, locale);
+        return criterion;
     }
 
     private static boolean isCrossFieldRule(S2Rule rule) {

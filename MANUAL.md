@@ -382,7 +382,7 @@ S2Validator.check(order.isPayable())
 - **`ASSERT_TRUE` / `ASSERT_FALSE` (checkboxes and consent)**:
   - Empty values (an unchecked checkbox is not submitted) are judged too, so `ASSERT_TRUE` alone is enough for a required consent checkbox.
   - Adding `REQUIRED` as well produces two messages (required + must be checked) when unchecked.
-  - The strings `true`/`on` (checked) and `false`/`off`/empty (unchecked) are recognized, so `Map` binding works as well.
+  - The strings `true`/`on`/`yes`/`1` (checked) and `false`/`off`/`no`/`0`/empty (unchecked) are recognized, so `Map` binding and `value="1"` checkboxes work as well.
 - **Surrounding spaces and upper limits (`LENGTH` / `MAX_LENGTH` / `MAX_BYTE`)**:
   - Rules judge the value with surrounding spaces trimmed, but upper-limit rules judge the original value that is actually submitted and stored. This rejects values padded past the limit (`"ab"` + 1,000 spaces).
   - A value of only spaces is empty, and `MIN_LENGTH`/`MIN_BYTE` judge the trimmed content (spaces cannot fill a minimum).
@@ -447,7 +447,7 @@ S2Validator.<PaymentDTO>builder()
 
 | Operator | Satisfied when |
 |---|---|
-| `EQ` (default) | Equal. For a checkbox group, it contains the value. A numeric value compares by magnitude (`1` = `"1.0"`), a string as text (`"01"` ≠ `"1"`). `when(field, null)` means empty |
+| `EQ` (default) | Equal. For a checkbox group, it contains the value. A numeric value compares by magnitude (`1` = `"1.0"`), a string as text (`"01"` ≠ `"1"`), and a boolean also accepts what a checkbox sends (`on`, `1`, ...). `when(field, null)` means empty |
 | `NE` | Not equal (the negation of `EQ`, so an empty value also satisfies it) |
 | `GT` `GTE` `LT` `LTE` | Numeric comparison. Only plain numbers count, as with `MIN_VALUE`; empty or non-numeric values such as `"1,000"` do not satisfy it |
 | `IN` / `NOT_IN` | Equal to one of the listed values (collection or array) / to none of them. A checkbox group satisfies `IN` if it contains any |
@@ -689,7 +689,7 @@ S2BindValidator.bind(validator).validate(command, bindingResult);   // same as a
 
 | Level | Keys |
 |---|---|
-| Field | `name` (required), `label`, `rules`, `conditions`. Without rules it is a required check |
+| Field | `name` (required), `label`, `rules`, `conditions`. Without `rules` it is a required check; an empty array checks nothing |
 | Rule | `type` (required, `S2RuleType` name), `value` (criterion; the pattern for `REGEX`), `message` (any language), `messages` (language tag → template), `key` (bundle key), `nestedRules` (`NESTED`/`EACH`) |
 | Condition | `field`, `op` (`S2Operator` name, default `EQ`), `value`. The outer array is OR, each inner array is AND |
 
@@ -734,12 +734,12 @@ S2Validator<JoinForm> withExtra = S2BeanValidation.of(JoinForm.class)
 | `@PositiveOrZero` / `@NegativeOrZero` | `MIN_VALUE 0` / `MAX_VALUE 0` | `@Positive`/`@Negative` stay server-only |
 | `@Pattern` | `REGEX` | Server-only with `flags` or Java-only syntax the browser cannot evaluate the same way |
 | `@Email(regexp = ...)` | `REGEX` | Plain `@Email` is server-only (`EMAIL` in practical mode) |
-| `@NotNull` (numbers, dates, ...) | `REQUIRED` | `@NotNull` on text or collections only in practical mode |
+| `@NotNull` (numbers, dates, ...) | `REQUIRED` | `@NotNull` on text, collections or booleans only in practical mode |
 | `@NotEmpty` | `REQUIRED` | Practical mode only |
 | `@AssertTrue` | `ASSERT_TRUE` | Only on `boolean` or with `@NotNull` (Bean Validation accepts `null`) |
 | `@AssertFalse` | `ASSERT_FALSE` | |
-| `@Valid` object / collection (incl. `List<@Valid Item>`) | `NESTED` / `EACH` | A self-reference is expanded one level |
-| `@Past` `@Future` `@Digits` `@Null`, class-level and custom constraints, `List<@NotBlank String>`, constraints on getters, other groups | — | Server-only (see `serverOnly()`; logged once per class at INFO) |
+| `@Valid` object / collection (incl. `List<@Valid Item>`) | `NESTED` / `EACH` | A self-reference is expanded one level. Map values, lists of lists and `@ConvertGroup` stay server-only |
+| `@Past` `@Future` `@Digits` `@Null`, class-level and custom constraints, `List<@NotBlank String>`, constraints on getters | — | Server-only (see `serverOnly()`; logged once per class at INFO). Constraints outside the default group are neither converted nor listed |
 
 **Options**
 
@@ -747,11 +747,11 @@ S2Validator<JoinForm> withExtra = S2BeanValidation.of(JoinForm.class)
 | :--- | :--- |
 | `labels(Map<String, String>)` | Labels by field path (`"name"`, `"address.zip"`, rows as `"items.qty"`). Bean Validation has no display names, so setting them is recommended. |
 | `labelResolver(Function<String, String>)` | Finds a label by path when `labels` has none, e.g. `path -> messageSource.getMessage("joinForm." + path, null, path, locale)`. Null falls back to the field name. |
-| `practical()` | Also converts `@NotEmpty`, `@NotNull` on text and collections, and plain `@Email`. Stricter than Bean Validation only for unusual input such as only spaces or an e-mail domain without a dot. |
+| `practical()` | Also converts `@NotEmpty`, `@NotNull` on text, collections and booleans, and plain `@Email`. Stricter than Bean Validation only for unusual input such as only spaces or an e-mail domain without a dot. |
 | `toBuilder()` | An S2 builder that already has the converted fields; add S2 rules with `.field(...)`, then `build()`. |
 | `serverOnly()` | The constraints that were not converted (`"birthDate @Past"`). Also logged once per class at INFO. |
 
-**Messages**: Bean Validation's default messages become the S2 built-in messages (with Korean particle auto-completion). A message written on the annotation (`message = "at least {min} characters"`) is used as is, with `{min}`, `{max}`, `{value}` and `{regexp}` replaced by the actual values. Message keys (`{custom.key}`) and EL (`${...}`) fall back to the S2 built-in message.
+**Messages**: Bean Validation's default messages become the S2 built-in messages (with Korean particle auto-completion). A message written on the annotation (`message = "at least {min} characters"`) is used as is, with `{min}`, `{max}`, `{value}` and `{regexp}` replaced by the actual values. Message keys (`{custom.key}`, also when mixed with text) and EL (`${...}`) fall back to the S2 built-in message.
 
 **Known differences**: S2 judges required, minimum length and format on the value with surrounding spaces (including NBSP and the ideographic space) trimmed, so `@Size(min = 2)` on a value like `"a "`, or `@NotBlank` on a value of only NBSP, can fail in the browser only. Ordinary input behaves the same, and a test comparing against Hibernate Validator with random input checks this scope.
 

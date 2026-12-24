@@ -1214,7 +1214,11 @@ public class S2Validator<T> {
             boolean isAllValid = true;
             List<Object> rowOuter = withOuter(target);
             int index = -1;
-            for (Row row : rowsOf(S2Util.getValue(target, collectionPrefix))) {
+            Object collection = S2Util.getValue(target, collectionPrefix);
+            if (collection == null) {
+                S2PropertyCheck.warnIfMissing(target, collectionPrefix);
+            }
+            for (Row row : rowsOf(collection)) {
                 index++;
                 Object item = row.item();
                 // A missing element (index gap) is not a row, like the client | 빈 요소(인덱스 빈칸)는 클라이언트와 같이 행으로 보지 않음
@@ -1297,7 +1301,7 @@ public class S2Validator<T> {
                 } else if (!rule.isValidIn(rawValue, owner, ownerOuter)) {
                     isAllValid = false;
                     report(pass, () -> {
-                        Object criterion = field.resolveMessageCriterion(rule, outerValidators);
+                        Object criterion = field.localizedCriterion(rule, locale, outerValidators);
                         String label = field.getLabel(locale);
                         var args = S2Util.isNotEmpty(criterion) ? new Object[] { label, criterion } : new Object[] { label };
                         return new S2ValidationError(path, rule.getErrorMessageKey(), args,

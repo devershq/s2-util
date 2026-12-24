@@ -265,8 +265,15 @@ final class S2RulesJsonWriter {
      * @return A JSON-writable value | JSON 으로 쓸 수 있는 값
      */
     private static Object clientValue(Object value) {
-        if (value == null || value instanceof String || value instanceof Number || value instanceof Boolean) {
+        if (value == null || value instanceof String || value instanceof Boolean) {
             return value;
+        }
+        if (value instanceof Number) {
+            // 브라우저의 숫자(double)로 정확히 나타낼 수 없는 값은 글자로 보내 그대로 비교하게 한다
+            java.math.BigDecimal exact = S2Rule.toDecimal(value);
+            boolean fits = exact == null || Double.isFinite(exact.doubleValue())
+                    && java.math.BigDecimal.valueOf(exact.doubleValue()).compareTo(exact) == 0;
+            return fits ? value : exact.toString();
         }
         if (value instanceof Enum<?> e) {
             return e.name();

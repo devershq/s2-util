@@ -161,6 +161,12 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
     boolean isSatisfiedInRow(String collection, int index, Object item, Object target, List<Object> outerTargets) {
         String path = String.valueOf(fieldName);
         if (!path.startsWith(collection) || !path.startsWith("[]", collection.length())) {
+            // 이름만 쓴 조건은 행에서 먼저 찾는다(비교 대상 필드와 같은 순서). 글자·숫자 같은 단순 값인 행에는 필드가 없다
+            boolean hasFields = item instanceof java.util.Map || !item.getClass().getName().startsWith("java.");
+            Object inRow = hasFields && !path.contains("[]") ? presentValue(item) : null;
+            if (inRow != null) {
+                return evaluate(inRow);
+            }
             return resolveForWildcardIndex(index).isSatisfied(target, outerTargets);
         }
         String property = path.substring(collection.length() + 2);
@@ -212,6 +218,13 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      * 기준으로 한다 — 1.0 은 "1" 과 같고 "01" 과는 다르다.
      */
     private boolean matches(Object actual, Object expected) {
+        if (expected instanceof Boolean && actual != null && !(actual instanceof Boolean)) {
+            // 체크박스가 보내는 글자(on 등)를 Spring 의 불리언 변환과 같게 본다
+            java.math.BigDecimal number = actual instanceof Number ? S2Rule.toDecimal(actual) : null;
+            String flag = number != null ? number.stripTrailingZeros().toPlainString()
+                    : normalizeValue(actual).toLowerCase(java.util.Locale.ROOT);
+            return Boolean.TRUE.equals(expected) ? TRUE_TEXTS.contains(flag) : FALSE_TEXTS.contains(flag);
+        }
         if (actual instanceof Number || expected instanceof Number) {
             java.math.BigDecimal a = S2Rule.toDecimal(actual);
             java.math.BigDecimal e = S2Rule.toDecimal(expected);
@@ -222,6 +235,9 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
         }
         return java.util.Objects.equals(normalizeValue(actual), normalizeValue(expected));
     }
+
+    private static final java.util.Set<String> TRUE_TEXTS = java.util.Set.of("true", "on", "yes", "1");
+    private static final java.util.Set<String> FALSE_TEXTS = java.util.Set.of("false", "off", "no", "0");
 
     /** GT/GTE/LT/LTE on plain numbers; empty, non-numeric and collection values do not match. | 일반 숫자의 크기 비교. 빈 값·숫자 아님·컬렉션은 불일치 */
     private boolean compareNumber(Object actualValue) {

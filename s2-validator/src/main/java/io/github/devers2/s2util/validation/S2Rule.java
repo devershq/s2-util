@@ -187,6 +187,11 @@ public class S2Rule implements S2RuleMessageStep {
                 && S2Util.isEmpty(checkValue)) {
             throw new IllegalArgumentException("[S2Rule] checkValue cannot be null.");
         }
+        // 검증기가 아닌 값은 서버·브라우저 모두 조용히 무검증이 되므로 만들 때 거부한다(.build() 를 빠뜨린 체인 등)
+        if ((ruleType == S2RuleType.NESTED || ruleType == S2RuleType.EACH) && !(checkValue instanceof S2Validator<?>)) {
+            throw new IllegalArgumentException("[S2Rule] " + ruleType + " requires an S2Validator (did you forget .build()?), but was: "
+                    + checkValue.getClass().getName());
+        }
         validateNumericCriterion(ruleType, checkValue);
         this.pattern = compilePattern(ruleType, checkValue);
 
@@ -364,28 +369,28 @@ public class S2Rule implements S2RuleMessageStep {
 
         return switch (ruleType) {
             case LENGTH -> {
-                var targetValue = String.valueOf(rawValue);
+                var targetValue = textOf(rawValue);
                 var length = toIntCriterion(checkValue);
                 yield targetValue.length() == length;
             }
             case MIN_LENGTH -> {
-                var targetValue = String.valueOf(value);
+                var targetValue = textOf(value);
                 var minLength = toIntCriterion(checkValue);
                 yield targetValue.length() >= minLength;
             }
             case MAX_LENGTH -> {
-                var targetValue = String.valueOf(rawValue);
+                var targetValue = textOf(rawValue);
                 var maxLength = toIntCriterion(checkValue);
                 yield targetValue.length() <= maxLength;
             }
             case MIN_BYTE -> {
                 // Count UTF-8 bytes regardless of the platform charset, same as the client (Blob size). | 플랫폼 문자셋과 무관하게 클라이언트(Blob size)와 같은 UTF-8 바이트 수로 계산
-                var targetValue = String.valueOf(value);
+                var targetValue = textOf(value);
                 var minByte = toIntCriterion(checkValue);
                 yield targetValue.getBytes(StandardCharsets.UTF_8).length >= minByte;
             }
             case MAX_BYTE -> {
-                var targetValue = String.valueOf(rawValue);
+                var targetValue = textOf(rawValue);
                 var maxByte = toIntCriterion(checkValue);
                 yield targetValue.getBytes(StandardCharsets.UTF_8).length <= maxByte;
             }
@@ -404,11 +409,11 @@ public class S2Rule implements S2RuleMessageStep {
             }
             case REGEX, NUMBER, TEXT_INTACT, TEXT_COMBINE, MPHONE_NO, TEL_NO, INTERNATIONAL_TEL_NO, EMAIL, ZIP,
                     LOGIN_ID, PASSWORD, PASSWORD_ANSWR, NWINO -> {
-                String text = String.valueOf(value);
+                String text = textOf(value);
                 yield (ruleType != S2RuleType.EMAIL || text.length() <= MAX_EMAIL_TEXT) && pattern.matcher(text).matches();
             }
             case BIZRNO -> {
-                String text = String.valueOf(value);
+                String text = textOf(value);
                 boolean formatOk = pattern.matcher(text).matches();
                 // Check digit only when the rule criterion is true, same as JUMIN. | 검증번호 검사는 JUMIN 과 같이 규칙 기준값이 true 일 때만
                 yield formatOk && (!isChecksumEnabled(checkValue) || isBizrnoChecksumValid(text));
@@ -783,6 +788,9 @@ public class S2Rule implements S2RuleMessageStep {
             // java.sql.Date.toInstant()는 UnsupportedOperationException 을 던지므로 toLocalDate() 사용
             return sqlDate.toLocalDate().atStartOfDay();
         }
+        if (value instanceof java.sql.Time) {
+            return null; // 날짜가 없는 시각(LocalTime 과 같음). toInstant() 는 예외를 던진다
+        }
         if (value instanceof java.sql.Timestamp timestamp) {
             return timestamp.toLocalDateTime();
         }
@@ -904,6 +912,17 @@ public class S2Rule implements S2RuleMessageStep {
         return errorMessageKey;
     }
 
+    /** 글자 규칙이 볼 값. 실수는 사용자가 입력한 모양으로 본다 — 5.0 은 "5", 1.2345678E7 은 "12345678" */
+    private static String textOf(Object value) {
+        if (value instanceof Double || value instanceof Float) {
+            BigDecimal decimal = toDecimal(value);
+            if (decimal != null) {
+                return decimal.stripTrailingZeros().toPlainString();
+            }
+        }
+        return String.valueOf(value);
+    }
+
     /**
      * Determines whether the given value represents a boolean {@code true}.
      * <p>
@@ -930,7 +949,9 @@ public class S2Rule implements S2RuleMessageStep {
         }
         if (value instanceof String str) {
             String trimmed = S2Whitespace.trim(str);
-            return "true".equalsIgnoreCase(trimmed) || "on".equalsIgnoreCase(trimmed);
+            // Spring 이 불리언으로 바꿔 주는 글자와 같게(체크박스 value="1"·"yes")
+            return "true".equalsIgnoreCase(trimmed) || "on".equalsIgnoreCase(trimmed) || "yes".equalsIgnoreCase(trimmed)
+                    || "1".equals(trimmed);
         }
         if (value instanceof Object[] arr) {
             return arr.length == 1 && isTrue(arr[0]);
@@ -970,7 +991,8 @@ public class S2Rule implements S2RuleMessageStep {
         }
         if (value instanceof String str) {
             String trimmed = S2Whitespace.trim(str);
-            return trimmed.isEmpty() || "false".equalsIgnoreCase(trimmed) || "off".equalsIgnoreCase(trimmed);
+            return trimmed.isEmpty() || "false".equalsIgnoreCase(trimmed) || "off".equalsIgnoreCase(trimmed)
+                    || "no".equalsIgnoreCase(trimmed) || "0".equals(trimmed);
         }
         if (value instanceof Object[] arr) {
             return arr.length == 0 || (arr.length == 1 && isFalse(arr[0]));
@@ -1039,6 +1061,10 @@ public class S2Rule implements S2RuleMessageStep {
                 || obj instanceof java.util.concurrent.atomic.AtomicInteger
                 || obj instanceof java.util.concurrent.atomic.AtomicLong) {
             return BigDecimal.valueOf(((Number) obj).longValue());
+        }
+        if (obj instanceof Float f) {
+            // double 로 넓히면 0.1f 가 0.10000000149011612 가 된다
+            return Float.isFinite(f) ? new BigDecimal(f.toString()) : null;
         }
         if (obj instanceof Number number) {
             double d = number.doubleValue();

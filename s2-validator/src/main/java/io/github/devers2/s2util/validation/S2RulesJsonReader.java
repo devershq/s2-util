@@ -107,6 +107,10 @@ final class S2RulesJsonReader {
             return step;
         }
         List<?> rules = asList(rulesNode, path);
+        if (rules.isEmpty()) {
+            // getRulesJson 은 서버 전용 람다만 있는 필드를 빈 목록으로 쓴다. 규칙을 생략한 필드(필수)와 달리 검사할 것이 없다
+            return step.rule(value -> true);
+        }
         for (int i = 0; i < rules.size(); i++) {
             String rulePath = path + "[" + i + "]";
             Map<String, Object> rule = asMap(rules.get(i), rulePath);

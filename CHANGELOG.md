@@ -111,6 +111,16 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2Copier.deep()` lost the content of `final` collection/map fields (`private final List<Item> items = new ArrayList<>()`). When copying to the same type, the copy's own collection is now filled.
 - Copying a `Map` to a `Map` with `S2Copier` changed the values of keys containing dots or brackets (`server.port`, `items[0]`) to `null` or another value. Copying a map with many non-string keys no longer takes quadratic time.
 - s2-validator-plugin: correct code failed the build when DTOs share a name in one file or across modules (fields of the wrong one were used), for Lombok's `boolean isActive` (property `active`), an enum's `name`/`ordinal`, a field only a subclass has (now a warning), and calls on user classes whose name ends with `S2Validator`.
+- s2.validator.js: `\s-` inside a regex character class (e.g. `[^\s-_]+`) was read as a range, so only the browser rejected valid values (since 2.2.0).
+- s2.validator.js: a form whose validator exports no rules (`"fields":[]`) could never be submitted, with nothing shown.
+- `S2Validator.reindex` left Spring's checkbox markers (`_items[n].x`) behind, creating empty rows, and moved a deleted row's error state to the next row.
+- s2.validator.js: `{field}_error` proxies — text of fields without an input was never cleared, `<label>` proxies stayed empty, and `output`, read-only or hidden proxies blocked the submit without showing anything.
+- Booleans: `ASSERT_TRUE`, `ASSERT_FALSE` and `when(field, true)` now judge what a checkbox sends (`on`, `1`, `yes` / `off`, `0`, `no`) the same on the server and in the browser; an unchecked box with Spring's `_field` marker counts as `false`.
+- `when("type", …)` on a wildcard row did not look at the row's own field as documented (server and browser).
+- `Double`/`Float` values: text rules judged `5.0` or `1.2345678E7`, and a `Float` 0.1 compared as 0.10000000149…. Integer criteria beyond 2^53 were rounded in the browser.
+- `NESTED`/`EACH` given something other than a validator (such as a chain without `.build()`) silently validated nothing; it now throws `IllegalArgumentException`. A misspelled collection in a wildcard field is also logged.
+- `S2BeanValidation`: `@NotNull` on booleans and `@ConvertGroup` were stricter than Bean Validation, `serverOnly()` missed `@Valid` on map values and nested lists and constraints on interface getters, and message keys mixed with text were shown as is.
+- `fromJson` turned a lambda-only field (`"rules":[]`) into a required one; an error argument kept an unresolved `#{key}` target label; date comparison of `java.sql.Time` threw.
 
 ## [2.2.0] - 2026-11-21
 

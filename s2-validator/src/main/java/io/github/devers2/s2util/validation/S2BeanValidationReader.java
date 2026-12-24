@@ -37,6 +37,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 
 import io.github.devers2.s2util.validation.S2BeanValidation.Conversion;
 import io.github.devers2.s2util.validation.S2BeanValidation.FieldSpec;
@@ -57,6 +58,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.groups.ConvertGroup;
 import jakarta.validation.groups.Default;
 
 /**
@@ -130,7 +132,7 @@ final class S2BeanValidationReader {
                 }
             }
             for (Method method : hierarchy.stream().flatMap(c -> java.util.Arrays.stream(c.getDeclaredMethods())).toList()) {
-                if (method.getParameterCount() == 0 && accessors.contains(method.getName())) {
+                if (!method.getDeclaringClass().isInterface() && method.getParameterCount() == 0 && accessors.contains(method.getName())) {
                     continue;
                 }
                 for (Annotation a : method.getAnnotations()) {
@@ -147,13 +149,25 @@ final class S2BeanValidationReader {
         }
     }
 
-    /** 상위 클래스부터 {@code type} 까지(JDK 클래스 제외). */
+    /** 상위 클래스부터 {@code type} 까지, 그다음 구현한 인터페이스들(JDK 타입 제외). */
     private static List<Class<?>> hierarchy(Class<?> type) {
-        Deque<Class<?>> hierarchy = new ArrayDeque<>();
+        Deque<Class<?>> classes = new ArrayDeque<>();
+        Set<Class<?>> interfaces = new java.util.LinkedHashSet<>();
         for (Class<?> c = type; c != null && c != Object.class && !c.getName().startsWith("java."); c = c.getSuperclass()) {
-            hierarchy.push(c);
+            classes.push(c);
+            addInterfaces(c, interfaces);
         }
-        return new ArrayList<>(hierarchy);
+        List<Class<?>> hierarchy = new ArrayList<>(classes);
+        interfaces.stream().filter(i -> !hierarchy.contains(i)).forEach(hierarchy::add);
+        return hierarchy;
+    }
+
+    private static void addInterfaces(Class<?> type, Set<Class<?>> found) {
+        for (Class<?> implemented : type.getInterfaces()) {
+            if (!implemented.getName().startsWith("java.") && found.add(implemented)) {
+                addInterfaces(implemented, found);
+            }
+        }
     }
 
     /** 상위 클래스부터 선언 순서대로 인스턴스 필드 */
@@ -195,7 +209,15 @@ final class S2BeanValidationReader {
         }
 
         if (field.isAnnotationPresent(Valid.class) || elementValid(field.getAnnotatedType())) {
-            readValid(field, path, practical, visiting, serverOnly, rules);
+            if (convertsGroup(field)) {
+                // 하위 객체를 다른 그룹으로 검증하므로 기본 그룹의 제약을 옮기면 안 된다
+                serverOnly.add(path + " @ConvertGroup");
+            } else {
+                readValid(field, path, practical, visiting, serverOnly, rules);
+            }
+        }
+        if (hasUnreadElementValid(field.getAnnotatedType())) {
+            serverOnly.add(path + " <element @Valid>");
         }
         if (hasContainerElementConstraints(field.getAnnotatedType())) {
             serverOnly.add(path + " <element constraints>");
@@ -216,7 +238,9 @@ final class S2BeanValidationReader {
         }
         if (c instanceof NotNull) {
             // 문자열·컬렉션은 ""·[] 를 BV 는 받지만 REQUIRED 는 거부. 그 밖의 타입은 빈 입력이 null 로 바인딩되어 같음
-            return (practical || (!text && !multi)) && add(rules, added, S2RuleType.REQUIRED, null, message);
+            // 체크박스는 미체크가 false 로 바인딩될 수 있어(Spring 의 _필드 표시자) REQUIRED 가 더 엄격하다
+            boolean flag = type == boolean.class || type == Boolean.class;
+            return (practical || (!text && !multi && !flag)) && add(rules, added, S2RuleType.REQUIRED, null, message);
         }
         if (c instanceof Size size) {
             if (!text && !multi) {
@@ -331,15 +355,39 @@ final class S2BeanValidationReader {
                 && array.getAnnotatedGenericComponentType().isAnnotationPresent(Valid.class);
     }
 
+    private static boolean convertsGroup(Field field) {
+        if (field.getAnnotationsByType(ConvertGroup.class).length > 0) {
+            return true;
+        }
+        return elementTypes(field.getAnnotatedType()).stream()
+                .anyMatch(element -> element.getAnnotationsByType(ConvertGroup.class).length > 0);
+    }
+
+    /** {@link #elementValid} 가 읽지 못하는 요소의 @Valid 가 있는지(Map 의 값, 목록 안의 목록) */
+    private static boolean hasUnreadElementValid(AnnotatedType annotated) {
+        List<AnnotatedType> elements = elementTypes(annotated);
+        if (elements.size() > 1 && elements.stream().anyMatch(element -> element.isAnnotationPresent(Valid.class))) {
+            return true;
+        }
+        return elements.stream().anyMatch(S2BeanValidationReader::hasElementValid);
+    }
+
+    private static boolean hasElementValid(AnnotatedType annotated) {
+        return elementTypes(annotated).stream()
+                .anyMatch(element -> element.isAnnotationPresent(Valid.class) || hasElementValid(element));
+    }
+
+    /** 타입 인자들 또는 배열의 요소 타입 */
+    private static List<AnnotatedType> elementTypes(AnnotatedType annotated) {
+        if (annotated instanceof AnnotatedParameterizedType parameterized) {
+            return List.of(parameterized.getAnnotatedActualTypeArguments());
+        }
+        return annotated instanceof AnnotatedArrayType array ? List.of(array.getAnnotatedGenericComponentType()) : List.of();
+    }
+
     /** List<@NotBlank String> 처럼 타입 인자·배열 요소에 단 제약이 있는지 (@Valid 는 EACH 로 처리하므로 제외) */
     private static boolean hasContainerElementConstraints(AnnotatedType annotated) {
-        List<AnnotatedType> nested = new ArrayList<>();
-        if (annotated instanceof AnnotatedParameterizedType parameterized) {
-            nested.addAll(List.of(parameterized.getAnnotatedActualTypeArguments()));
-        } else if (annotated instanceof AnnotatedArrayType array) {
-            nested.add(array.getAnnotatedGenericComponentType());
-        }
-        for (AnnotatedType element : nested) {
+        for (AnnotatedType element : elementTypes(annotated)) {
             for (Annotation a : element.getAnnotations()) {
                 if (isConstraint(a)) {
                     return true;
@@ -397,26 +445,35 @@ final class S2BeanValidationReader {
     }
 
     /**
-     * 직접 쓴 메시지면 {min}·{max}·{value}·{regexp} 를 실제 값으로 바꿔 반환. BV 기본 메시지·메시지 키({...})·EL(${...})이면 null (S2 내장
-     * 메시지 사용)
+     * 직접 쓴 메시지면 {min}·{max}·{value}·{regexp} 를 실제 값으로 바꿔 반환. BV 기본 메시지·메시지 키({...}, 글과 섞인 것 포함)·EL(${...})이면
+     * null (S2 내장 메시지 사용)
      */
     private static String messageOf(Annotation c) {
         Object raw = attribute(c, "message");
         if (!(raw instanceof String message) || message.isBlank() || message.contains("${")) {
             return null;
         }
-        String trimmed = message.trim();
-        if (trimmed.startsWith("{") && trimmed.endsWith("}") && trimmed.indexOf('{', 1) < 0 && !trimmed.contains(" ")) {
-            return null;
-        }
-        for (String name : MESSAGE_ATTRIBUTES) {
-            Object value = attribute(c, name);
-            if (value != null && !value.getClass().isArray()) {
-                message = message.replace("{" + name + "}", String.valueOf(value));
+        StringBuilder text = new StringBuilder();
+        Matcher token = MESSAGE_TOKEN.matcher(message);
+        while (token.find()) {
+            String found = token.group();
+            String replacement = found;
+            if (found.startsWith("\\")) {
+                replacement = found.substring(1); // \{ \} \$ 는 글자 그대로
+            } else if (!Character.isDigit(found.charAt(1))) { // {0} 은 S2 의 라벨 자리
+                String name = found.substring(1, found.length() - 1);
+                Object value = MESSAGE_ATTRIBUTES.contains(name) ? attribute(c, name) : null;
+                if (value == null || value.getClass().isArray()) {
+                    return null; // 여기서 풀 수 없는 메시지 키
+                }
+                replacement = String.valueOf(value);
             }
+            token.appendReplacement(text, Matcher.quoteReplacement(replacement));
         }
-        return message;
+        return token.appendTail(text).toString();
     }
+
+    private static final java.util.regex.Pattern MESSAGE_TOKEN = java.util.regex.Pattern.compile("\\\\[{}$\\\\]|\\{[^{}]+\\}");
 
     private static Object attribute(Annotation c, String name) {
         try {

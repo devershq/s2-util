@@ -110,6 +110,16 @@
 - `S2Copier.deep()` 이 `final` 컬렉션·Map 필드(`private final List<Item> items = new ArrayList<>()`)의 내용을 잃던 문제. 같은 타입으로 복사할 때 복사본이 이미 가진 컬렉션에 채웁니다.
 - `S2Copier` 로 `Map` 을 `Map` 에 복사할 때 점이나 대괄호가 든 키(`server.port`, `items[0]`)의 값이 `null` 이나 다른 값으로 바뀌던 문제. 문자열이 아닌 키가 많은 Map 의 복사 시간도 크기의 제곱으로 늘지 않습니다.
 - s2-validator-plugin: 정상 코드를 오류로 보아 빌드를 막던 문제 — 한 파일이나 여러 모듈에 이름이 같은 DTO 가 있을 때 다른 쪽의 필드로 검사, Lombok 의 `boolean isActive`(속성 이름 `active`), enum 의 `name`·`ordinal`, 하위 클래스에만 있는 필드(이제 경고), 이름이 `S2Validator` 로 끝나는 사용자 클래스의 호출.
+- s2.validator.js: 정규식 문자 클래스의 `\s-`(예: `[^\s-_]+`)를 범위로 읽어 브라우저만 정상 값을 막던 문제(2.2.0 부터).
+- s2.validator.js: 내보낼 규칙이 없는 검증기(`"fields":[]`)의 폼이 아무 표시 없이 제출되지 않던 문제.
+- `S2Validator.reindex` 가 Spring 체크박스 표시자(`_items[n].x`)를 바꾸지 않아 빈 행이 남던 문제와, 지운 행의 오류 기록이 다음 행에 붙던 문제.
+- s2.validator.js: 오류 대리 요소(`{필드}_error`) — 입력칸 없는 필드의 글자가 지워지지 않던 문제, `<label>` 에 글자가 들어가지 않던 문제, `output`·읽기 전용·hidden 이면 아무 표시 없이 제출만 막히던 문제.
+- 불리언 값·조건: 체크박스가 보내는 `on`·`1`·`yes`(와 `off`·`0`·`no`)를 `ASSERT_TRUE`·`ASSERT_FALSE`·`when(필드, true)` 가 서버와 브라우저에서 같게 판정. 체크하지 않은 체크박스도 Spring 표시자(`_필드`)가 있으면 `false` 로 봄.
+- 와일드카드 행의 `when("type", …)` 이 문서와 달리 행의 필드를 보지 않던 문제(서버·브라우저).
+- `Double`·`Float` 값: 글자 규칙이 `5.0`·`1.2345678E7` 로 판정하던 문제, `Float` 0.1 이 0.10000000149… 로 비교되던 문제. 2^53 을 넘는 정수 기준값이 브라우저에서 반올림되던 문제.
+- `NESTED`·`EACH` 에 검증기가 아닌 값(`.build()` 를 빠뜨린 체인 등)을 주면 조용히 무검증이던 것을 `IllegalArgumentException` 으로 알림. 와일드카드 필드의 컬렉션 이름 오타도 경고.
+- `S2BeanValidation`: 불리언 `@NotNull`·`@ConvertGroup` 이 Bean Validation 보다 엄격하던 문제, `serverOnly()` 에서 `Map` 값·중첩 목록의 `@Valid` 와 인터페이스 getter 의 제약이 빠지던 문제, 글과 섞인 메시지 키가 그대로 보이던 문제.
+- `fromJson`: 람다만 있는 필드(`"rules":[]`)가 필수로 바뀌던 문제. 비교 대상 라벨이 `#{키}` 일 때 오류 인자가 풀리지 않던 문제, `java.sql.Time` 의 날짜 비교가 예외를 던지던 문제.
 
 ## [2.2.0] - 2026-11-21
 
