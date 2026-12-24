@@ -193,6 +193,62 @@ class S2CoreReviewFixesTest {
         }
     }
 
+    public static class review_fixes_class_ko extends ListResourceBundle {
+        @Override
+        protected Object[][] getContents() {
+            return new Object[][] { { "a", "class-ko" } };
+        }
+    }
+
+    /** 있는 로케일로 좁혀 찾아도 JDK 가 고르는 번들과 같아야 한다. */
+    @Test
+    void narrowedLocalesChooseTheSameBundleAsTheJdk() {
+        Locale original = Locale.getDefault();
+        String classBundle = S2CoreReviewFixesTest.class.getName() + "$review_fixes_class";
+        try {
+            for (Locale defaultLocale : List.of(Locale.KOREA, Locale.ENGLISH, Locale.FRANCE)) {
+                Locale.setDefault(defaultLocale);
+                for (String tag : List.of("ko-KR", "ko", "en-US", "en", "fr-CA", "ja", "zh-Hant-TW", "zh-TW", "zh-HK", "zh-CN", "zh", "zh-Hant",
+                        "nb-NO", "nn", "no-NO-x-lvariant-NY", "he-IL", "id", "sr-Latn-RS", "sr-RS", "de-DE-x-lvariant-A-B", "de-Abcd-DE",
+                        "und", "und-KR", "ko-KR-x-abc", "ko-Abcd-KR", "ko-ZZ")) {
+                    Locale locale = Locale.forLanguageTag(tag);
+                    assertEquals(ResourceBundle.getBundle("review_fixes_messages", locale).getString("a"),
+                            S2Cache.getResourceBundle("review_fixes_messages", locale).orElseThrow().getString("a"),
+                            tag + " / 기본 " + defaultLocale);
+                }
+                assertEquals("class-ko", S2Cache.getResourceBundle(classBundle, Locale.KOREA).orElseThrow().getString("a"));
+            }
+        } finally {
+            Locale.setDefault(original);
+        }
+    }
+
+    /** 요청에서 온 처음 보는 로케일을 JDK 에 그대로 넘기면 찾아본 이름이 로더에 영구히 쌓인다. */
+    @Test
+    void unknownLocalesAreNotPassedToTheClassLoader() {
+        var tried = new HashSet<String>();
+        ClassLoader loader = new ClassLoader(getClass().getClassLoader()) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (name.startsWith("review_fixes_messages")) {
+                    tried.add(name);
+                }
+                return super.loadClass(name, resolve);
+            }
+        };
+        Thread thread = Thread.currentThread();
+        ClassLoader original = thread.getContextClassLoader();
+        thread.setContextClassLoader(loader);
+        try {
+            for (char c = 'a'; c <= 'z'; c++) {
+                assertTrue(S2Cache.getResourceBundle("review_fixes_messages", Locale.forLanguageTag("q" + c + c + "-KR")).isPresent());
+            }
+        } finally {
+            thread.setContextClassLoader(original);
+        }
+        assertTrue(tried.stream().noneMatch(name -> name.contains("_q")), tried.toString());
+    }
+
     @Test
     void constructorFailureMessageDoesNotContainArgumentValues() {
         var e = assertThrows(RuntimeException.class, () -> S2Util.createInstance(Failing.class, "secret-1234"));

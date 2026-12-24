@@ -100,6 +100,8 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - Client judgement differed from the server for times skipped by daylight saving, `EQUALS_FIELD` on lists and dates, and regular expressions with `\-`. `S2RegexCompatibility` also reports `a{2}{3}`-style quantifiers.
 - s2-validator-plugin: the build cache returned another module's passing result, skipping the check.
 - s2-validator-plugin: correct code failed the build (chains continued after `.build()` or returned from lambdas, same-named variables in sibling blocks, `default` getters, external superclasses).
+- Message bundles were looked up with the requested locale as is, so every new language and region (`Accept-Language`) used memory that was never freed. The lookup is now narrowed to locales that have a bundle file.
+- After the JVM default locale changed at runtime, the message bundle cache kept returning the bundle chosen with the previous default.
 
 ## [2.2.0] - 2026-11-21
 

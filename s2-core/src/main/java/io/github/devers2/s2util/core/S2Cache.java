@@ -1748,10 +1748,14 @@ public class S2Cache {
          * </p>
          * 리소스 번들 식별을 위한 고유 키 레코드입니다.
          *
-         * @param basename Bundle path | 번들 경로
-         * @param locale   Locale information | 로케일 정보
+         * @param basename      Bundle path | 번들 경로
+         * @param locale        Locale information | 로케일 정보
+         * @param defaultLocale JVM default locale the JDK falls back to | JDK 가 대신 찾는 JVM 기본 로케일
          */
-        private record BundleKey(String basename, Locale locale) {
+        private record BundleKey(String basename, Locale locale, Locale defaultLocale) {
+            BundleKey(String basename, Locale locale) {
+                this(basename, locale, Locale.getDefault());
+            }
         }
 
         /**
@@ -1790,7 +1794,8 @@ public class S2Cache {
             ClassLoader libraryLoader = S2Cache.class.getClassLoader();
             if (contextLoader != null && contextLoader != libraryLoader) {
                 try {
-                    return Optional.of(ResourceBundle.getBundle(basename, targetLocale, contextLoader));
+                    return Optional.of(ResourceBundle.getBundle(basename, existingLocale(basename, targetLocale, contextLoader),
+                            contextLoader));
                 } catch (MissingResourceException e) {
                     // 공용 스레드 풀(ForkJoinPool)처럼 컨텍스트 로더가 앱을 못 보는 스레드면 라이브러리 로더로 한 번 더 찾는다
                     if (MethodHandleResolver.isSelfOrChildOfLibrary(contextLoader)) {
@@ -1801,7 +1806,7 @@ public class S2Cache {
 
             return S2Cache.resolve(
                     RESOURCE_BUNDLE_CACHE_NAME,
-                    new BundleKey(basename, targetLocale),
+                    new BundleKey(basename, existingLocale(basename, targetLocale, libraryLoader)),
                     BundleKey.class,
                     ResourceBundle.class,
                     100,
@@ -1821,6 +1826,110 @@ public class S2Cache {
                             return Optional.empty();
                         }
                     });
+        }
+
+        /** 로더마다 기억하는 로케일 수의 상한. 넘으면 비우고 다시 찾는다 */
+        private static final int MAX_LOCALES_PER_LOADER = 1000;
+
+        /** 클래스 로더 → (번들·요청 로케일 → JDK 에 넘길 로케일). 값이 로더를 가리키지 않아 재배포 때 함께 사라진다 */
+        private static final Map<ClassLoader, Map<BundleKey, Optional<Locale>>> EXISTING_LOCALES = java.util.Collections
+                .synchronizedMap(new java.util.WeakHashMap<>());
+
+        /**
+         * JDK 에 넘길 로케일: 요청 로케일에서 번들 파일 이름에 실제로 있는 부분만 남긴 것. 파일이 하나도 없으면 JDK 가 다음으로 찾는
+         * 기본 로케일. JDK 의 getBundle·getCandidateLocales 는 받은 로케일과 찾아본 이름을 계속 기억하므로, 요청(Accept-Language)에서
+         * 온 로케일을 그대로 넘기면 메모리가 끝없이 늘어난다.
+         */
+        private static Locale existingLocale(String basename, Locale locale, ClassLoader loader) {
+            if (locale.equals(Locale.ROOT) || loader == null || S2Cache.class.getModule().isNamed()) {
+                return locale; // 모듈 경로에서는 번들이 서비스 제공자에서 올 수 있어 파일로 판단하지 못한다
+            }
+            var locales = EXISTING_LOCALES.computeIfAbsent(loader, l -> new ConcurrentHashMap<>());
+            var key = new BundleKey(basename, locale);
+            Optional<Locale> existing = locales.get(key);
+            if (existing == null) {
+                existing = narrowToExisting(basename, locale, loader);
+                if (locales.size() >= MAX_LOCALES_PER_LOADER) {
+                    locales.clear();
+                }
+                locales.put(key, existing);
+            }
+            return existing.orElseGet(Locale::getDefault);
+        }
+
+        private static Optional<Locale> narrowToExisting(String basename, Locale locale, ClassLoader loader) {
+            String language = locale.getLanguage();
+            boolean chinese = language.equals("zh");
+            boolean norwegian = language.equals("no") || language.equals("nb") || language.equals("nn");
+            // JDK 가 후보에 더하는 이름까지 본다: 중국어는 지역 ↔ 문자(TW ↔ Hant), 노르웨이어는 no·nb·nn(no_NO_NY), 옛 언어 코드
+            List<String> languages = norwegian ? List.of("no", "nb", "nn") : switch (language) {
+                case "he", "iw" -> List.of("he", "iw");
+                case "id", "in" -> List.of("id", "in");
+                case "yi", "ji" -> List.of("yi", "ji");
+                default -> List.of(language);
+            };
+            var scripts = new java.util.LinkedHashSet<>(java.util.Arrays.asList("", locale.getScript()));
+            var regions = new java.util.LinkedHashSet<>(java.util.Arrays.asList("", locale.getCountry()));
+            var variants = new java.util.LinkedHashSet<>(java.util.Arrays.asList(""));
+            for (String v = locale.getVariant(); !v.isEmpty(); v = v.substring(0, Math.max(v.lastIndexOf('_'), 0))) {
+                variants.add(v);
+            }
+            if (chinese) {
+                scripts.addAll(List.of("Hans", "Hant"));
+                regions.addAll(List.of("CN", "TW"));
+            } else if (norwegian) {
+                regions.add("NO");
+                variants.add("NY");
+            }
+
+            boolean found = false;
+            boolean keepScript = chinese && List.of("Hans", "Hant").contains(locale.getScript());
+            boolean keepRegion = chinese && List.of("CN", "SG", "TW", "HK", "MO").contains(locale.getCountry())
+                    || norwegian && locale.getCountry().equals("NO");
+            String keptVariant = norwegian && locale.getVariant().equals("NY") ? "NY" : "";
+            for (String l : languages) {
+                for (String s : scripts) {
+                    for (String r : regions) {
+                        for (String v : variants) {
+                            if (l.isEmpty() && s.isEmpty() && r.isEmpty() && v.isEmpty() || !exists(basename, l, s, r, v, loader)) {
+                                continue;
+                            }
+                            found = true;
+                            keepScript |= !s.isEmpty() && s.equals(locale.getScript());
+                            keepRegion |= !r.isEmpty() && r.equals(locale.getCountry());
+                            keptVariant = v.length() > keptVariant.length() && locale.getVariant().startsWith(v) ? v : keptVariant;
+                        }
+                    }
+                }
+            }
+            if (!found) {
+                return Optional.empty();
+            }
+            String script = keepScript ? locale.getScript() : "";
+            String region = keepRegion ? locale.getCountry() : "";
+            if (script.isEmpty()) {
+                return Optional.of(new Locale(language, region, keptVariant));
+            }
+            // 문자와 변형이 모두 파일 이름에 있는 드문 경우는 확장만 뺀다(Builder 는 짧은 변형을 받지 않음)
+            return Optional.of(keptVariant.isEmpty()
+                    ? new Locale.Builder().setLanguage(language).setScript(script).setRegion(region).build()
+                    : locale.stripExtensions());
+        }
+
+        /** 그 로케일의 번들 파일(properties·class)이 있는지. 이름은 JDK 의 Control.toBundleName 과 같다 */
+        private static boolean exists(String basename, String language, String script, String region, String variant,
+                ClassLoader loader) {
+            StringBuilder name = new StringBuilder(basename.replace('.', '/')).append('_').append(language);
+            if (!script.isEmpty()) {
+                name.append('_').append(script);
+            }
+            if (!region.isEmpty() || !variant.isEmpty()) {
+                name.append('_').append(region);
+            }
+            if (!variant.isEmpty()) {
+                name.append('_').append(variant);
+            }
+            return loader.getResource(name + ".properties") != null || loader.getResource(name + ".class") != null;
         }
     }
 
