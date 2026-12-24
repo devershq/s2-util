@@ -130,7 +130,8 @@ export const initS2Validator = () => {
       if (e.submitter && e.submitter.hasAttribute('formnovalidate')) return;
       let errors;
       try {
-        errors = S2Validator.validate(form);
+        // 누른 버튼의 name·value 도 함께 전송되므로 넘긴다
+        errors = S2Validator.validate(form, undefined, undefined, e.submitter);
       } catch (err) {
         // 검증 중 예상하지 못한 오류가 나도 검증 없이 제출되지 않게 막는다(fail-closed) — 이전에는 예외가 그대로 나가
         // preventDefault 가 불리지 않아 폼이 제출됐다
@@ -145,6 +146,18 @@ export const initS2Validator = () => {
       }
     }
   });
+
+  // noValidate 가 아닌 폼(규칙을 validate() 에 직접 넘기는 폼)은 지난 검증의 오류가 남아 있으면 브라우저가 submit 이벤트를 막아
+  // 다시 검증할 기회가 없다. 제출 버튼을 누를 때(Enter 제출도 버튼 click 이 먼저 난다) 이 라이브러리가 건 오류를 먼저 지운다
+  document.addEventListener(
+    'click',
+    (e) => {
+      const button = e.target && typeof e.target.closest === 'function' ? e.target.closest('button, input') : null;
+      if (!button || (button.type !== 'submit' && button.type !== 'image')) return;
+      if (button.form && !button.form.noValidate) clearNativeErrors(button.form);
+    },
+    true
+  );
 
   // Live validation (opt-in: data-s2-live or setLiveMode) | 실시간 검증 (선택: data-s2-live 또는 setLiveMode)
   document.addEventListener('focusout', onLiveEvent);
@@ -276,12 +289,12 @@ export const S2Validator = {
    * <b>Auto-Fallback for Hidden Fields: (히든 필드 자동 Fallback)</b><br>
    * If no <code>"{fieldName}_error"</code> proxy is found and no element of the field is rendered (hidden
    * input, or inside a <code>display:none</code> container), S2Validator creates one temporary 1px anchor
-   * (see <code>applyFieldError</code>) so that the browser can display a native tooltip instead of failing
+   * (see <code>showNativeErrors</code>) so that the browser can display a native tooltip instead of failing
    * silently. This anchor is automatically removed on the next validation or when the user interacts with the form.
    * <br>
    * <code>"{fieldName}_error"</code> 프록시가 없고 필드의 어떤 요소도 렌더링되지 않는 경우(히든 입력칸,
    * 또는 <code>display:none</code> 컨테이너 안), S2Validator가 1px 앵커 하나를 임시로 만들어
-   * (<code>applyFieldError</code> 참고) 브라우저 네이티브 툴팁이 표시되도록 합니다 (폼 먹통 방지).
+   * (<code>showNativeErrors</code> 참고) 브라우저 네이티브 툴팁이 표시되도록 합니다 (폼 먹통 방지).
    * 이 앵커는 다음 검증 시 또는 사용자 입력 시 자동으로 제거됩니다.
    * </p>
    *
@@ -289,6 +302,7 @@ export const S2Validator = {
    * @param {string|HTMLFormElement} formSource - Form element selector or HTMLFormElement object | 검증할 폼 요소의 셀렉터 또는 HTMLFormElement 객체
    * @param {string|Object} [rulesSource] - Validation rules (JSON/Object). If omitted, searches element's data-s2-rules | 검증 규칙(JSON/Object). 생략 시 엘리먼트의 data-s2-rules를 탐색
    * @param {Object} [additionalData] - Additional data for validation (priority: additionalData > DOM). Use this to validate data not present in the form DOM (e.g., file arrays). | 검증을 위한 추가 데이터 (우선순위: additionalData > DOM). 폼 DOM에 없는 데이터(예: 파일 배열)를 검증할 때 사용합니다.
+   * @param {HTMLElement} [submitter] - The clicked submit button; only its name and value are submitted, so conditions can refer to it. Passed automatically for <code>data-s2-rules</code> forms | 누른 제출 버튼. 그 버튼의 이름·값만 전송되므로 조건에서 참조할 수 있습니다. <code>data-s2-rules</code> 폼은 자동으로 넘깁니다
    * @returns {Object} Error object {fieldName: [errorMessages]} – empty object if valid | 에러 객체 {fieldName: [errorMessages]} – 빈 객체 시 유효
    * @example
    * // ⚠️ Absolute path. Only works if the app is deployed at the server ROOT context path
@@ -335,14 +349,14 @@ export const S2Validator = {
    * const additionalData = { 'files': myFilesArray };
    * const errors = S2Validator.validate('#myForm', rules, additionalData);
    */
-  validate(formSource, rulesSource, additionalData) {
+  validate(formSource, rulesSource, additionalData, submitter = null) {
     const form = typeof formSource === 'string' ? document.querySelector(formSource) : formSource;
     if (!form || !(form instanceof HTMLFormElement)) {
       return { __system_error__: [systemMessage('유효한 폼 요소를 찾을 수 없습니다.', 'No valid form element was found.')] };
     }
 
     // 검증 전 이전에 생성된 임시 1px 더미 앵커 제거
-    form.querySelectorAll('.__s2_dummy_anchor__').forEach((el) => el.remove());
+    removeAnchors(form);
     // 이름 → 요소 색인을 한 번만 만든다(필드마다 querySelectorAll 로 폼을 다시 훑으면 요소 수의 제곱으로 느려짐)
     const byName = elementsByName(form);
 
@@ -371,18 +385,22 @@ export const S2Validator = {
             }
             if (el.type === 'radio' || el.type === 'checkbox') {
               // 라디오/체크박스는 그룹 전체의 에러를 해제해야 함
-              const group = form.querySelectorAll(`[name="${cssAttr(el.name)}"]`);
-              group.forEach((groupEl) => groupEl.setCustomValidity(''));
+              const group = elementsByName(form).get(el.name) || [];
+              group.forEach((groupEl) => {
+                if (typeof groupEl.setCustomValidity === 'function') groupEl.setCustomValidity('');
+              });
             } else {
               el.setCustomValidity('');
             }
             // 커스텀 에러 엘리먼트 및 임시 더미 앵커 초기화
-            const errorEl = form.querySelector(`[name="${cssAttr(el.name + '_error')}"]`);
+            const errorEl = (elementsByName(form).get(el.name + '_error') || [])[0];
             if (errorEl) {
               if (typeof errorEl.setCustomValidity === 'function') errorEl.setCustomValidity('');
               errorEl.textContent = '';
             }
-            form.querySelectorAll('.__s2_dummy_anchor__').forEach((anchor) => anchor.remove());
+            removeAnchors(form);
+            // 다른 필드에 남은 오류가 브라우저의 제출 차단으로 이어지는 폼이면 함께 지운다(제출 때 다시 검증됨)
+            if (!form.noValidate) clearNativeErrors(form);
           };
 
           el.addEventListener('input', clearValidity);
@@ -410,17 +428,15 @@ export const S2Validator = {
       };
     }
 
-    const formData = getFormData(form, byName); // 전체 필드 값 맵 (cross-field용)
+    const formData = getFormData(form, submitter); // 전송되는 필드 값 맵 (cross-field용)
     if (additionalData && typeof additionalData === 'object') {
       Object.assign(formData, additionalData);
     }
-    const errors = collectErrors(rules, formData, formFieldReader(form, additionalData, byName));
+    const errors = collectErrors(rules, formData, formFieldReader(formData));
 
     // Native UI: attach the first message of each field, in validation order (anchors keep field order) | 기본 UI: 필드마다 첫 메시지를 검증 순서대로 설정 (앵커가 필드 순서를 유지)
     if (!activeRenderer) {
-      Object.entries(errors).forEach(([name, messages]) => {
-        applyFieldError(form, name, byName.get(name) || [], messages[0], byName);
-      });
+      showNativeErrors(form, errors, byName);
     }
     // Fields with errors are re-checked while typing in live "blur" mode | 오류가 난 필드는 실시간 "blur" 모드에서 입력 중에도 다시 검사
     form.__s2_live_invalid__ = new Set(Object.keys(errors));
@@ -777,47 +793,55 @@ const readRules = (form, rulesSource) => {
 };
 
 /**
- * Indexes the form's elements that have a {@code name} attribute by that name, in document order — the same elements
- * {@code form.querySelectorAll('[name="…"]')} returns, found with one pass instead of one scan per field.
+ * Indexes the form's elements that have a {@code name} attribute by that name: its controls (including those outside the
+ * form linked with the {@code form} attribute) and other named elements inside it such as {@code {fieldName}_error}
+ * proxies. One pass instead of one scan per field.
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 폼 안에서 name 속성이 있는 요소를 이름별로(문서 순서) 모읍니다. 이름마다 querySelectorAll 로 폼을 다시 훑는 대신
- * 한 번 훑어 같은 결과를 얻습니다(요소 수의 제곱으로 늘던 검증 비용 제거).
+ * 폼의 name 속성이 있는 요소를 이름별로 모읍니다: 입력칸({@code form} 속성으로 연결된 폼 밖의 것 포함)과 폼 안의
+ * {@code {fieldName}_error} 대리 요소 등. 이름마다 폼을 다시 훑지 않고 한 번만 훑습니다(요소 수의 제곱으로 늘던 검증 비용 제거).
  *
  * @param {HTMLFormElement} form - Form | 폼
  * @returns {Map<string, Element[]>} Elements by name | 이름별 요소
  */
 const elementsByName = (form) => {
   const map = new Map();
-  form.querySelectorAll('[name]').forEach((el) => {
+  const seen = new Set();
+  const add = (el) => {
+    if (seen.has(el)) return;
+    seen.add(el);
+    // 폼 안에 있어도 form 속성으로 다른 폼에 속한 입력칸은 이 폼의 것이 아니다
+    if (el.form !== undefined && el.form !== form) return;
     const name = typeof el.getAttribute === 'function' ? el.getAttribute('name') : el.name;
-    const list = map.get(name);
-    if (list) list.push(el);
-    else map.set(name, [el]);
-  });
+    if (name) pushTo(map, name, el);
+  };
+  // form.elements 에는 form="id" 로 연결된 폼 밖의 입력칸도 들어 있다
+  Array.from(form.elements).forEach(add);
+  form.querySelectorAll('[name]').forEach(add);
   return map;
 };
 
+/** Appends to the list stored under a key | 키에 묶인 목록에 더함 */
+const pushTo = (map, key, value) => {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+};
+
 /**
- * Field reader for forms: additional data first, else the elements' value; fields without elements are absent.
+ * Field reader over collected form values: a name without a submitted value is absent, so its rules are skipped.
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 폼용 필드 읽기: 추가 데이터를 먼저, 없으면 요소의 값. 요소가 없는 필드는 없는 것으로 봅니다.
+ * 모아 둔 폼 값에서 필드를 읽습니다. 전송되는 값이 없는 이름은 없는 필드로 보아 규칙을 건너뜁니다.
  *
  * @function formFieldReader
- * @param {HTMLFormElement} form - Form | 폼
- * @param {Object} [additionalData] - Additional data | 추가 데이터
+ * @param {Object} formData - Values from getFormData, with additional data merged | getFormData 의 값(추가 데이터 포함)
  * @returns {Function} name → {present, value} | 이름 → {present, value}
  */
-const formFieldReader = (form, additionalData, byName = elementsByName(form)) => (name) => {
-  if (additionalData && Object.prototype.hasOwnProperty.call(additionalData, name)) {
-    return { present: true, value: additionalData[name] };
-  }
-  const elements = byName.get(name) || [];
-  return elements.length === 0 ? { present: false } : { present: true, value: getFieldValue(elements) };
-};
+const formFieldReader = (formData) => (name) =>
+  Object.prototype.hasOwnProperty.call(formData, name) ? { present: true, value: formData[name] } : { present: false };
 
 // 프로토타입이 없는 객체(Object.create(null), 쿼리 문자열 파서의 결과 등)도 일반 데이터로 본다
 const isPlainObject = (value) => {
@@ -1086,7 +1110,8 @@ const validateLiveField = (form, name) => {
   const rules = readRules(form);
   if (rules.length === 0) return;
   const byName = elementsByName(form);
-  const messages = collectErrors(rules, getFormData(form, byName), formFieldReader(form, undefined, byName), name)[name];
+  const formData = getFormData(form);
+  const messages = collectErrors(rules, formData, formFieldReader(formData), name)[name];
 
   if (activeRenderer) {
     callRenderer('clearField', form, name);
@@ -1099,12 +1124,12 @@ const validateLiveField = (form, name) => {
     }
   } else {
     const message = messages ? messages[0] : '';
-    form.querySelectorAll(`[name="${cssAttr(name)}"]`).forEach((el) => {
-      if (typeof el.setCustomValidity === 'function') el.setCustomValidity(message);
+    (byName.get(name) || []).forEach((el) => {
+      if (typeof el.setCustomValidity === 'function') setNativeError(form, el, message);
     });
-    const proxy = form.querySelector(`[name="${cssAttr(name + '_error')}"]`);
+    const proxy = (byName.get(name + '_error') || [])[0];
     if (proxy) {
-      if (typeof proxy.setCustomValidity === 'function') proxy.setCustomValidity(message);
+      if (typeof proxy.setCustomValidity === 'function') setNativeError(form, proxy, message);
       else proxy.textContent = message;
     }
   }
@@ -1137,38 +1162,48 @@ const onLiveEvent = (e) => {
 };
 
 /**
- * Creates a complete form data map (for cross-field validation).
+ * Collects the values the browser would submit for a form (for the rules, conditions and cross-field validation).
  * <p>
- * Groups fields with the same name and extracts their values.
- * Supports text inputs, radio groups, checkbox groups, and select elements.
+ * Same as the HTML form submission: disabled controls (also inside a disabled <code>fieldset</code>) are left out, controls
+ * linked with the <code>form</code> attribute are included, and of the buttons only the clicked one counts. A name whose
+ * controls are all left out is not in the map, so it is treated as a field that is not on the page.
  * </p>
  *
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 전체 폼 데이터 맵을 생성합니다 (cross-field 검증용).
+ * 브라우저가 폼을 제출할 때 보내는 값을 모읍니다 (규칙·조건·교차 필드 검증용).
  * <p>
- * 동일한 이름을 가진 필드들을 그룹화하여 값을 추출합니다.
- * 텍스트 입력, 라디오 그룹, 체크박스 그룹, 셀렉트 요소를 지원합니다.
+ * HTML 폼 제출과 같습니다: 비활성 입력칸(비활성 <code>fieldset</code> 안 포함)은 빼고, <code>form</code> 속성으로 연결된 입력칸은
+ * 넣으며, 버튼은 누른 것만 봅니다. 입력칸이 모두 빠진 이름은 결과에 없으므로 화면에 없는 필드로 다룹니다.
  * </p>
  *
  * @function getFormData
  * @param {HTMLFormElement} form - Form element | 폼 요소
+ * @param {HTMLElement} [submitter] - The clicked submit button | 누른 제출 버튼
  * @returns {Object} Field name to value map | 필드 이름: 값 맵
  */
-const getFormData = (form, byName = elementsByName(form)) => {
+const getFormData = (form, submitter = null) => {
+  const controls = new Map();
+  Array.from(form.elements).forEach((el) => {
+    if (el.name && isSubmitted(el, submitter)) pushTo(controls, el.name, el);
+  });
   const data = {};
-  const processedNames = new Set();
-  const elements = form.elements;
-
-  for (let i = 0; i < elements.length; i++) {
-    const name = elements[i].name;
-    if (name && !processedNames.has(name)) {
-      data[name] = getFieldValue(byName.get(name) || []);
-      processedNames.add(name);
-    }
-  }
+  controls.forEach((elements, name) => {
+    data[name] = getFieldValue(elements);
+  });
   return data;
+};
+
+const typeOf = (el) => String(el.type || '').toLowerCase();
+
+// form.elements 에 들지만 값이 전송되지 않는 종류(버튼은 누른 것만 전송)
+const UNSUBMITTED_TYPES = new Set(['submit', 'button', 'reset', 'image', 'fieldset', 'output']);
+
+const isSubmitted = (el, submitter) => {
+  if (submitter && el === submitter) return true;
+  if (UNSUBMITTED_TYPES.has(typeOf(el)) || el.tagName === 'OBJECT') return false;
+  return typeof el.matches === 'function' ? !el.matches(':disabled') : !el.disabled;
 };
 
 /**
@@ -1395,60 +1430,71 @@ const normalizeConditionValue = (val) => {
 };
 
 /**
- * Extracts field value by type (text, radio, checkbox, select, etc.).
+ * Extracts the submitted value of a field from its controls (all of the same name, already without unsubmitted ones).
  * <p>
- * For group fields (radio, checkbox), iterates through the entire element list to check state.
- * Returns single value for radio/text, array for checkboxes, or null for empty fields.
- * Line breaks are returned as CRLF (two characters), the way a form submits them.
+ * Radio: the checked value. Checkbox: an array of the checked values. When none is checked, a hidden input of the same
+ * name (the "unchecked" default) is used. Multiple select: an array. <code>&lt;input type="file" multiple&gt;</code>: an
+ * array of file names. Several other inputs of the same name: an array of all their values. A single input: its value, or
+ * null when empty. Line breaks are returned as CRLF (two characters), the way a form submits them.
  * </p>
  *
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 필드 값 추출 (타입별: text, radio, checkbox, select 등).
+ * 필드의 입력칸들(같은 이름 전부, 전송되지 않는 것은 이미 제외)에서 전송되는 값을 꺼냅니다.
  * <p>
- * 그룹 필드(radio, checkbox)의 경우 전체 엘리먼트 리스트를 순회하며 상태를 확인합니다.
- * 라디오/텍스트는 단일 값을, 체크박스는 배열을, 빈 필드는 null을 반환합니다.
- * 여러 줄 입력의 줄바꿈은 폼 제출과 같이 CRLF(두 글자)로 돌려줍니다.
+ * 라디오: 선택한 값. 체크박스: 체크한 값의 배열. 아무것도 고르지 않았으면 같은 이름의 히든 입력칸(미체크 기본값)의 값을 씁니다. 다중 선택:
+ * 배열. <code>&lt;input type="file" multiple&gt;</code>: 파일 이름 배열. 그 밖의 같은 이름 입력칸 여러 개: 모든 값의 배열. 입력칸 하나:
+ * 그 값, 비었으면 null. 여러 줄 입력의 줄바꿈은 폼 제출과 같이 CRLF(두 글자)로 돌려줍니다.
  * </p>
  *
  * @function getFieldValue
- * @param {NodeList|Array|HTMLCollection} elements - Field elements | 필드 요소들
+ * @param {Array} elements - Field elements | 필드 요소들
  * @returns {string|Array|null} Field value | 필드 값
  */
 const getFieldValue = (elements) => {
   if (!elements || elements.length === 0) return null;
 
-  // 그룹 내에 하나의 라디오 버튼이라도 있으면 전체를 라디오 그룹으로 처리
-  const isRadio = Array.from(elements).some((el) => el.type?.toLowerCase() === 'radio');
-  const isCheckbox =
-    !isRadio && Array.from(elements).some((el) => el.type?.toLowerCase() === 'checkbox');
-
-  if (isRadio) {
-    for (const el of elements) {
-      if (el.checked) return el.value;
-    }
-    return null;
-  } else if (isCheckbox) {
-    const values = [];
-    for (const el of elements) {
-      if (el.checked) values.push(el.value);
-    }
-    return values.length > 0 ? values : null;
-  } else if (elements[0].type?.toLowerCase() === 'select-multiple') {
-    const values = [];
-    for (const option of elements[0].options) {
-      if (option.selected) values.push(option.value);
-    }
-    return values;
-  } else {
-    // text, password, email, number, tel, select-one 등 일반 입력 필드
-    // 전송되는 원래 값을 유지 (상한 규칙이 공백 포함 길이로 판정하도록). 공백만인 값도 그대로 두고 validateCheck 가 빈 값으로 판정
-    // 브라우저는 줄바꿈을 CRLF 로 바꿔 보내므로(HTML 표준) 같은 값으로 판정한다 — '\n' 한 글자로 세면 서버에서만 길이를 넘는다
-    const val = elements[0].value;
-    if (val === undefined || val === null || val === '') return null;
-    return typeof val === 'string' ? val.replace(/\r\n|\r|\n/g, '\r\n') : val;
+  const isChoice = (el) => typeOf(el) === 'radio' || typeOf(el) === 'checkbox';
+  const choices = elements.filter(isChoice);
+  const others = elements.filter((el) => !isChoice(el));
+  if (choices.length > 0) {
+    // 그룹 내에 하나의 라디오 버튼이라도 있으면 전체를 라디오 그룹으로 처리
+    const radio = choices.some((el) => typeOf(el) === 'radio');
+    const checked = choices.filter((el) => el.checked && (!radio || typeOf(el) === 'radio')).map((el) => el.value);
+    if (checked.length > 0) return radio ? checked[0] : checked;
+    if (others.length === 0) return null;
   }
+  if (others.length === 1) return getControlValue(others[0]);
+  // 같은 이름의 입력칸이 여럿이면 모두 전송된다(서버의 목록) — 빈 칸도 빈 문자열로 전송됨
+  const values = [];
+  others.forEach((el) => {
+    const value = getControlValue(el);
+    if (Array.isArray(value)) values.push(...value);
+    else if (value !== null || typeOf(el) !== 'file') values.push(value === null ? '' : value);
+  });
+  return values;
+};
+
+const isSelectable = (option) => option.selected && !option.disabled && !(option.parentElement && option.parentElement.disabled);
+
+/** 라디오·체크박스가 아닌 입력칸 하나의 값. 비었으면 null, 여러 값을 고르는 입력칸은 배열 */
+const getControlValue = (el) => {
+  const type = typeOf(el);
+  if (type === 'select-multiple') {
+    return Array.from(el.options).filter(isSelectable).map((option) => option.value);
+  }
+  // 비활성 option 이 선택돼 있으면(안내 문구 등) 전송되는 값이 없다
+  if (type === 'select-one' && el.options && el.selectedIndex >= 0 && !isSelectable(el.options[el.selectedIndex])) return null;
+  if (type === 'file' && el.multiple) {
+    return el.files && el.files.length > 0 ? Array.from(el.files, (file) => file.name) : null;
+  }
+  // text, password, email, number, tel, select-one 등 일반 입력 필드
+  // 전송되는 원래 값을 유지 (상한 규칙이 공백 포함 길이로 판정하도록). 공백만인 값도 그대로 두고 validateCheck 가 빈 값으로 판정
+  // 브라우저는 줄바꿈을 CRLF 로 바꿔 보내므로(HTML 표준) 같은 값으로 판정한다 — '\n' 한 글자로 세면 서버에서만 길이를 넘는다
+  const val = el.value;
+  if (val === undefined || val === null || val === '') return null;
+  return typeof val === 'string' ? val.replace(/\r\n|\r|\n/g, '\r\n') : val;
 };
 
 /**
@@ -2083,11 +2129,11 @@ const parseDate = (value) => {
 const DATE_TIME_TEXT = /^(\d{4})[-.]?(\d{2})[-.]?(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?)?$/;
 
 /**
- * Shows a validation message for a field using the browser's native constraint validation UI.
+ * Shows the first message of each field using the browser's native constraint validation UI.
  * <p>
- * Priority: the <code>{fieldName}_error</code> proxy element, then the rendered field elements, then a single 1px
- * anchor input when no element of the field is rendered (hidden input, or inside a <code>display:none</code>
- * container). The anchor is placed after the outermost non-rendered ancestor inside the form so that it is rendered
+ * Priority: the <code>{fieldName}_error</code> proxy element, then the field elements that can show a bubble, then a single
+ * 1px anchor input when no element of the field can (hidden input, inside a <code>display:none</code> container or a closed
+ * <code>details</code>, <code>visibility:hidden</code>, or <code>readonly</code>). The anchor is placed after the outermost non-rendered ancestor inside the form so that it is rendered
  * and the browser can focus it. It carries the message as <code>aria-label</code> instead of being hidden from
  * assistive technology, and has no <code>name</code> so it is never submitted.
  * </p>
@@ -2095,43 +2141,66 @@ const DATE_TIME_TEXT = /^(\d{4})[-.]?(\d{2})[-.]?(\d{2})(?:[T ](\d{2}):(\d{2})(?
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 브라우저 기본 제약 검증 UI 로 필드의 오류 메시지를 표시합니다.
+ * 브라우저 기본 제약 검증 UI 로 필드마다 첫 오류 메시지를 표시합니다.
  * <p>
- * 우선순위: <code>{필드명}_error</code> 대리 요소 → 렌더링된 필드 요소 → 필드의 어떤 요소도 렌더링되지 않을 때(히든 입력칸, 또는
- * <code>display:none</code> 컨테이너 안) 1px 앵커 입력칸 하나. 앵커는 폼 안에서 렌더링되지 않는 가장 바깥 조상 바로 뒤에 두어 실제로 그려지고
+ * 우선순위: <code>{필드명}_error</code> 대리 요소 → 말풍선을 띄울 수 있는 필드 요소 → 그런 요소가 없을 때(히든 입력칸,
+ * <code>display:none</code> 컨테이너나 닫힌 <code>details</code> 안, <code>visibility:hidden</code>, <code>readonly</code>) 1px 앵커 입력칸 하나. 앵커는 폼 안에서 렌더링되지 않는 가장 바깥 조상 바로 뒤에 두어 실제로 그려지고
  * 브라우저가 초점을 줄 수 있게 합니다. 보조기술에서 숨기지 않고 메시지를 <code>aria-label</code>로 제공하며, <code>name</code>이 없어
  * 전송되지 않습니다.
  * </p>
  *
- * @function applyFieldError
+ * @function showNativeErrors
  * @param {HTMLFormElement} form - The form | 폼
- * @param {string} fieldName - Full field name | 전체 필드명
- * @param {NodeList|Array} fieldElements - Elements of the field | 필드 요소들
- * @param {string} message - The message to show | 표시할 메시지
+ * @param {Object} errors - Error object {fieldName: [messages]} | 에러 객체
+ * @param {Map<string, Element[]>} byName - Elements by name | 이름별 요소
  */
-const applyFieldError = (form, fieldName, fieldElements, message, byName) => {
-  const errorEl = byName
-    ? (byName.get(fieldName + '_error') || [])[0]
-    : form.querySelector(`[name="${cssAttr(fieldName + '_error')}"]`);
-  if (errorEl) {
-    if (typeof errorEl.setCustomValidity === 'function') {
-      errorEl.setCustomValidity(message);
-    } else {
-      errorEl.textContent = message;
+const showNativeErrors = (form, errors, byName) => {
+  // 표시할 곳을 먼저 모두 정한 뒤 화면을 바꾼다 — 측정과 변경을 번갈아 하면 필드마다 화면 배치를 다시 계산한다
+  const places = Object.entries(errors).map(([name, messages]) => ({ message: messages[0], ...errorPlace(form, name, byName) }));
+  const lastAnchors = new Map();
+  places.forEach(({ message, text, targets, host, linkTo }) => {
+    if (text) {
+      text.textContent = message;
+    } else if (targets) {
+      targets.forEach((el) => setNativeError(form, el, message));
+    } else if (host) {
+      const anchor = createAnchor(message, linkTo);
+      // Go after anchors already placed there so the bubble order follows the field order | 이미 놓인 앵커 뒤에 두어 말풍선 순서가 필드 순서를 따르도록 함
+      (lastAnchors.get(host) || host).insertAdjacentElement('afterend', anchor);
+      lastAnchors.set(host, anchor);
+      if (!anchorsByForm.has(form)) anchorsByForm.set(form, new Set());
+      anchorsByForm.get(form).add(anchor);
+      setNativeError(form, anchor, message);
     }
-    return;
+  });
+};
+
+/** 필드의 오류를 표시할 곳: 글자를 넣을 대리 요소(text), 말풍선을 띄울 요소들(targets), 앵커를 뒤에 둘 요소(host)와 연결할 폼 id(linkTo). 요소가 없으면 빈 객체 */
+const errorPlace = (form, fieldName, byName) => {
+  const proxy = (byName.get(fieldName + '_error') || [])[0];
+  if (proxy) return typeof proxy.setCustomValidity === 'function' ? { targets: [proxy] } : { text: proxy };
+
+  const elements = (byName.get(fieldName) || []).filter((el) => typeof el.setCustomValidity === 'function');
+  if (elements.length === 0) return {};
+  // readonly·disabled 요소(willValidate 가 false)는 그려져 있어도 브라우저가 말풍선을 띄우지 않는다
+  const targets = elements.filter((el) => el.willValidate !== false && !isNotRendered(el));
+  if (targets.length > 0) return { targets };
+
+  // Climb out of non-rendered containers (closed tab, accordion) so the anchor itself is rendered | 렌더링되지 않는 컨테이너(닫힌 탭·아코디언) 밖으로 올라가 앵커가 그려지도록 함
+  let host = elements[0];
+  while (host.parentElement && host.parentElement !== form && (isNotRendered(host.parentElement) || blocksChildren(host.parentElement))) {
+    host = host.parentElement;
   }
+  // 폼 밖의 입력칸 뒤에 두는 앵커는 form 속성으로 연결해야 폼이 말풍선을 띄운다. 이름이 id 인 입력칸이 있으면 form.id 가 그 요소라 속성으로 읽는다
+  const outside = typeof form.contains === 'function' && !form.contains(host);
+  return { host, linkTo: outside ? form.getAttribute('id') : null };
+};
 
-  const elements = Array.from(fieldElements).filter((el) => typeof el.setCustomValidity === 'function');
-  if (elements.length === 0) return;
+/** 자신은 보이지만 안에 둔 앵커는 보이지 않거나 비활성이 되는 컨테이너 */
+const blocksChildren = (el) => typeof el.matches === 'function' && el.matches('details:not([open]), fieldset:disabled');
 
-  const rendered = elements.filter((el) => !isNotRendered(el));
-  if (rendered.length > 0) {
-    rendered.forEach((el) => el.setCustomValidity(message));
-    return;
-  }
-
-  // No element of the field is rendered: one anchor per field (not per radio/checkbox) | 필드 요소가 하나도 렌더링되지 않음: 라디오/체크박스도 필드당 앵커 하나
+/** 1px 앵커 입력칸을 만든다: 필드당 하나(라디오/체크박스도) */
+const createAnchor = (message, linkTo) => {
   const dummy = document.createElement('input');
   dummy.type = 'text';
   dummy.tabIndex = -1;
@@ -2140,22 +2209,38 @@ const applyFieldError = (form, fieldName, fieldElements, message, byName) => {
   dummy.style.cssText =
     'position:absolute;width:1px;height:1px;opacity:0;' +
     'pointer-events:none;border:0;padding:0;margin:0;outline:none;';
+  if (linkTo) dummy.setAttribute('form', linkTo);
+  return dummy;
+};
 
-  // Climb out of non-rendered containers (closed tab, accordion) so the anchor itself is rendered | 렌더링되지 않는 컨테이너(닫힌 탭·아코디언) 밖으로 올라가 앵커가 그려지도록 함
-  let host = elements[0];
-  while (host.parentElement && host.parentElement !== form && isNotRendered(host.parentElement)) {
-    host = host.parentElement;
-  }
-  // Go after anchors already placed there so the bubble order follows the field order | 이미 놓인 앵커 뒤에 두어 말풍선 순서가 필드 순서를 따르도록 함
-  while (host.nextElementSibling && host.nextElementSibling.classList.contains('__s2_dummy_anchor__')) {
-    host = host.nextElementSibling;
-  }
-  host.insertAdjacentElement('afterend', dummy);
-  dummy.setCustomValidity(message);
+// 폼 → 임시 앵커들, 폼 → 이 라이브러리가 오류를 건 요소들
+const anchorsByForm = new WeakMap();
+const nativeErrorsByForm = new WeakMap();
+
+const removeAnchors = (form) => {
+  (anchorsByForm.get(form) || []).forEach((anchor) => anchor.remove());
+  anchorsByForm.delete(form);
+  // 행을 복제하면서 함께 복제된 앵커
+  form.querySelectorAll('.__s2_dummy_anchor__').forEach((anchor) => anchor.remove());
+};
+
+const setNativeError = (form, el, message) => {
+  el.setCustomValidity(message);
+  if (!message) return;
+  if (!nativeErrorsByForm.has(form)) nativeErrorsByForm.set(form, new Set());
+  nativeErrorsByForm.get(form).add(el);
+};
+
+/** 이 라이브러리가 건 브라우저 오류 상태를 모두 지운다(애플리케이션이 직접 건 오류는 그대로) */
+const clearNativeErrors = (form) => {
+  (nativeErrorsByForm.get(form) || []).forEach((el) => el.setCustomValidity(''));
+  nativeErrorsByForm.delete(form);
+  removeAnchors(form);
 };
 
 /**
- * Returns whether an element produces no box (hidden input or <code>display:none</code> itself or in an ancestor).
+ * Returns whether an element is not visible: it produces no box (hidden input or <code>display:none</code> itself or in an
+ * ancestor), is <code>visibility:hidden</code>, or is inside a closed <code>details</code>.
  * <p>
  * Uses <code>getClientRects()</code> rather than <code>offsetParent</code>, which is also null for rendered
  * <code>position:fixed</code> elements.
@@ -2164,7 +2249,8 @@ const applyFieldError = (form, fieldName, fieldElements, message, byName) => {
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 요소가 박스를 만들지 않는지(히든 입력칸, 또는 자신·조상이 <code>display:none</code>) 반환합니다.
+ * 요소가 보이지 않는지 반환합니다: 박스를 만들지 않거나(히든 입력칸, 또는 자신·조상이 <code>display:none</code>),
+ * <code>visibility:hidden</code> 이거나, 닫힌 <code>details</code> 안에 있는 경우.
  * <p>
  * 렌더링된 <code>position:fixed</code> 요소에서도 null 인 <code>offsetParent</code> 대신 <code>getClientRects()</code>를 씁니다.
  * </p>
@@ -2175,8 +2261,22 @@ const applyFieldError = (form, fieldName, fieldElements, message, byName) => {
  */
 const isNotRendered = (el) => {
   if (el.type === 'hidden') return true;
-  if (typeof el.getClientRects === 'function') return el.getClientRects().length === 0;
+  if (typeof el.getClientRects === 'function') {
+    if (el.getClientRects().length === 0) return true;
+    if (typeof getComputedStyle === 'function' && getComputedStyle(el).visibility !== 'visible') return true;
+    return isInClosedDetails(el);
+  }
   return !el.offsetParent;
+};
+
+// 닫힌 details 의 내용은 브라우저에 따라 박스가 있는 것으로 나온다. summary 안은 닫혀 있어도 보인다
+const isInClosedDetails = (el) => {
+  const closest = (from) => (from && typeof from.closest === 'function' ? from.closest('details:not([open])') : null);
+  for (let details = closest(el.parentElement); details; details = closest(details.parentElement)) {
+    const summary = details.querySelector(':scope > summary');
+    if (!summary || !summary.contains(el)) return true;
+  }
+  return false;
 };
 
 /**

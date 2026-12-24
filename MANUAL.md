@@ -845,12 +845,17 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
 - **Zero Frontend Dependencies**: Vanilla ES6 JavaScript without requiring external libraries (No jQuery/React/Vue lock-in).
 - **Auto-binding**: Automatically observes forms marked with `data-s2-rules` and handles validation on submit and real-time input.
 - **Submitting without validation (`formnovalidate`)**: if the clicked submit button has `formnovalidate`, the form is submitted without validation (same as HTML). Use it for buttons that only send the input to the server to re-render the form, such as step navigation or adding a row: `<button type="submit" name="action" value="add" formnovalidate>`.
+- **Which values are validated**: the values the browser would submit.
+  - Disabled inputs (also inside a disabled `fieldset`) are not submitted. If every input of a name is disabled, the field is treated like one that is not on the page: its rules, `REQUIRED` included, are skipped, and conditions and cross-field rules see no value. The server cannot know that the input was disabled and still validates the field, so give the rule a matching `when(...)` condition.
+  - Several inputs with the same name (hidden `ids`, repeated text inputs) and `<input type="file" multiple>` (file names) are lists, as in the server's `List` field.
+  - Inputs outside the form linked with `form="formId"` are included.
+  - Of the submit buttons, only the clicked one has a value, so a condition can refer to it (`when("action", "publish")`). When you call `validate` yourself, pass the button as the fourth argument: `S2Validator.validate(form, rules, data, event.submitter)`. Live validation runs without a clicked button.
 - **Hidden Input & Custom Widget Error Proxy (`{fieldName}_error`)**:
-  Hidden inputs (`<input type="hidden">`) or custom UI elements cannot display native browser tooltips. Adding a proxy element named `{fieldName}_error` (e.g., `<span id="termsAgreed_error" class="error"></span>`) enables `s2.validator.js` to automatically inject the error message text into it:
+  Hidden inputs (`<input type="hidden">`) or custom UI elements cannot display native browser tooltips. Adding a proxy element whose `name` attribute is `{fieldName}_error` (e.g., `<span name="termsAgreed_error" class="error"></span>`; an `id` is not looked up) enables `s2.validator.js` to automatically inject the error message text into it:
   ```html
   <input type="hidden" name="termsAgreed" value="" />
   <!-- Error message will be automatically populated here upon validation failure -->
-  <span id="termsAgreed_error" class="error-msg"></span>
+  <span name="termsAgreed_error" class="error-msg"></span>
   ```
 - **Manual AJAX / Fetch Validation**:
   ```javascript
@@ -862,7 +867,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   }
   ```
 - **Auto-Fallback for Hidden Fields**:
-  If no `{fieldName}_error` proxy is found and no element of the field is rendered (`type="hidden"`, or inside a `display:none` container such as a closed tab or accordion), S2Validator creates one temporary 1px transparent anchor so the browser can display a native tooltip instead of failing silently. The anchor is placed right after the hidden field, or after the outermost non-rendered container so that it is itself rendered. Radio/checkbox groups get one anchor per field. The anchor carries the message as `aria-label`, has no `name` (never submitted), and is removed on the next validation or user interaction. This applies to wildcard row fields (`items[].x`) as well.
+  If no `{fieldName}_error` proxy is found and no element of the field can show a tooltip (`type="hidden"`, `readonly`, `visibility:hidden`, or inside a `display:none` container or a closed `<details>`, such as a closed tab or accordion), S2Validator creates one temporary 1px transparent anchor so the browser can display a native tooltip instead of failing silently. The anchor is placed right after the hidden field, or after the outermost non-rendered container so that it is itself rendered. Radio/checkbox groups get one anchor per field. The anchor carries the message as `aria-label`, has no `name` (never submitted), and is removed on the next validation or user interaction. This applies to wildcard row fields (`items[].x`) as well.
 
 - **Custom Error Rendering (`setRenderer`)**:
   Instead of the browser's native bubbles, errors can be drawn the application's way (inline messages, toasts, a tab badge). While a renderer is set, native bubbles, `{fieldName}_error` proxies, and hidden-field anchors are not used, so messages for hidden fields appear wherever the renderer puts them. Renderer exceptions are logged and do not change the result: a form with errors is still not submitted. The renderer is global; `setRenderer(null)` restores the native UI.
@@ -873,8 +878,8 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   <script type="module">
     import { S2Validator } from '/s2-util/js/s2.validator.js';
 
-    // Built-in: adds `is-invalid` to invalid fields, writes the first message into [data-s2-error-for], focuses the first error
-    S2Validator.setRenderer(S2Validator.classRenderer()); // options: { invalidClass, messageAttribute, focus }
+    // Built-in: adds `is-invalid` and aria-invalid="true" to invalid fields, writes the first message into [data-s2-error-for], focuses the first error
+    S2Validator.setRenderer(S2Validator.classRenderer()); // options: { invalidClass, messageAttribute, focus }; invalidClass may be several classes: 'border-red ring'
 
     // Or a custom renderer (all methods optional)
     S2Validator.setRenderer({
@@ -893,7 +898,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   ```
 
 - **Form-free validation (`S2Validator.check(rules, data)`)**:
-  Validates plain data without a `<form>`, for apps that render from state (React, Vue) or before sending JSON. It uses the same judgment engine as form validation and accepts nested data (`{ items: [{ qty: 0 }] }`) and flat keys (`{ 'items[0].qty': 0 }`). A field missing from the data is judged as empty, like on the server, and nothing under a missing object or row is validated. Nothing is displayed.
+  Validates plain data without a `<form>`, for apps that render from state (React, Vue) or before sending JSON. It uses the same judgment engine as form validation and accepts nested data (`{ items: [{ qty: 0 }] }`) and flat keys (`{ 'items[0].qty': 0 }`). A field missing from the data is judged as empty, like on the server, and nothing under a missing object or row is validated. Only plain objects and arrays are expanded, so convert class instances first (`{ ...instance }`, at each level). Nothing is displayed.
   ```js
   const errors = S2Validator.check(rulesJson, { name: '', items: [{ qty: 0 }] });
   // { name: ['...is required.'], 'items[0].qty': ['...'] }

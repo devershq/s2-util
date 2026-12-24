@@ -13,13 +13,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Browser error display for hidden / non-rendered fields (s2.validator.js {@code applyFieldError}) on a fake DOM
+ * Browser error display for hidden / non-rendered fields (s2.validator.js {@code showNativeErrors}) on a fake DOM
  * that models the parent chain, rendering ({@code getClientRects}) and anchor insertion.
  *
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 히든·비표시 필드의 브라우저 오류 표시(s2.validator.js {@code applyFieldError})를 부모 체인, 렌더링 여부({@code getClientRects}),
+ * 히든·비표시 필드의 브라우저 오류 표시(s2.validator.js {@code showNativeErrors})를 부모 체인, 렌더링 여부({@code getClientRects}),
  * 앵커 삽입을 흉내 낸 가짜 DOM 에서 확인합니다.
  */
 public class HiddenFieldAnchorTest {
@@ -171,5 +171,22 @@ public class HiddenFieldAnchorTest {
                 })()
                 """.formatted(REQUIRED_RULES.formatted("items[].id")));
         Assertions.assertEquals(1, r.getMember("anchors").asInt());
+    }
+
+    @Test
+    void renderedFieldThatCannotShowABubbleGetsAnAnchor() {
+        // readonly 등 willValidate 가 false 인 입력칸은 보여도 브라우저가 말풍선을 띄우지 않아 제출만 막혔다
+        Value r = run("""
+                (() => {
+                  const form = new HTMLFormElement();
+                  const el = makeEl({ name: 'a', parentElement: form, willValidate: false });
+                  form.elements.push(el);
+                  __S2Validator.validate(form, '%s');
+                  return { validity: el.validity, anchors: __inserted.length, message: __inserted[0]?.validity ?? '' };
+                })()
+                """.formatted(REQUIRED_RULES.formatted("a")));
+        Assertions.assertEquals("", r.getMember("validity").asString());
+        Assertions.assertEquals(1, r.getMember("anchors").asInt());
+        Assertions.assertEquals("MSG", r.getMember("message").asString());
     }
 }

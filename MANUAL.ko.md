@@ -844,12 +844,17 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
 - **프론트엔드 무의존성**: 순수 바닐라 ES6 자바스크립트로 구현되어 React, Vue, jQuery 등 특정 프레임워크에 종속되지 않습니다.
 - **자동 바인딩 및 실시간 초기화**: `data-s2-rules` 속성이 부여된 모든 폼을 자동 감지(`MutationObserver`)하여 제출 시 검증하고, 입력(`input`/`change`) 시 즉시 오류를 리셋합니다.
 - **검증 없이 보내는 버튼(`formnovalidate`)**: 누른 제출 버튼에 `formnovalidate` 가 있으면 검증하지 않고 제출합니다(HTML 표준과 같음). 단계 이동·목록 행 더하기처럼 입력을 서버로 보내 화면만 다시 그리는 버튼에 씁니다: `<button type="submit" name="action" value="add" formnovalidate>`.
+- **검증하는 값**: 브라우저가 실제로 보내는 값입니다.
+  - 비활성(`disabled`) 입력칸(비활성 `fieldset` 안 포함)은 전송되지 않습니다. 같은 이름의 입력칸이 모두 비활성이면 화면에 없는 필드로 보아 `REQUIRED` 를 포함한 규칙을 건너뛰고, 조건과 교차 필드 규칙에서는 값이 없는 것으로 봅니다. 서버는 입력칸이 비활성이었는지 알 수 없어 그대로 검증하므로, 규칙에 같은 뜻의 `when(...)` 조건을 붙이십시오.
+  - 같은 이름의 입력칸 여러 개(히든 `ids`, 반복되는 텍스트 입력칸)와 `<input type="file" multiple>`(파일 이름)은 서버의 `List` 필드처럼 목록입니다.
+  - `form="폼id"` 로 연결된 폼 밖의 입력칸도 포함합니다.
+  - 제출 버튼은 누른 것만 값이 있으므로 조건에서 참조할 수 있습니다(`when("action", "publish")`). `validate` 를 직접 호출할 때는 버튼을 네 번째 인자로 넘기십시오: `S2Validator.validate(form, rules, data, event.submitter)`. 실시간 검증에는 누른 버튼이 없습니다.
 - **히든 필드 및 커스텀 위젯 에러 프록시 (`{fieldName}_error`)**:
-  숨김 입력 필드(`<input type="hidden">`)나 커스텀 드롭다운 등 브라우저 네이티브 툴팁을 띄울 수 없는 요소는 `{fieldName}_error`라는 ID나 이름을 가진 태그(`span`, `div` 등)를 선언해두면 `s2.validator.js`가 해당 위치에 오류 메시지를 자동으로 렌더링합니다:
+  숨김 입력 필드(`<input type="hidden">`)나 커스텀 드롭다운 등 브라우저 네이티브 툴팁을 띄울 수 없는 요소는 `name` 속성이 `{fieldName}_error`인 태그(`span`, `div` 등. `id`로는 찾지 않음)를 선언해두면 `s2.validator.js`가 해당 위치에 오류 메시지를 자동으로 렌더링합니다:
   ```html
   <input type="hidden" name="termsAgreed" value="" />
   <!-- 검증 실패 시 오류 메시지가 이곳에 자동 출력됩니다 -->
-  <span id="termsAgreed_error" class="error-msg"></span>
+  <span name="termsAgreed_error" class="error-msg"></span>
   ```
 - **수동 AJAX / Fetch 검증**:
   ```javascript
@@ -861,7 +866,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   }
   ```
 - **히든 필드 자동 Fallback**:
-  `{fieldName}_error` 프록시가 없고 필드의 어떤 요소도 렌더링되지 않는 경우(`type="hidden"`, 또는 닫힌 탭·아코디언 같은 `display:none` 컨테이너 안), S2Validator가 1px 투명 앵커 하나를 임시로 만들어 브라우저 네이티브 툴팁이 표시되도록 합니다 (폼 먹통 방지). 앵커는 히든 필드 바로 뒤, 또는 앵커 자신이 그려지도록 렌더링되지 않는 가장 바깥 컨테이너 바로 뒤에 둡니다. 라디오·체크박스 그룹은 필드당 앵커 하나입니다. 앵커는 메시지를 `aria-label`로 제공하고 `name`이 없어 전송되지 않으며, 다음 검증 시 또는 사용자 입력 시 자동으로 제거됩니다. 와일드카드 행 필드(`items[].x`)에도 적용됩니다.
+  `{fieldName}_error` 프록시가 없고 필드의 어떤 요소도 툴팁을 띄울 수 없는 경우(`type="hidden"`, `readonly`, `visibility:hidden`, 또는 닫힌 탭·아코디언 같은 `display:none` 컨테이너나 닫힌 `<details>` 안), S2Validator가 1px 투명 앵커 하나를 임시로 만들어 브라우저 네이티브 툴팁이 표시되도록 합니다 (폼 먹통 방지). 앵커는 히든 필드 바로 뒤, 또는 앵커 자신이 그려지도록 렌더링되지 않는 가장 바깥 컨테이너 바로 뒤에 둡니다. 라디오·체크박스 그룹은 필드당 앵커 하나입니다. 앵커는 메시지를 `aria-label`로 제공하고 `name`이 없어 전송되지 않으며, 다음 검증 시 또는 사용자 입력 시 자동으로 제거됩니다. 와일드카드 행 필드(`items[].x`)에도 적용됩니다.
 
 - **사용자 오류 표시 (`setRenderer`)**:
   브라우저 기본 말풍선 대신 애플리케이션 방식(입력칸 아래 문구, 토스트, 탭 표시 등)으로 오류를 그릴 수 있습니다. 렌더러가 설정되어 있으면 브라우저 말풍선, `{fieldName}_error` 대리 요소, 히든 필드 앵커를 쓰지 않으므로, 숨은 필드의 메시지도 렌더러가 정한 위치에 표시됩니다. 렌더러의 예외는 기록만 하고 결과를 바꾸지 않아 오류가 있는 폼은 여전히 제출되지 않습니다. 렌더러는 전역이며 `setRenderer(null)`로 기본 UI 로 돌아갑니다.
@@ -872,8 +877,8 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   <script type="module">
     import { S2Validator } from '/s2-util/js/s2.validator.js';
 
-    // 기본 제공: 오류 필드에 `is-invalid` 추가, [data-s2-error-for]에 첫 메시지 표시, 첫 오류 필드로 초점 이동
-    S2Validator.setRenderer(S2Validator.classRenderer()); // 옵션: { invalidClass, messageAttribute, focus }
+    // 기본 제공: 오류 필드에 `is-invalid` 와 aria-invalid="true" 추가, [data-s2-error-for]에 첫 메시지 표시, 첫 오류 필드로 초점 이동
+    S2Validator.setRenderer(S2Validator.classRenderer()); // 옵션: { invalidClass, messageAttribute, focus }. invalidClass 는 여러 클래스도 가능: 'border-red ring'
 
     // 또는 직접 구현 (모든 메서드 선택)
     S2Validator.setRenderer({
@@ -892,7 +897,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   ```
 
 - **폼 없는 검증 (`S2Validator.check(rules, data)`)**:
-  `<form>` 없이 일반 데이터를 검증합니다. React·Vue 처럼 상태로 화면을 그리거나 JSON 을 보내기 전에 씁니다. 폼 검증과 같은 판정 엔진을 쓰며, 중첩 데이터(`{ items: [{ qty: 0 }] }`)와 펼친 키(`{ 'items[0].qty': 0 }`)를 모두 받습니다. 데이터에 없는 필드는 서버처럼 빈 값으로 판정하고, 없는 객체·행 아래는 검증하지 않습니다. 화면에는 아무것도 표시하지 않습니다.
+  `<form>` 없이 일반 데이터를 검증합니다. React·Vue 처럼 상태로 화면을 그리거나 JSON 을 보내기 전에 씁니다. 폼 검증과 같은 판정 엔진을 쓰며, 중첩 데이터(`{ items: [{ qty: 0 }] }`)와 펼친 키(`{ 'items[0].qty': 0 }`)를 모두 받습니다. 데이터에 없는 필드는 서버처럼 빈 값으로 판정하고, 없는 객체·행 아래는 검증하지 않습니다. 일반 객체와 배열만 펼치므로 클래스 인스턴스는 먼저 일반 객체로 바꾸십시오(단계마다 `{ ...instance }`). 화면에는 아무것도 표시하지 않습니다.
   ```js
   const errors = S2Validator.check(rulesJson, { name: '', items: [{ qty: 0 }] });
   // { name: ['이름은 필수 입력 항목입니다.'], 'items[0].qty': ['수량은 최소 1 이상 입력해야 합니다.'] }
