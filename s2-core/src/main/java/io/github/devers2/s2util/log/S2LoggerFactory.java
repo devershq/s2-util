@@ -46,7 +46,9 @@ public interface S2LoggerFactory {
      * @param clazz The class to get the logger for | 로거를 획득할 클래스
      * @return The S2Logger instance | S2Logger 인스턴스
      */
-    public <T> S2Logger getLogger(Class<T> clazz);
+    default <T> S2Logger getLogger(Class<T> clazz) {
+        return getLogger(clazz.getName());
+    }
 
     /**
      * Retrieves an S2Logger for the specified name.

@@ -2,6 +2,7 @@ package io.github.devers2.s2util.json;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -9,9 +10,14 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.Test;
 
@@ -214,5 +220,89 @@ class S2JsonMappingFixesTest {
         assertEquals("a", list.get(0).owners.get(0).name);
         assertEquals(2, list.get(1).amount);
         assertNull(list.get(1).owners);
+    }
+
+    public record Price(BigDecimal amount) {
+    }
+
+    public record Id(Long id) {
+    }
+
+    public record Any(Object v, Number n) {
+    }
+
+    /** 소수는 double 을 거치지 않고 적힌 값 그대로 BigDecimal·Long 이 된다. 타입이 없는 자리는 parse() 와 같은 Double */
+    @Test
+    void decimalsReachBigDecimalAndLongFieldsUnchanged() {
+        Price price = new Price(new BigDecimal("12345678901234567.89"));
+        assertEquals(price, S2JsonUtil.fromJson(S2JsonUtil.toJson(price), Price.class));
+        assertEquals(new BigDecimal("10.10"), S2JsonUtil.fromJson("{\"amount\":10.10}", Price.class).amount());
+        assertEquals(List.of(new BigDecimal("1.10")), S2JsonUtil.fromJsonList("[1.10]", BigDecimal.class));
+        assertEquals(9007199254740993L, S2JsonUtil.fromJson("{\"id\":9007199254740993.0}", Id.class).id());
+
+        Any any = S2JsonUtil.fromJson("{\"v\":{\"a\":[1.10,2]},\"n\":-0.0}", Any.class);
+        assertEquals(Map.of("a", List.of(1.1, 2L)), any.v());
+        assertEquals(-0.0d, any.n());
+        assertEquals(new BigDecimal("1.10"),
+                S2JsonUtil.fromJson("{\"v\":1.10}", Any.class, Feature.USE_BIG_DECIMAL_FOR_FLOATS).v());
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson("{\"v\":1e400}", Any.class));
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson("{\"amount\":1e99999999}", Price.class));
+    }
+
+    /** 넘겨받은 트리는 바꾸지 않는다. */
+    @Test
+    void convertLeavesTheGivenTreeAlone() {
+        Map<String, Object> tree = new HashMap<>(Map.of("v", new ArrayList<>(List.of(new BigDecimal("1.10")))));
+        assertEquals(List.of(new BigDecimal("1.10")), S2JsonUtil.convert(tree, Any.class).v());
+        assertEquals(List.of(new BigDecimal("1.10")), tree.get("v"));
+    }
+
+    public record Loc(Locale locale) {
+    }
+
+    @Test
+    void localeIsReadFromBothNotationsAndNeverSilentlyEmpty() {
+        for (Locale locale : List.of(Locale.KOREA, Locale.ROOT, new Locale("ja", "JP", "JP"), Locale.forLanguageTag("zh-Hant-TW"))) {
+            assertEquals(locale, S2JsonUtil.fromJson(S2JsonUtil.toJson(new Loc(locale)), Loc.class).locale());
+        }
+        assertEquals(Locale.KOREA, S2JsonUtil.fromJson("{\"locale\":\"ko_KR\"}", Loc.class).locale());
+        assertEquals(Locale.ROOT, S2JsonUtil.fromJson("{\"locale\":\"\"}", Loc.class).locale());
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson("{\"locale\":\"한국어\"}", Loc.class));
+    }
+
+    public record Numbers(float f, Date at) {
+    }
+
+    @Test
+    void numbersThatDoNotFitAreRejectedAndTheLimitsAreNot() {
+        assertEquals(Float.MAX_VALUE, S2JsonUtil.fromJson(S2JsonUtil.toJson(new Numbers(Float.MAX_VALUE, null)), Numbers.class).f());
+        assertEquals(new Date(1), S2JsonUtil.fromJson("{\"at\":1}", Numbers.class).at());
+        for (String json : List.of("{\"f\":3.5e38}", "{\"at\":12345678901234567890}", "{\"at\":1.9}")) {
+            assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson(json, Numbers.class), json);
+        }
+    }
+
+    public static class Picky {
+        public ConcurrentHashMap<String, String> map;
+        public TreeSet<String> set;
+        public SortedSet<Object> mixed;
+    }
+
+    @Test
+    void valueRefusedByTheCollectionIsReportedWithItsPath() {
+        Map<String, String> paths = Map.of("{\"map\":{\"k\":null}}", "$.map.k", "{\"set\":[\"a\",null]}", "$.set[1]",
+                "{\"mixed\":[1,\"a\"]}", "$.mixed[1]");
+        paths.forEach((json, path) -> {
+            String message = assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson(json, Picky.class)).getMessage();
+            assertTrue(message.contains(path), message);
+        });
+    }
+
+    public record Opt(Optional<String> name, OptionalInt age) {
+    }
+
+    @Test
+    void missingOptionalComponentIsEmpty() {
+        assertEquals(new Opt(Optional.empty(), OptionalInt.empty()), S2JsonUtil.fromJson("{}", Opt.class));
     }
 }

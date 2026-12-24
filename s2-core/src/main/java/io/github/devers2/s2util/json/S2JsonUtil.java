@@ -378,7 +378,7 @@ public final class S2JsonUtil {
      * }</pre>
      */
     public static <T> T fromJson(String json, Class<T> type, Feature... features) {
-        return convert(parse(json, features), type);
+        return convert(parseExact(json, features), type, keepsBigDecimal(features));
     }
 
     /**
@@ -398,9 +398,13 @@ public final class S2JsonUtil {
      */
     @SuppressWarnings("unchecked")
     public static <T> List<T> fromJsonList(String json, Class<T> elementType, Feature... features) {
-        List<Object> array = parseArray(json, features);
+        Object tree = parseExact(json, features);
+        if (!(tree instanceof List)) {
+            throw new S2JsonException("Expected a JSON array but was " + describe(tree));
+        }
+        List<Object> array = (List<Object>) tree;
         List<T> result = new ArrayList<>(array.size());
-        Mapper mapper = new Mapper();
+        Mapper mapper = new Mapper(!keepsBigDecimal(features));
         for (int i = 0; i < array.size(); i++) {
             mapper.path.push(i);
             T element;
@@ -431,13 +435,30 @@ public final class S2JsonUtil {
      * @return The mapped value | 매핑한 값
      * @throws S2JsonException If mapping fails | 매핑 실패 시
      */
-    @SuppressWarnings("unchecked")
     public static <T> T convert(Object value, Class<T> type) {
+        return convert(value, type, true);
+    }
+
+    private static boolean keepsBigDecimal(Feature[] features) {
+        return Feature.USE_BIG_DECIMAL_FOR_FLOATS.in(Feature.flags(features));
+    }
+
+    private static Object parseExact(String json, Feature[] features) {
+        if (json == null) {
+            throw new IllegalArgumentException("json must not be null");
+        }
+        Parser parser = new Parser(json, Feature.flags(features));
+        parser.exactDecimals = true;
+        return parser.parseDocument();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T convert(Object value, Class<T> type, boolean keepBigDecimal) {
         if (type == null) {
             throw new IllegalArgumentException("type must not be null");
         }
         try {
-            return (T) new Mapper().convert(value, type, 0);
+            return (T) new Mapper(!keepBigDecimal).convert(value, type, 0);
         } catch (S2JsonException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -587,10 +608,8 @@ public final class S2JsonUtil {
 
         /** Calls {@code first()} then {@code second()} on its result; null when {@code first} does not exist. | first() 결과에 second() 호출. first 가 없으면 null */
         private Object invokeNoArg(Object target, String first, String second) {
-            java.lang.reflect.Method method;
-            try {
-                method = target.getClass().getMethod(first);
-            } catch (NoSuchMethodException e) {
+            java.lang.reflect.Method method = findNoArg(target.getClass(), first);
+            if (method == null) {
                 return null;
             }
             try {
@@ -605,6 +624,18 @@ public final class S2JsonUtil {
             } catch (ReflectiveOperationException | RuntimeException e) {
                 throw new S2JsonException("Cannot unwrap proxy " + target.getClass().getName() + " at " + pathOf(path), e);
             }
+        }
+
+        /** 인자 없는 공개 메서드. JDK 프록시 클래스는 열리지 않은 모듈에 있어, 구현한 인터페이스에서 찾아야 부를 수 있다 */
+        private static java.lang.reflect.Method findNoArg(Class<?> type, String name) {
+            for (Class<?> owner : java.lang.reflect.Proxy.isProxyClass(type) ? type.getInterfaces() : new Class<?>[] { type }) {
+                try {
+                    return owner.getMethod(name);
+                } catch (NoSuchMethodException e) {
+                    // 다음 인터페이스에서 찾는다
+                }
+            }
+            return null;
         }
 
         private void writeMap(StringBuilder sb, Map<?, ?> map, int depth) {
@@ -793,6 +824,8 @@ public final class S2JsonUtil {
         private final int flags;
         private int pos;
         private int depth;
+        /** 매핑용 — 소수를 BigDecimal 로 읽어 BigDecimal·Long 필드가 반올림되지 않게 한다 */
+        private boolean exactDecimals;
 
         Parser(String json, int flags) {
             this.json = json;
@@ -1160,7 +1193,7 @@ public final class S2JsonUtil {
                 if (Double.isInfinite(d)) {
                     throw error("Number out of double range (use USE_BIG_DECIMAL_FOR_FLOATS)");
                 }
-                return d;
+                return exactDecimals && d != 0 ? (Number) new BigDecimal(text) : (Number) d;
             } catch (NumberFormatException e) {
                 throw new S2JsonException("Invalid number", start, e);
             }
@@ -1277,15 +1310,48 @@ public final class S2JsonUtil {
         STRING_TYPES.put(ZoneOffset.class, ZoneOffset::of);
         STRING_TYPES.put(UUID.class, UUID::fromString);
         STRING_TYPES.put(URI.class, URI::create);
-        STRING_TYPES.put(Locale.class, Locale::forLanguageTag);
+        STRING_TYPES.put(Locale.class, S2JsonUtil::parseLocale);
         // java.sql 날짜 타입: 쓰기와 같은 형식(날짜, 시각, ISO 시각)으로 읽음
         STRING_TYPES.put(java.sql.Date.class, s -> java.sql.Date.valueOf(LocalDate.parse(s)));
         STRING_TYPES.put(java.sql.Time.class, s -> java.sql.Time.valueOf(LocalTime.parse(s)));
         STRING_TYPES.put(java.sql.Timestamp.class, s -> java.sql.Timestamp.from(Instant.parse(s)));
     }
 
+    /** 언어 태그({@code ko-KR})와 {@link Locale#toString()} 형식({@code ko_KR})을 읽는다. forLanguageTag 는 틀린 태그에 빈 로케일을 준다 */
+    private static Locale parseLocale(String text) {
+        String tag = text.replace('_', '-');
+        Locale locale = Locale.forLanguageTag(tag);
+        if (!tag.isEmpty() && !tag.equalsIgnoreCase(locale.toLanguageTag())) {
+            new Locale.Builder().setLanguageTag(tag); // 형식이 틀리면 IllformedLocaleException
+        }
+        return locale;
+    }
+
     private static final class Mapper {
         private final Deque<Object> path = new ArrayDeque<>();
+        /** 타입이 없는 자리(Object·Number)의 BigDecimal 을 parse() 와 같은 Double 로 되돌릴지 */
+        private final boolean untypedDoubles;
+
+        Mapper(boolean untypedDoubles) {
+            this.untypedDoubles = untypedDoubles;
+        }
+
+        /** 파서가 만든 트리(이 매핑만 쓰는 객체)의 BigDecimal 을 제자리에서 Double 로 바꾼다 */
+        @SuppressWarnings("unchecked")
+        private Object untyped(Object node) {
+            if (!untypedDoubles) {
+                return node;
+            }
+            if (node instanceof BigDecimal big) {
+                return big.doubleValue(); // 파서가 double 범위를 이미 확인함
+            }
+            if (node instanceof Map<?, ?> map) {
+                ((Map<Object, Object>) map).replaceAll((k, v) -> untyped(v));
+            } else if (node instanceof List<?> list) {
+                ((List<Object>) list).replaceAll(this::untyped);
+            }
+            return node;
+        }
 
         private S2JsonException error(String message) {
             return new S2JsonException(message + " at " + pathOf(path));
@@ -1316,7 +1382,7 @@ public final class S2JsonUtil {
                         + "; map to a class that binds it (e.g. class UserPage extends Page<User>)");
             }
             if (raw == Object.class) {
-                return node;
+                return untyped(node);
             }
             if (raw == String.class || raw == CharSequence.class) {
                 return expect(node, String.class, raw);
@@ -1351,7 +1417,7 @@ public final class S2JsonUtil {
             }
             if (raw == Date.class) {
                 if (node instanceof Number n) {
-                    return new Date(n.longValue());
+                    return new Date((Long) toNumber(n, Long.class));
                 }
                 return Date.from((Instant) parseString(expect(node, String.class, raw), Instant.class, Instant::parse));
             }
@@ -1404,7 +1470,7 @@ public final class S2JsonUtil {
 
         private Object toNumber(Number number, Class<?> target) {
             if (target == Number.class) {
-                return number;
+                return untyped(number);
             }
             if (target == Double.class || target == Float.class) {
                 double d = number.doubleValue();
@@ -1412,7 +1478,7 @@ public final class S2JsonUtil {
                 if (sourceFinite && !Double.isFinite(d)) {
                     throw error("Number " + brief(number) + " is out of double range");
                 }
-                if (target == Float.class && Double.isFinite(d) && Math.abs(d) > Float.MAX_VALUE) {
+                if (target == Float.class && Double.isFinite(d) && Float.isInfinite((float) d)) {
                     throw error("Number " + brief(number) + " is out of float range");
                 }
                 return target == Double.class ? (Object) d : (Object) (float) d;
@@ -1495,7 +1561,11 @@ public final class S2JsonUtil {
                 if (element == null && result instanceof ArrayDeque) {
                     throw error("null element is not allowed in " + raw.getSimpleName());
                 }
-                result.add(element);
+                try {
+                    result.add(element);
+                } catch (RuntimeException e) { // null·비교할 수 없는 값을 거부하는 컬렉션
+                    throw new S2JsonException("Cannot add element to " + raw.getSimpleName() + " at " + pathOf(path), e);
+                }
                 path.pop();
             }
             return result;
@@ -1519,7 +1589,13 @@ public final class S2JsonUtil {
             for (Map.Entry<?, ?> entry : node.entrySet()) {
                 String key = String.valueOf(entry.getKey());
                 path.push(key);
-                result.put(mapKey(key, keyType, keyClass), convert(entry.getValue(), valueType, depth + 1));
+                Object mapKey = mapKey(key, keyType, keyClass);
+                Object value = convert(entry.getValue(), valueType, depth + 1);
+                try {
+                    result.put(mapKey, value);
+                } catch (RuntimeException e) { // null 을 거부하는 Map(ConcurrentHashMap 등)
+                    throw new S2JsonException("Cannot put entry into " + raw.getSimpleName() + " at " + pathOf(path), e);
+                }
                 path.pop();
             }
             return result;
@@ -1798,7 +1874,8 @@ public final class S2JsonUtil {
     /** Proxy class per the s2-core convention ({@link io.github.devers2.s2util.core.S2Cache#getRealClass(Object)}), excluding lambdas | s2-core 규칙상 프록시 클래스 (람다 제외) */
     private static boolean isProxy(Class<?> type) {
         String name = type.getName();
-        return !type.isHidden() && (name.contains("$$") || name.contains("CGLIB") || name.contains("HibernateProxy"));
+        return java.lang.reflect.Proxy.isProxyClass(type)
+                || !type.isHidden() && (name.contains("$$") || name.contains("CGLIB") || name.contains("HibernateProxy"));
     }
 
     private static boolean isJavaTime(Class<?> type) {
@@ -1972,7 +2049,10 @@ public final class S2JsonUtil {
 
     private static Object defaultValue(Class<?> type) {
         if (!type.isPrimitive()) {
-            return null;
+            return type == Optional.class ? Optional.empty()
+                    : type == OptionalInt.class ? OptionalInt.empty()
+                            : type == OptionalLong.class ? OptionalLong.empty()
+                                    : type == OptionalDouble.class ? OptionalDouble.empty() : null;
         }
         if (type == boolean.class) {
             return false;

@@ -941,7 +941,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      *
      *          <pre>{@code
      * .bindOrderBy("orderByClause", pageable != null && pageable.getSort().isSorted(),
-     * () -> pageable.getSort().toString().replace(":", ""))
+     * () -> pageable.getSort().stream().map(o -> o.getProperty() + " " + o.getDirection()).collect(Collectors.joining(",")))
      * }</pre>
      */
     @Override
@@ -1055,7 +1055,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      *
      *          <pre>{@code
      * .limit(pageable != null && pageable.isPaged(),
-     * () -> (int) pageable.getOffset(),
+     * () -> Math.toIntExact(pageable.getOffset()),
      * () -> pageable.getPageSize())
      * }</pre>
      */
@@ -1119,7 +1119,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     private static Object applyLikeMode(Object rawValue, LikeMode likeMode) {
         Object value = unwrapOptional(rawValue); // bindClause 가 Optional 을 값으로 보므로 파라미터도 안의 값을 쓴다
         // StringBuilder 등 CharSequence 도 문자열로 보고 와일드카드를 붙인다
-        if (!(value instanceof CharSequence) || likeMode == null) {
+        if (value == null || likeMode == null || value instanceof Collection || value.getClass().isArray()) {
             return value;
         }
         String stringValue = value.toString();
@@ -1134,21 +1134,18 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      * 렌더링된 JPQL 이 이름 있는 파라미터 {@code :name} 을 쓰는지 본다(앞뒤가 식별자 문자면 다른 이름으로 본다).
      */
     private static boolean referencesParameter(String jpql, String name) {
-        int from = 0;
-        String token = ":" + name;
-        while (true) {
-            int i = jpql.indexOf(token, from);
-            if (i < 0) {
-                return false;
+        for (int i = jpql.indexOf(':'); i >= 0; i = jpql.indexOf(':', i + 1)) {
+            int start = i + 1;
+            while (start < jpql.length() && Character.isWhitespace(jpql.charAt(start))) {
+                start++;
             }
-            int after = i + token.length();
-            boolean startOk = i == 0 || !(Character.isJavaIdentifierPart(jpql.charAt(i - 1)) || jpql.charAt(i - 1) == ':');
-            boolean endOk = after >= jpql.length() || !Character.isJavaIdentifierPart(jpql.charAt(after));
-            if (startOk && endOk) {
+            int after = start + name.length();
+            if ((i == 0 || jpql.charAt(i - 1) != ':') && jpql.startsWith(name, start)
+                    && (after >= jpql.length() || !Character.isJavaIdentifierPart(jpql.charAt(after)))) {
                 return true;
             }
-            from = i + 1;
         }
+        return false;
     }
 
     /**

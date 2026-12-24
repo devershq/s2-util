@@ -56,11 +56,11 @@
 ### 수정
 
 - 값을 읽는 도중에 `S2Cache.invalidate(이름, 키)` 를 부르면, 바뀌기 전에 읽은 값이 캐시에 남던 문제. 로더가 `s2.cache.dynamic.max_wait_ms` 보다 오래 걸려 다른 스레드가 이어받은 경우도 포함합니다.
-- `S2Cache.resolve` 에 키 타입을 `int.class` 처럼 기본형으로 주면 항상 예외가 나던 문제.
+- `S2Cache.resolve` 에 키나 값 타입을 `int.class` 처럼 기본형으로 주면 항상 예외가 나던 문제.
 - 조건 필드의 컬렉션에 `null` 요소가 있으면 검증이 `NullPointerException` 으로 끝나던 문제.
 - `EQUALS_FIELD` 가 크기가 같은 다른 숫자 타입(`Integer` 와 `Long`)을 다르다고 보던 문제, `DATE` 가 `Instant` 값을 항상 거부하던 문제.
 - `NESTED`·`EACH` 하위 검증기의 람다가 던진 예외(`S2RuleExecutionException`)의 필드 경로에 상위 경로가 빠지던 문제(`zip` → `address.zip`).
-- 지수가 큰 짧은 숫자를 `BigInteger` 로 바꾸면 스레드를 오래 붙잡던 문제: `S2Util.cast("1e-99999999", BigInteger.class)` 는 약 20초, `cast("1e9999999", BigInteger.class)` 는 천만 자리 정수를 만들었습니다. `S2JsonUtil.convert`·`fromJson`(`USE_BIG_DECIMAL_FOR_FLOATS`)도 같았습니다. 이제 소수부가 남는 값은 바로 실패하고, `cast` 는 지수로 붙는 0 을 1,000개까지만 받습니다(지수 없이 적은 정수는 길이 제한 없음).
+- 지수가 큰 짧은 숫자를 `BigInteger` 로 바꾸면 스레드를 오래 붙잡던 문제: `S2Util.cast("1e-99999999", BigInteger.class)` 는 약 20초, `cast("1e9999999", BigInteger.class)` 는 천만 자리 정수를 만들었습니다. `S2JsonUtil.convert`·`fromJson`(`USE_BIG_DECIMAL_FOR_FLOATS`)도 같았습니다. 이제 소수부가 남는 값은 바로 실패하고, `cast` 는 지수로 붙는 0 을 1,000개까지만 받습니다(지수 없이 적은 정수는 1만 자까지).
 - `S2DateUtil.toMaxPrecisionTemporal` 이 문서에 적힌 `java.util.Date` 에 `null` 을 돌려주던 문제. 이제 `Date`·`Timestamp` 는 시스템 시간대의 `ZonedDateTime`, `java.sql.Date` 는 그날 0시, `java.sql.Time` 은 `LocalTime` 이 됩니다.
 - `S2JsonUtil.toJson` 이 짝 없는 서로게이트를 그대로 써서, JSON 을 UTF-8 로 보내면 `?` 가 되던 문제(이제 `\ud800` 으로 이스케이프).
 - `S2StringUtil.decodeUnicode` 가 전각 숫자를 16진수로 읽던 문제(`\u００４１` → `A`).
@@ -120,6 +120,17 @@
 - `NESTED`·`EACH` 에 검증기가 아닌 값(`.build()` 를 빠뜨린 체인 등)을 주면 조용히 무검증이던 것을 `IllegalArgumentException` 으로 알림. 와일드카드 필드의 컬렉션 이름 오타도 경고.
 - `S2BeanValidation`: 불리언 `@NotNull`·`@ConvertGroup` 이 Bean Validation 보다 엄격하던 문제, `serverOnly()` 에서 `Map` 값·중첩 목록의 `@Valid` 와 인터페이스 getter 의 제약이 빠지던 문제, 글과 섞인 메시지 키가 그대로 보이던 문제.
 - `fromJson`: 람다만 있는 필드(`"rules":[]`)가 필수로 바뀌던 문제. 비교 대상 라벨이 `#{키}` 일 때 오류 인자가 풀리지 않던 문제, `java.sql.Time` 의 날짜 비교가 예외를 던지던 문제.
+- `S2Util.setValue`·`S2Copier` 가 이름이 `set` + 대문자인 속성(`setNo`)을 빠뜨리던 문제, setter 의 파라미터가 필드보다 넓은 타입(`setTags(Collection)`·`setPhone(CharSequence)`)이면 setter 를 부르지 않고 필드에 직접 쓰거나 `false` 를 돌려주던 문제.
+- getter 가 없는 필드를 `S2Util.getValue`·`S2Copier` 로 읽으면 이름이 같은 `void` 메서드(`read()`·`cancel()`)를 실행해 원본 객체가 바뀌던 문제.
+- Hibernate 지연 로딩 프록시에서 setter 가 없는 속성을 `S2Util.setValue`·`S2Copier` 로 쓰면 `true` 를 돌려주면서 저장되지 않고, getter 가 없는 속성은 `null` 로 읽히던 문제. 이제 실제 엔티티에 읽고 쓰며, 세션이 닫혀 초기화할 수 없으면 `S2PropertyAccessException` 이 납니다.
+- **보안: 긴 숫자 글자를 숫자로 바꾸는 데(`S2Util.getValue(요청, "page", 1)`) 자릿수의 제곱만큼 걸리던 문제** — 200만 자에 약 38초. 이제 1만 자를 넘으면 변환 실패로 봅니다. `Float` 의 `0.1` 이 `BigDecimal` 에서 `0.10000000149011612` 가 되던 문제도 고쳤습니다.
+- 앱이 `S2ThreadUtil.getCommonExecutor()` 를 직접 닫으면(try-with-resources 등) 그 뒤로 계속 닫힌 실행기를 돌려줘, 작업이 거부되거나(가상 스레드) 조용히 버려지던(플랫폼 스레드) 문제. 이제 새로 만듭니다.
+- `S2LogManager.setLoggerFactory` 의 문서 예제가 컴파일되지 않던 문제. `S2LoggerFactory.getLogger(Class)` 가 기본 메서드가 되어 `name -> …` 람다로도 만들 수 있습니다.
+- `S2DateUtil.dateFormat` 이 문자열의 시각을 조용히 잘못 읽던 문제: 끝의 오프셋을 초·시각으로 읽음(`2024-01-05T10:20+09:00` → 10:20:09), 오전·오후를 무시함(`오후 3:30` → 03:30), 붙여 쓴 날짜 뒤의 한 자리 시(`20240105 1:30` → 13:00). 연도로 시작하지 않는 문자열(`24-01-05`·`10:30:05`)은 엉뚱한 날짜 대신 원래 값을 돌려줍니다. `Date`·`Timestamp` 에도 오프셋 패턴(`XXX`)을 쓸 수 있습니다.
+- `S2DateUtil.getValidatedOrMaximumDateString` 이 오프셋 패턴에서 예외를 던지던 문제. `formatRelativeTime` 이 10분·30분대의 첫 1분을 앞 단계("방금 전"·"10분 전")로 적던 문제.
+- `S2JsonUtil.fromJson` 이 `BigDecimal`·`Long` 필드의 소수를 `double` 로 읽어 값이 바뀌던 문제(`12345678901234567.89` → `12345678901234568`, `10.10` → `10.1`). 타입이 없는 자리(`Object`·`Map`)는 이전처럼 `Double` 입니다.
+- `S2JsonUtil`: 인터페이스로 만든 JDK 프록시를 `{}` 로 쓰던 문제(Spring AOP 는 실제 객체로 쓰고 그 밖에는 예외), JSON 에 없는 record 의 `Optional` 이 `null` 이던 문제(이제 empty), `"ko_KR"` 을 빈 `Locale` 로 읽던 문제, `Date` 필드가 소수나 `long` 을 넘는 숫자를 다른 날짜로 읽던 문제(이제 예외), `Float.MAX_VALUE` 를 다시 읽지 못하던 문제, 컬렉션이 거부한 값의 오류에 경로가 없던 문제.
+- `S2Jpql`: `LIKE:name`·`= : name` 처럼 콜론 앞을 붙이거나 뒤를 띄우면 `Supplier` 로 준 파라미터가 묶이지 않아 예외가 나던 문제(2.2.0 부터), `LikeMode` 를 준 숫자 값에 와일드카드를 붙이지 않아 검색 결과가 비던 문제.
 
 ## [2.2.0] - 2026-11-21
 

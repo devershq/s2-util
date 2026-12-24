@@ -105,9 +105,9 @@ List<Member> results = query.getResultList();
 ```java
 TypedQuery<Member> searchQuery = S2Jpql.from(entityManager)
     .type(Member.class)
-    .query("SELECT m FROM Member m WHERE m.name LIKE :name")
-    .bindClause("search_cond", "John", "AND m.name LIKE :name")
-        .bindParameter("name", "John", LikeMode.ANYWHERE)  // %John%
+    .query("SELECT m FROM Member m WHERE 1=1 {{=search_cond}}")
+    .bindClause("search_cond", name, "AND m.name LIKE :name")
+        .bindParameter("name", name, LikeMode.ANYWHERE)  // %John%
     .build();
 ```
 

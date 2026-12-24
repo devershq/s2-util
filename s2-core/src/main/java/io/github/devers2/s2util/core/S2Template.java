@@ -276,8 +276,8 @@ public class S2Template {
      *          </p>
      *
      *          <pre>{@code
-     * .bindWhen("order", pageable != null && pageable.isSorted(), () -> pageable.getSort().toString().replace(":", ""), "ORDER BY ", "")
-     * // Safely evaluates sort string only if pageable is not null and sorted
+     * .bindWhen("greeting", user != null && user.isActive(), () -> user.getName(), "Dear ", ",")
+     * // Safely evaluates the name only if user is not null and active
      * }</pre>
      */
     public S2Template bindWhen(String key, boolean condition, Supplier<?> contentSupplier, String prefix,
@@ -421,8 +421,8 @@ public class S2Template {
      *          </p>
      *
      *          <pre>{@code
-     * .bindWhen("order", pageable != null && pageable.isSorted(), () -> pageable.getSort().toString())
-     * // Safely skips getSort() if pageable is null
+     * .bindWhen("name", user != null && user.isActive(), () -> user.getName())
+     * // Safely skips getName() if user is null
      * }</pre>
      */
     public S2Template bindWhen(String key, boolean condition, Supplier<?> contentSupplier) {
@@ -646,8 +646,8 @@ public class S2Template {
      *          null일 가능성이 있는 객체로부터 내용을 추출할 때 유용합니다.
      *
      *          <pre>{@code
-     * .bindWhen("order", pageable, () -> pageable.getSort().toString())
-     * // Safe even if pageable is null
+     * .bindWhen("name", user, () -> user.getName())
+     * // Safe even if user is null
      * }</pre>
      */
     public S2Template bindWhen(String key, Object presence, Supplier<?> contentSupplier) {
@@ -861,7 +861,8 @@ public class S2Template {
      * Generates the final string based on bound data.
      * <p>
      * Logic for removing unsubstituted patterns, removing blank lines,
-     * cleaning trailing spaces per line, and trimming overall spaces is applied.
+     * cleaning trailing spaces per line, and trimming overall spaces is applied. Bound values are cleaned too: a blank
+     * line inside a value is removed.
      * </p>
      *
      * <p>
@@ -869,7 +870,8 @@ public class S2Template {
      * </p>
      * 바인딩된 데이터를 바탕으로 최종 문자열을 생성합니다.
      * <p>
-     * 미치환된 패턴 제거, 빈 줄 제거, 줄 끝 공백 정리 및 전체 앞뒤 공백 정리 로직이 적용됩니다.
+     * 미치환된 패턴 제거, 빈 줄 제거, 줄 끝 공백 정리 및 전체 앞뒤 공백 정리 로직이 적용됩니다. 바인딩한 값에도 적용되어 값 안의
+     * 빈 줄도 지워집니다.
      * </p>
      *
      * @return Final result string in cleaned form | 정리된 형태의 최종 결과 문자열

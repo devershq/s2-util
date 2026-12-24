@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -14,6 +15,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -115,6 +117,33 @@ class S2CacheConcurrentLoadTest {
         assertTrue(loads.get() <= 2, "loads=" + loads.get());
     }
 
+    /** 늦게 와서 아직 처음 기다리는 중인 스레드도 이어받은 쪽이 끝나면 그 결과를 쓴다(저마다 다시 읽지 않는다). */
+    @Test
+    void threads_that_came_later_share_the_result_of_the_successor() throws Exception {
+        AtomicInteger loads = new AtomicInteger();
+        CountDownLatch loading = new CountDownLatch(1);
+        CountDownLatch never = new CountDownLatch(1);
+        Function<String, Optional<String>> loader = k -> {
+            if (loads.incrementAndGet() == 1) {
+                loading.countDown();
+                await(never);
+            } else {
+                sleep(300);
+            }
+            return Optional.of("v");
+        };
+        pool.submit(() -> resolve("test-once-late", "k", loader));
+        await(loading);
+        Future<Optional<String>> successor = pool.submit(() -> resolve("test-once-late", "k", loader));
+        sleep(500);
+        List<Optional<String>> values = together(() -> resolve("test-once-late", "k", loader));
+        int loaded = loads.get();
+        never.countDown();
+        assertEquals(Optional.of("v"), successor.get());
+        assertTrue(values.stream().allMatch(Optional.of("v")::equals), values.toString());
+        assertEquals(2, loaded);
+    }
+
     /** 먼저 읽던 쪽이 느리게 실패해도 이어받은 쪽의 결과를 같이 쓴다. */
     @Test
     void slow_failure_does_not_wake_the_threads_waiting_for_the_successor() throws Exception {
@@ -140,14 +169,55 @@ class S2CacheConcurrentLoadTest {
     @Test
     void circular_loaders_fail_with_a_clear_message() {
         for (int i = 0; i < 2; i++) {
-            var e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> circular("a"));
+            var e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> circular("test-once-cycle", "a"));
             assertTrue(e.getMessage().contains("Circular loader") && e.getMessage().contains("test-once-cycle"), e.getMessage());
         }
         assertEquals(Optional.of("ok"), resolve("test-once-cycle", "a", k -> Optional.of("ok")));
     }
 
-    private static Optional<String> circular(String key) {
-        return resolve("test-once-cycle", key, k -> circular(k.equals("a") ? "b" : "a"));
+    private static Optional<String> circular(String cache, String key) {
+        return resolve(cache, key, k -> circular(cache, k.equals("a") ? "b" : "a"));
+    }
+
+    /** 두 스레드가 서로의 키에서 시작해도 끝없이 이어받지 않고 같은 예외로 끝난다. */
+    @Test
+    void circular_loaders_entered_from_both_ends_fail_too() throws Exception {
+        CountDownLatch both = new CountDownLatch(2);
+        Future<Optional<String>> a = pool.submit(() -> crossing("a", both));
+        Future<Optional<String>> b = pool.submit(() -> crossing("b", both));
+        assertTrue(failure(a).getMessage().contains("Circular loader"));
+        assertTrue(failure(b).getMessage().contains("Circular loader"));
+    }
+
+    private static Optional<String> crossing(String key, CountDownLatch both) {
+        return resolve("test-once-crossing", key, k -> {
+            both.countDown();
+            await(both);
+            return crossing(k.equals("a") ? "b" : "a", both);
+        });
+    }
+
+    /** 공용 풀의 스레드는 기다리는 동안 다른 작업을 대신 실행해 같은 키를 찾는 작업이 한 스택에 겹친다 — 순환으로 보지 않는다. */
+    @Test
+    void work_stealing_is_not_mistaken_for_a_circular_loader() {
+        for (int round = 0; round < 10; round++) {
+            String key = "k" + round;
+            Function<String, Optional<String>> loader = k -> Optional.of(CompletableFuture.supplyAsync(() -> {
+                sleep(5);
+                return "v";
+            }).join());
+            List<Optional<String>> values = CompletableFuture.supplyAsync(() -> IntStream.range(0, 100)
+                    .mapToObj(i -> CompletableFuture.supplyAsync(() -> resolve("test-once-steal", key, loader)))
+                    .toList().stream().map(CompletableFuture::join).toList()).join();
+            assertTrue(values.stream().allMatch(Optional.of("v")::equals));
+        }
+    }
+
+    @Test
+    void value_type_may_be_primitive() {
+        for (int i = 0; i < 2; i++) {
+            assertEquals(Optional.of(7), S2Cache.resolve("test-primitive-value", "k", String.class, int.class, 10, 0, k -> Optional.of(7)));
+        }
     }
 
     @Test

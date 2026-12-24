@@ -1044,10 +1044,10 @@ public class S2StringUtil {
     }
 
     /**
-     * 숫자 여부를 확인한다.(is Not a Number)
+     * 숫자가 아닌지 확인한다.(is Not a Number)
      *
      * @param number 문자열
-     * @return 숫자 여부
+     * @return 숫자가 아니면(비어 있어도) true, 숫자면 false
      */
     public static boolean isNaN(String number) {
         String trimmed = number == null ? "" : number.trim();

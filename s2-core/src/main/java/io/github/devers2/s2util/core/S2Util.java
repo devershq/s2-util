@@ -20,6 +20,10 @@
  */
 package io.github.devers2.s2util.core;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -415,7 +419,7 @@ public class S2Util {
         // Record는 필드명과 동일한 메서드를 가짐 (METHOD 타입 즉시 조회). 없으면 추가로 둔 getter(getFullName 등)를 아래에서 찾음
         if (clazz.isRecord()) {
             var accessor = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.METHOD);
-            if (accessor.isPresent()) {
+            if (accessor.isPresent() && returnsValue(accessor.get())) {
                 return accessor;
             }
         }
@@ -439,8 +443,61 @@ public class S2Util {
         // 그래도 없으면 필드명과 같은 메서드·필드 직접 접근(BOTH) — getter 모양 이름("is3d")의 필드도 읽는다
         if (methodHandle.isEmpty()) {
             methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.BOTH);
+            if (methodHandle.isPresent() && !returnsValue(methodHandle.get())) {
+                methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD);
+            }
+            if (S2Cache.isProxyClass(clazz)) {
+                methodHandle = methodHandle.map(S2Util::readRealObject);
+            }
         }
         return methodHandle;
+    }
+
+    /** 값을 돌려주는 메서드만 속성으로 본다 — 이름이 같다고 void 메서드(read(), cancel())를 부르면 읽기만 했는데 대상이 바뀐다 */
+    private static boolean returnsValue(MethodHandle handle) {
+        return handle.type().returnType() != void.class;
+    }
+
+    private static final MethodHandle REAL_OBJECT;
+    static {
+        try {
+            REAL_OBJECT = MethodHandles.lookup().findStatic(S2Util.class, "realObject", MethodType.methodType(Object.class, Object.class));
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    /** 프록시 클래스의 읽기 핸들을 {@link #realObject} 에서 읽게 바꾼다 */
+    private static MethodHandle readRealObject(MethodHandle handle) {
+        if (handle.type().parameterCount() != 1) {
+            return handle; // static 멤버 — 부르는 쪽이 속성이 아닌 것으로 처리한다
+        }
+        return MethodHandles.filterArguments(handle, 0,
+                REAL_OBJECT.asType(REAL_OBJECT.type().changeReturnType(handle.type().parameterType(0))));
+    }
+
+    /**
+     * Hibernate 프록시 뒤의 실제 엔티티(아니면 그대로). 프록시 자신의 필드는 비어 있어, 필드에 직접 쓰면 저장되지 않고 읽으면 null 이다.
+     * 초기화하므로 세션이 열려 있어야 한다. Hibernate 에 의존하지 않도록 이름으로 부른다.
+     */
+    private static Object realObject(Object target) throws Throwable {
+        if (!S2Cache.isProxyClass(target.getClass())) {
+            return target;
+        }
+        Method initializerMethod;
+        try {
+            initializerMethod = target.getClass().getMethod("getHibernateLazyInitializer");
+        } catch (NoSuchMethodException e) {
+            return target; // 다른 종류의 프록시(@Configuration 클래스 등)는 자기 필드에 값이 있다
+        }
+        try {
+            Object initializer = initializerMethod.invoke(target);
+            Method implementation = initializer.getClass().getMethod("getImplementation");
+            implementation.setAccessible(true);
+            return implementation.invoke(initializer);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
     }
 
     /**
@@ -681,6 +738,12 @@ public class S2Util {
             }
             Class<?> pType = (valueClass != null) ? valueClass : (value != null ? value.getClass() : Object.class);
 
+            // 이름이 setter 모양인 속성("setNo")의 setter 는 setSetNo 다. 없으면 setter 이름을 그대로 준 것으로 본다
+            Optional<MethodHandle> methodHandle = isSetter(fieldNameStr)
+                    ? S2Cache.getMethodHandle(new MethodKey(clazz, buildMethodName("set", fieldNameStr), fieldNameStr, new Class<?>[] { pType }),
+                            LookupType.METHOD)
+                    : Optional.empty();
+
             String setterName = toSetterName(fieldNameStr);
             // fieldNameStr을 MethodKey의 fieldName으로 전달해야 S2Cache의 "필드 타입 추론" 폴백이
             // 동작한다. 그렇지 않으면 value.getClass()(예: HashSet, ArrayList)가 세터의 선언된
@@ -689,12 +752,15 @@ public class S2Util {
             // declared field type" fallback — otherwise, whenever value.getClass() (e.g. HashSet,
             // ArrayList) doesn't exactly match the setter's declared parameter type (e.g. Set, List),
             // the lookup always fails.
-            var methodHandle = S2Cache.getMethodHandle(
-                    new MethodKey(clazz, setterName, fieldNameStr, new Class<?>[] { pType }),
-                    LookupType.METHOD);
+            if (methodHandle.isEmpty()) {
+                methodHandle = S2Cache.getMethodHandle(
+                        new MethodKey(clazz, setterName, fieldNameStr, new Class<?>[] { pType }),
+                        LookupType.METHOD);
+            }
 
-            // setterName과 fieldNameStr이 다를 때만 필드 직접 접근(BOTH) 시도
-            if (methodHandle.isEmpty() && !setterName.equals(fieldNameStr)) {
+            // setter 가 없으면 필드 직접 접근(BOTH) 시도
+            boolean fieldWrite = false;
+            if (methodHandle.isEmpty()) {
                 // 필드명과 같은 이름의 메서드(예: name(String))만 받는다 — BOTH 가 돌려주는 필드 읽기 핸들은 값을 쓸 수 없음
                 methodHandle = S2Cache.getMethodHandle(
                         new MethodKey(clazz, fieldNameStr, fieldNameStr, new Class<?>[] { pType }),
@@ -702,6 +768,7 @@ public class S2Util {
                 // 그래도 없으면 필드에 직접 쓴다(static·final 필드 제외)
                 if (methodHandle.isEmpty()) {
                     methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldNameStr), LookupType.FIELD_SETTER);
+                    fieldWrite = true;
                 }
             }
 
@@ -712,7 +779,7 @@ public class S2Util {
                     return false;
                 }
                 try {
-                    setter.invoke(finalTargetOrigin, value);
+                    setter.invoke(fieldWrite ? realObject(finalTargetOrigin) : finalTargetOrigin, value);
                 } catch (VirtualMachineError e) {
                     throw e;
                 } catch (Throwable e) {

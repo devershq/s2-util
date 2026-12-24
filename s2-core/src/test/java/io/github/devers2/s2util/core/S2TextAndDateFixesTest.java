@@ -10,7 +10,10 @@ import java.time.OffsetTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.Calendar;
+import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
@@ -64,6 +67,63 @@ class S2TextAndDateFixesTest {
         LocalDateTime noOffset = LocalDateTime.of(2024, 1, 2, 3, 4);
         assertEquals(noOffset.toString(), S2DateUtil.dateFormat(noOffset, "yyyy-MM-dd XXX"), "the original value as documented");
         assertThrows(IllegalArgumentException.class, () -> S2DateUtil.dateFormat("20240101", "bbbb"));
+    }
+
+    @Test
+    void dateFormatDoesNotReadZonesOrHalfDaysAsTime() {
+        String pattern = "yyyy-MM-dd HH:mm:ss";
+        Map<String, String> expected = new LinkedHashMap<>();
+        // 끝의 오프셋·지역은 시각이 아니다
+        expected.put("2024-01-05T10:20+09:00", "2024-01-05 10:20:00");
+        expected.put("2024-01-05T10:20-05:00", "2024-01-05 10:20:00");
+        expected.put("2024-01-05T10:20+09:00[Asia/Seoul]", "2024-01-05 10:20:00");
+        expected.put("2024-01-05 10:20 GMT+9", "2024-01-05 10:20:00");
+        expected.put("20240105T1020+0900", "2024-01-05 10:20:00");
+        expected.put("2024-01-05T10:20:30.123-05:00", "2024-01-05 10:20:30");
+        expected.put("2024-01-05+09:00", "2024-01-05 00:00:00");
+        expected.put("2024-01-05T10:20Z", "2024-01-05 10:20:00");
+        // '-' 는 날짜의 구분 기호이기도 하다
+        expected.put("2024-01-05", "2024-01-05 00:00:00");
+        expected.put("2024-01-05-10:30", "2024-01-05 10:30:00");
+        // 12시간 표기
+        expected.put("2024. 1. 5. 오후 3:30:00", "2024-01-05 15:30:00");
+        expected.put("2024. 1. 5. 오전 12:30:00", "2024-01-05 00:30:00");
+        expected.put("2024년 1월 5일 오후 12시 30분", "2024-01-05 12:30:00");
+        expected.put("2024-01-05 3:30 PM", "2024-01-05 15:30:00");
+        expected.put("2024-01-05 오후 15:30", "2024-01-05 15:30:00");
+        // 붙여 쓴 날짜 뒤의 한 자리 시
+        expected.put("20240105 1:30", "2024-01-05 01:30:00");
+        expected.put("2024-01-05 930", "2024-01-05 09:30:00");
+        // 연도로 시작하지 않거나 자리를 정할 수 없으면 원래 값
+        for (String unknown : List.of("24-01-05", "10:30:05", "240105 10:20", "05/01/2024", "2024-115", "2024-1-150")) {
+            expected.put(unknown, unknown);
+        }
+        expected.forEach((text, formatted) -> assertEquals(formatted, S2DateUtil.dateFormat(text, pattern), text));
+        assertEquals("2024-01-05", S2DateUtil.dateFormat(20240105.0, "yyyy-MM-dd"), "a number read as Double");
+        assertEquals("2024-01-05", S2DateUtil.dateFormat(20240105, "yyyy-MM-dd"));
+    }
+
+    @Test
+    void offsetPatternsWorkForDateAndForTheMaximumDate() {
+        String pattern = "yyyy-MM-dd'T'HH:mm:ssXXX";
+        TimeZone before = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
+        try {
+            assertEquals("1970-01-01T09:00:00+09:00", S2DateUtil.dateFormat(new Date(0), pattern));
+            assertEquals("1970-01-01T09:00:00+09:00", S2DateUtil.dateFormat(new java.sql.Timestamp(0), pattern));
+            assertEquals("2023-05-05T00:00:00+09:00",
+                    S2DateUtil.getValidatedOrMaximumDateString("2023-05-05T10:10:00+09:00", pattern, LocalDate.of(2024, 1, 1)));
+        } finally {
+            TimeZone.setDefault(before);
+        }
+    }
+
+    @Test
+    void relativeTimeBucketsStartAtTheExactMinute() {
+        LocalDateTime now = LocalDateTime.now();
+        assertEquals("10분 전", S2DateUtil.formatRelativeTime(now.minusMinutes(10), false));
+        assertEquals("30분 전", S2DateUtil.formatRelativeTime(now.minusMinutes(30), false));
+        assertEquals("방금 전", S2DateUtil.formatRelativeTime(now.minusMinutes(9), false));
     }
 
     @Test

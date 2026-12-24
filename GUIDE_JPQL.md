@@ -563,7 +563,7 @@ List<Product> results = S2Jpql.from(em)
 | Problem                  | Cause                    | Solution                                  |
 | ------------------------ | ------------------------ | ----------------------------------------- |
 | Placeholder not replaced | Typo in placeholder name | Check {{=placeholder_name}} spelling      |
-| Parameter null           | bindParameter not called | Always pair bindClause with bindParameter |
+| Unbound parameter error  | bindParameter not called | Always pair bindClause with bindParameter |
 | SQL Injection warning    | User input in clause     | Use hardcoded clause strings only         |
 | Unexpected query result  | Wrong condition logic    | Test condition evaluation separately      |
 | Pagination returns empty | Wrong offset/limit       | Verify page number and page size          |

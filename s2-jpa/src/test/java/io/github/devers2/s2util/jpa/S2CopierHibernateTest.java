@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,6 +15,7 @@ import java.util.Set;
 
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
@@ -22,6 +24,7 @@ import org.hibernate.jpa.HibernatePersistenceConfiguration;
 import org.junit.jupiter.api.Test;
 
 import io.github.devers2.s2util.core.S2Copier;
+import io.github.devers2.s2util.core.S2Util;
 
 /** DB 에서 읽은 엔티티(Hibernate 컬렉션)의 깊은 복사. s2-core 에는 Hibernate 가 없어 여기서 확인한다. */
 class S2CopierHibernateTest {
@@ -90,5 +93,60 @@ class S2CopierHibernateTest {
         assertEquals(Set.of("x"), copy.tags);
         assertNotSame(loaded.members.get(0), copy.members.get(0));
         assertSame(copy, copy.members.get(0).team, "자식의 부모는 원본이 아니라 복사한 대상");
+    }
+
+    @Entity(name = "LazyDept")
+    public static class Dept {
+        @Id
+        private Long id;
+        private String name;
+
+        public String readName() {
+            return name;
+        }
+    }
+
+    @Entity(name = "LazyStaff")
+    public static class Staff {
+        @Id
+        private Long id;
+        @ManyToOne(fetch = FetchType.LAZY)
+        private Dept dept;
+
+        public Dept getDept() {
+            return dept;
+        }
+    }
+
+    /** 지연 로딩 프록시의 필드는 비어 있다 — setter 가 없는 속성도 실제 엔티티에 써야 DB 에 저장된다. */
+    @Test
+    void fieldsOfALazyEntityAreReadAndSaved() {
+        try (var factory = new HibernatePersistenceConfiguration("s2-proxy-test").managedClasses(Dept.class, Staff.class)
+                .property("jakarta.persistence.jdbc.url", "jdbc:h2:mem:s2proxy")
+                .property("jakarta.persistence.schema-generation.database.action", "create")
+                .createEntityManagerFactory(); var em = factory.createEntityManager()) {
+            em.getTransaction().begin();
+            Dept dept = new Dept();
+            dept.id = 1L;
+            dept.name = "개발팀";
+            em.persist(dept);
+            Staff staff = new Staff();
+            staff.id = 2L;
+            staff.dept = dept;
+            em.persist(staff);
+            em.flush();
+            em.clear();
+
+            Dept lazy = em.find(Staff.class, 2L).getDept();
+            assertNotSame(Dept.class, lazy.getClass());
+            assertEquals("개발팀", S2Util.getValue(lazy, "name"));
+            assertEquals("개발팀", S2Copier.from(lazy).to(new HashMap<String, Object>()).get("name"));
+            assertTrue(S2Util.setValue(lazy, "name", "운영팀"));
+            assertEquals("운영팀", lazy.readName());
+            em.flush();
+            em.clear();
+            assertEquals("운영팀", em.find(Dept.class, 1L).readName());
+            em.getTransaction().rollback();
+        }
     }
 }

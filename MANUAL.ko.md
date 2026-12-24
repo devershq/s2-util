@@ -547,7 +547,7 @@ S2Util은 메시지 템플릿에 조사 하나만 지정하더라도(`{0|은}`, 
 ```
 
 지원 조사(하나만 지정하면 짝을 자동 선택): 은/는, 이/가, 을/를, 과/와, (으)로, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)랑.
-"이에요/예요"는 `{0|이에}요`로 씁니다(한마디 → 한마디예요, 멍석 → 멍석이에요). 끝 글자가 한글이 아니면 두 형태를 함께 붙입니다(`ABC은(는)`).
+"이에요/예요"는 `{0|이에}요`로 씁니다(한마디 → 한마디예요, 멍석 → 멍석이에요). 숫자는 읽는 소리로 고르고(3은, 2는), 그 밖에 한글이 아닌 글자로 끝나면 두 형태를 함께 붙입니다(`ABC은(는)`).
 
 ### 4-3. 사용자에게 보여 줄 예외 문구 (`S2Localizable`)
 
@@ -1043,6 +1043,7 @@ S2Util.setValue(user, "address.city", "대전");
   요청량을 통제할 수 없는 곳에는 `newExecutor(n, maxPending)` 을 쓰십시오. 실행 중 n개 + 대기 maxPending개가 차면 **제출하는 스레드가 기다립니다**(역압).
   작업 안에서 같은 실행기에 하위 작업을 넣고 결과를 기다리면 가득 찼을 때 교착 상태가 될 수 있으므로, 하위 작업은 다른 실행기에 넣으십시오.
 - DB 연결 풀·외부 API 처럼 한도가 있는 작업은 `getCommonExecutor()` 대신 `newExecutor(n[, maxPending])` 으로 동시 실행 수를 맞추십시오.
+- 공용 실행기는 애플리케이션 전체가 같이 씁니다. 직접 닫지 마십시오(try-with-resources 포함).
 - 공용 실행기(Java 17)는 대기열이 차면 제출한 스레드가 작업을 직접 실행합니다. 메모리는 안전하지만 제출한 쪽이 느려지고, 실행기가 종료된 뒤 들어온 작업은 실행되지 않고 버려집니다.
 
 **JVM 을 끄지 않는 재배포 (톰캣의 WAR 등)**
@@ -1065,7 +1066,7 @@ S2Util.setValue(user, "address.city", "대전");
 ### 9-4. 최적화된 문자열 유틸리티 (`S2StringUtil`)
 
 - **정규식 패턴 캐싱**: `S2StringUtil.replaceAll()`은 컴파일된 정규식 패턴을 캐싱하여 반복적인 `Pattern.compile()` 오버헤드를 제거합니다.
-- **입력 정제**: `S2StringUtil.sanitizeInput()`으로 제어문자 및 유해 입력을 정제합니다.
+- **입력 정제**: `S2StringUtil.sanitizeInput()`으로 제어 문자(줄바꿈·탭 포함)를 지웁니다. HTML·스크립트는 지우지 않으므로 XSS 방지에는 쓸 수 없습니다.
 - **조사 연산**: `S2StringUtil.appendJosa()`로 프로그램 코드에서 한국어 조사를 문맥에 맞게 덧붙입니다.
 
 ### 9-5. 경량 JSON (`S2JsonUtil`)
@@ -1091,7 +1092,7 @@ Object relaxed = S2JsonUtil.parse(text, Feature.ALLOW_JAVA_COMMENTS, Feature.ALL
 - 지원 타입(문자열, 숫자, 불리언, 열거형, `java.time`, `Date`, `UUID`, `URI`, `Locale`, `Optional`, 배열, 컬렉션, Map, record, POJO/DTO/VO)은 클래스 Javadoc 에 정리되어 있습니다. 매핑할 때 모르는 JSON 속성은 무시합니다.
 - **제네릭:** `T data` 같은 타입 변수는 `class UserPage extends Page<User>` 처럼 타입을 정한 상위 클래스나 `Page<User>` 필드·record 구성요소로 풉니다. 정해지지 않은 타입 변수에 값이 오면(`fromJson(json, Page.class)`) `S2JsonException` 이고, `Page<?>` 필드는 파싱한 값(Map 등)을 그대로 담습니다.
 - **DTO/VO 생성:** 인자 없는 생성자가 있으면 그것으로(private 도 가능), 없으면 불변 VO 로 보고 생성자 파라미터 이름과 JSON 키를 맞춰 만듭니다(`-parameters` 컴파일 필요. Spring Boot 와 s2-build-support 기본값). 생성자가 여럿이면 필드와 정확히 같은 파라미터를 가진 생성자를 씁니다.
-- **프록시:** Hibernate 지연 로딩 프록시와 Spring AOP 프록시는 실제 객체로 씁니다. 지연 로딩 엔티티는 이때 초기화되므로 세션(트랜잭션) 안에서 호출하십시오. 세션이 닫혔으면 예외입니다. Hibernate 바이트코드 강화 필드(`$$_hibernate_*`)는 제외합니다.
+- **프록시:** Hibernate 지연 로딩 프록시와 Spring AOP 프록시는 실제 객체로 씁니다. 지연 로딩 엔티티는 이때 초기화되므로 세션(트랜잭션) 안에서 호출하십시오. 세션이 닫혔으면 예외입니다. 그 밖의 프록시(인터페이스로 만든 JDK 프록시 등)는 실제 객체를 알 수 없어 예외이니 DTO 로 바꿔 넘기십시오. Hibernate 바이트코드 강화 필드(`$$_hibernate_*`)는 제외합니다.
 
 ---
 

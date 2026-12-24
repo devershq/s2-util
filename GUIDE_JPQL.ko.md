@@ -543,7 +543,7 @@ List<Product> results = S2Jpql.from(em)
 | 문제                   | 원인                   | 해결책                                      |
 | ---------------------- | ---------------------- | ------------------------------------------- |
 | 플레이스홀더 미교체    | 플레이스홀더 이름 오타 | {{=placeholder_name}} 철자 확인             |
-| 파라미터가 null        | bindParameter 미호출   | bindClause와 bindParameter를 항상 함께 호출 |
+| 파라미터 미바인딩 예외 | bindParameter 미호출   | bindClause와 bindParameter를 항상 함께 호출 |
 | SQL Injection 경고     | 절에 사용자 입력 포함  | 하드코딩된 절 문자열만 사용                 |
 | 예상치 못한 쿼리 결과  | 잘못된 조건 로직       | 조건 평가식을 개별 테스트                   |
 | 페이징 결과가 비어있음 | 잘못된 offset/limit    | 페이지 번호와 페이지 크기 검증              |

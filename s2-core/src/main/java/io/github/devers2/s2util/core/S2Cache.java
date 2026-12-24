@@ -27,6 +27,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,6 +37,7 @@ import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -245,6 +247,12 @@ public class S2Cache {
 
     /** 생성 함수가 같은 키를 다시 찾아도 되는 깊이. 넘으면 서로를 부르는 순환으로 보고 스택이 넘치기 전에 알린다 */
     private static final int MAX_LOADER_REENTRIES = 8;
+
+    /**
+     * ForkJoinPool 스레드의 한도. 공용 풀의 스레드는 {@code CompletableFuture.join()} 으로 기다리는 동안 다른 작업을 대신 실행해, 순환이
+     * 아니어도 같은 키를 찾는 작업이 한 스택에 겹친다. 그 작업이 실패하지 않도록 스택이 견디는 깊이 가까이로 크게 둔다
+     */
+    private static final int MAX_LOADER_REENTRIES_IN_FORK_JOIN = 300;
 
     private static final String RESOURCE_BUNDLE_CACHE_NAME = "s2.cache.resource_bundle";
 
@@ -478,23 +486,70 @@ public class S2Cache {
 
     /** 한 스레드가 읽고 있는 값 — 같은 키를 찾는 다른 스레드가 기다렸다가 같이 쓴다 */
     private static final class InFlightLoad<V> {
-        final Thread owner = Thread.currentThread();
-        /** 맵의 락이 아니라 이것으로 기다린다 — 같은 버킷의 다른 키를 막지 않고, 가상 스레드도 묶이지 않는다 */
-        final CountDownLatch done;
+        /** 이어받은 쪽과 같이 쓴다 — 누가 먼저 끝나든 기다리던 스레드가 모두 그 결과를 받는다 */
+        final LoadResult<V> result;
         /** 읽기 시작할 때의 {@link DynamicCacheEntry#invalidations} */
         final long startedAt;
-        /**
-         * 아래 둘은 {@link #done} 을 열기 전에 {@code value} 부터 쓴다. 생성 함수가 예외를 던졌거나 아직 읽는 중이면 {@code loaded} 가
-         * false. 이어받은 쪽과 {@link #done} 을 같이 쓰므로 열렸어도 아직 읽는 중일 수 있어 volatile 로 둔다
-         */
-        volatile boolean loaded;
-        V value;
-        /** 생성 함수 안에서 같은 키를 다시 찾은 깊이({@link #owner} 만 읽고 쓴다) */
-        int reentries;
 
-        InFlightLoad(long startedAt, CountDownLatch done) {
+        InFlightLoad(long startedAt, LoadResult<V> result) {
             this.startedAt = startedAt;
-            this.done = done;
+            this.result = result;
+        }
+    }
+
+    /** 읽은 결과와 그것을 기다리는 문. {@code value} 를 먼저 쓰고 {@code loaded} 를 켠 뒤 문을 연다 */
+    private static final class LoadResult<V> {
+        /** 맵의 락이 아니라 이것으로 기다린다 — 같은 버킷의 다른 키를 막지 않고, 가상 스레드도 묶이지 않는다 */
+        final CountDownLatch done = new CountDownLatch(1);
+        V value;
+        /** 생성 함수가 예외를 던졌거나 아직 읽는 중이면 false */
+        volatile boolean loaded;
+
+        void complete(V loadedValue) {
+            value = loadedValue;
+            loaded = true;
+        }
+    }
+
+    /** 어느 캐시의 어느 키 */
+    private record LoadKey(DynamicCacheEntry entry, Object key) {
+    }
+
+    /**
+     * 이 스레드가 지금 읽고 있는 키와 겹친 깊이. {@link InFlightLoad} 에 두면 다른 스레드가 이어받을 때마다 처음부터 다시 세어, 서로를 부르는
+     * 생성 함수에 두 스레드가 동시에 들어갔을 때 순환을 알아채지 못한다. 읽는 동안만 있고 비면 지운다
+     */
+    private static final ThreadLocal<Map<LoadKey, Integer>> LOADING = new ThreadLocal<>();
+
+    private static boolean isLoadingInThisThread(LoadKey id) {
+        Map<LoadKey, Integer> loading = LOADING.get();
+        return loading != null && loading.containsKey(id);
+    }
+
+    /** 생성 함수를 부른다. 같은 키를 읽는 도중에 다시 찾는 일이 {@link #MAX_LOADER_REENTRIES} 번을 넘으면 순환으로 보고 알린다 */
+    private static <K, V> V runLoader(String cacheName, LoadKey id, K key, Function<K, V> loader) {
+        Map<LoadKey, Integer> loading = LOADING.get();
+        if (loading == null) {
+            loading = new HashMap<>();
+            LOADING.set(loading);
+        }
+        int depth = loading.getOrDefault(id, 0);
+        if (depth > (Thread.currentThread() instanceof ForkJoinWorkerThread ? MAX_LOADER_REENTRIES_IN_FORK_JOIN : MAX_LOADER_REENTRIES)) {
+            throw new IllegalStateException("[S2Cache] Circular loader: loading a key (" + key.getClass().getName()
+                    + ") of cache '" + cacheName + "' keeps asking for the same key");
+        }
+        loading.put(id, depth + 1);
+        try {
+            return loader.apply(key);
+        } finally {
+            if (depth > 0) {
+                loading.put(id, depth);
+            } else {
+                loading.remove(id);
+                if (loading.isEmpty()) {
+                    LOADING.remove();
+                }
+            }
         }
     }
 
@@ -503,27 +558,20 @@ public class S2Cache {
      * 먼저 읽던 스레드가 실패하면 저마다 읽는다(남의 예외를 넘겨받지 않게).
      */
     private static <K, V> V loadOnce(String cacheName, DynamicCacheEntry entry, CacheAdapter<K, V> cache, K key,
-            Function<K, V> loader) {
-        InFlightLoad<V> mine = new InFlightLoad<>(entry.invalidations.get(), new CountDownLatch(1));
+            Function<K, V> source) {
+        LoadKey id = new LoadKey(entry, key);
+        Function<K, V> loader = k -> runLoader(cacheName, id, k, source);
+        if (isLoadingInThisThread(id)) {
+            // 생성 함수 안에서 같은 키를 다시 찾음 — 기다리면 자기 자신(또는 나를 기다리는 스레드)을 기다리게 된다
+            return loader.apply(key);
+        }
+        InFlightLoad<V> mine = new InFlightLoad<>(entry.invalidations.get(), new LoadResult<>());
         @SuppressWarnings("unchecked")
         InFlightLoad<V> running = (InFlightLoad<V>) entry.loads.putIfAbsent(key, mine);
         if (running != null) {
-            if (running.owner == Thread.currentThread()) {
-                // 생성 함수 안에서 같은 키를 다시 찾음 — 기다리면 자기 자신을 기다리게 된다
-                if (running.reentries >= MAX_LOADER_REENTRIES) {
-                    throw new IllegalStateException("[S2Cache] Circular loader: loading a key (" + key.getClass().getName()
-                            + ") of cache '" + cacheName + "' keeps asking for the same key");
-                }
-                running.reentries++;
-                try {
-                    return loader.apply(key);
-                } finally {
-                    running.reentries--;
-                }
-            }
             try {
-                if (running.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS)) {
-                    return running.loaded ? running.value : loader.apply(key);
+                if (running.result.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                    return running.result.loaded ? running.result.value : loader.apply(key);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -531,8 +579,8 @@ public class S2Cache {
             }
             warnSlowLoader(cacheName, entry);
             // 너무 오래 걸림 — 한 스레드만 이어받아 읽고 나머지는 둘 중 먼저 끝나는 쪽을 한 번 더 기다린다. 모두 한꺼번에 읽으면
-            // 느려진 DB 에 같은 조회가 몰린다. done 을 같이 써서 어느 쪽이 끝나도 깨어난다
-            mine = new InFlightLoad<>(entry.invalidations.get(), running.done);
+            // 느려진 DB 에 같은 조회가 몰린다. 결과를 같이 써서 어느 쪽이 끝나도 깨어나 그 값을 받는다
+            mine = new InFlightLoad<>(entry.invalidations.get(), running.result);
             if (!entry.loads.replace(key, running, mine)) {
                 return awaitTakenOver(entry, running, key, loader);
             }
@@ -540,8 +588,7 @@ public class S2Cache {
         try {
             // get 은 캐시를 한 번 더 본 뒤 읽는다 — 찾아보고 여기까지 오는 사이에 앞 스레드가 막 넣었을 수 있다
             V value = cache.get(key, loader);
-            mine.value = value;
-            mine.loaded = true;
+            mine.result.complete(value);
             return value;
         } finally {
             // 자리를 잃었으면(그 키가 버려졌거나 오래 걸려 다른 스레드가 이어받음) 그사이 버린 키가 있는지 본다 — 바뀌기 전 값일 수 있어
@@ -551,9 +598,9 @@ public class S2Cache {
                 cache.invalidate(key);
             }
             // 이어받은 스레드가 아직 읽는 중인데 내가 실패했으면 깨우지 않는다 — 기다리던 스레드가 한꺼번에 읽지 않고 그 결과를 쓰게
-            InFlightLoad<?> successor = displaced && !mine.loaded ? entry.loads.get(key) : null;
-            if (successor == null || successor.done != mine.done) {
-                mine.done.countDown();
+            InFlightLoad<?> successor = displaced && !mine.result.loaded ? entry.loads.get(key) : null;
+            if (successor == null || successor.result != mine.result) {
+                mine.result.done.countDown();
             }
         }
     }
@@ -562,17 +609,19 @@ public class S2Cache {
     private static <K, V> V awaitTakenOver(DynamicCacheEntry entry, InFlightLoad<V> running, K key, Function<K, V> loader) {
         @SuppressWarnings("unchecked")
         InFlightLoad<V> next = (InFlightLoad<V>) entry.loads.get(key);
-        if (next != null && next.done == running.done) {
+        // 그사이 키가 버려졌으면 다음 스레드가 새로 읽는 중일 수 있다(결과를 같이 쓰지 않음) — 그것을 기다린다
+        LoadResult<V> result = next != null ? next.result : running.result;
+        if (next != null) {
             try {
-                running.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS);
+                result.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
-        if (running.loaded) {
-            return running.value;
+        if (result.loaded) {
+            return result.value;
         }
-        return next != null && next.loaded ? next.value : loader.apply(key);
+        return running.result.loaded ? running.result.value : loader.apply(key);
     }
 
     private static void warnSlowLoader(String cacheName, DynamicCacheEntry entry) {
@@ -836,7 +885,7 @@ public class S2Cache {
         }
 
         // 값 타입 검사는 로그 수준과 무관하게 항상 한다(isInstance 한 번) — 이전에는 DEBUG 일 때만 해서 동작이 로그 설정에 따라 달랐다
-        if (value.isPresent() && !valueType.isInstance(value.get())) {
+        if (value.isPresent() && !toWrapper(valueType).isInstance(value.get())) {
             DYNAMIC_CACHES.remove(cacheKey);
             throw new IllegalStateException("[S2Cache] Corrupted cache '" + cacheName + "': expected a value of type "
                     + valueType.getSimpleName() + " but got " + value.get().getClass().getSimpleName());
@@ -1039,6 +1088,11 @@ public class S2Cache {
             return null;
         }
         return REAL_CLASS.get(clazz);
+    }
+
+    /** 실제 클래스가 따로 있는 프록시 클래스인지. {@link #getRealClass(Object)} 에 클래스를 넘기면 {@code Class} 가 나와 따로 둔다 */
+    static boolean isProxyClass(Class<?> clazz) {
+        return getRealClass(clazz) != clazz;
     }
 
     /**

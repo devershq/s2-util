@@ -106,6 +106,18 @@ public class Slf4jBridgeTest {
         }
     }
 
+    /** {@link S2LogManager#setLoggerFactory} 의 예제처럼 이름만 받는 람다로 팩토리를 만들 수 있다. */
+    @Test
+    void factoryCanBeALambdaThatTakesTheName() {
+        List<String> names = new ArrayList<>();
+        S2LoggerFactory factory = name -> {
+            names.add(name);
+            return null;
+        };
+        factory.getLogger(Slf4jBridgeTest.class);
+        assertEquals(List.of(Slf4jBridgeTest.class.getName()), names);
+    }
+
     @Test
     void nonLoggerObjectIsRejectedSoTheFactoryFallsBack() throws Exception {
         try (URLClassLoader loader = new URLClassLoader(new URL[] { mainClasses(), slf4jApiJar() }, ClassLoader.getPlatformClassLoader())) {

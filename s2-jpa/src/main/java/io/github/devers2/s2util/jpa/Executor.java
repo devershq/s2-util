@@ -499,7 +499,7 @@ public interface Executor<T> {
      *
      *          <pre>{@code
      * .bindOrderBy("orderByClause", pageable != null && pageable.getSort().isSorted(),
-     * () -> pageable.getSort().toString().replace(":", ""))
+     * () -> pageable.getSort().stream().map(o -> o.getProperty() + " " + o.getDirection()).collect(Collectors.joining(",")))
      * }</pre>
      */
     Executor<T> bindOrderBy(String key, boolean condition, Supplier<String> sortExpressionSupplier);
@@ -613,7 +613,7 @@ public interface Executor<T> {
      *
      *          <pre>{@code
      * .limit(pageable != null && pageable.isPaged(),
-     * () -> (int) pageable.getOffset(),
+     * () -> Math.toIntExact(pageable.getOffset()),
      * () -> pageable.getPageSize())
      * }</pre>
      */

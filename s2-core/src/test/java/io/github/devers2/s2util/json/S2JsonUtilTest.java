@@ -358,6 +358,11 @@ class S2JsonUtilTest {
         }
     }
 
+    /** Spring AOP 의 Advised 처럼 대상 객체를 돌려주는 인터페이스 */
+    public interface Advised {
+        TargetSource getTargetSource();
+    }
+
     /** Hibernate-style proxy: its own fields stay empty, the state lives in the target | Hibernate 방식 프록시: 자기 필드는 비어 있고 상태는 대상에 있음 */
     public static class Member$HibernateProxy$Abc extends Member {
         private final LazyInitializer $$_hibernate_interceptor;
@@ -471,6 +476,19 @@ class S2JsonUtilTest {
                     () -> S2JsonUtil.toJson(Map.of("m", new Member$HibernateProxy$Abc(null))));
             assertTrue(closed.getMessage().contains("open session") && closed.getMessage().contains("$.m"), closed.getMessage());
             assertThrows(S2JsonException.class, () -> S2JsonUtil.toJson(new Member$$UnknownProxy()));
+        }
+
+        /** 인터페이스로 만든 프록시($Proxy12)는 자기 필드가 없어 "{}" 로 쓰였다 */
+        @Test
+        void jdkProxyIsWrittenFromItsTargetOrFails() {
+            Object target = new Member("홍길동", 30);
+            Object advised = java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[] { Runnable.class, Advised.class }, (proxy, method, args) -> new TargetSource(target));
+            assertEquals("{\"name\":\"홍길동\",\"age\":30}", S2JsonUtil.toJson(advised));
+
+            Object unknown = java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[] { Runnable.class }, (proxy, method, args) -> null);
+            assertThrows(S2JsonException.class, () -> S2JsonUtil.toJson(unknown));
         }
 
         @Test

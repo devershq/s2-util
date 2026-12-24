@@ -122,6 +122,28 @@ public class S2JpqlHibernateTest {
         assertEquals(4, names(query().bindClause("cond", Optional.empty(), clause).bindParameter("name", Optional.empty())).size());
     }
 
+    /** 콜론 앞뒤를 붙이거나 띄워 써도 Supplier 의 값을 묶는다. */
+    @Test
+    void supplierIsBoundHoweverTheParameterIsSpaced() {
+        Supplier<String> supplier = () -> "axb";
+        for (String clause : List.of("AND p.name LIKE:name", "AND p.name IN:name", "AND p.name = : name", "AND p.name=:name")) {
+            assertEquals(List.of("axb"), names(query().bindClause("cond", true, clause).bindParameter("name", supplier)), clause);
+        }
+        // 이름이 앞부분만 같은 파라미터는 쓰지 않은 것이다
+        assertEquals(List.of("axb"), names(query().bindClause("cond", true, "AND p.name = :name").bindParameter("name", supplier)
+                .bindParameter("na", () -> {
+                    throw new AssertionError("not used");
+                })));
+    }
+
+    @Test
+    void likeModeAddsWildcardsToNumbersToo() {
+        Supplier<Executor<String>> like = () -> query().bindClause("cond", true, "AND CAST(p.price AS String) LIKE :price")
+                .bindOrderBy("sort", "p.id");
+        assertEquals(List.of("100% 면"), names(like.get().bindParameter("price", 4, LikeMode.START)));
+        assertEquals(4, names(like.get().bindParameter("price", () -> 0, LikeMode.END)).size());
+    }
+
     @Test
     void collectionBindsToIn() {
         List<Long> ids = List.of(1L, 3L);

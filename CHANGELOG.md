@@ -57,11 +57,11 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 ### Fixed
 
 - `S2Cache.invalidate(name, key)` during a load no longer leaves the value read before the change in the cache, including when the load took longer than `s2.cache.dynamic.max_wait_ms` and another thread took over.
-- `S2Cache.resolve` always threw when the key type was a primitive such as `int.class`.
+- `S2Cache.resolve` always threw when the key or value type was a primitive such as `int.class`.
 - A `null` element in a condition field's collection no longer ends validation with a `NullPointerException`.
 - `EQUALS_FIELD` treated equal numbers of different types (`Integer` and `Long`) as different, and `DATE` always rejected `Instant` values.
 - The field path of an exception thrown by a lambda in a `NESTED`/`EACH` sub-validator (`S2RuleExecutionException`) lacked the parent path (`zip` → `address.zip`).
-- Converting a short number with a large exponent to `BigInteger` tied up a thread: `S2Util.cast("1e-99999999", BigInteger.class)` took about 20 seconds and `cast("1e9999999", BigInteger.class)` built a 10-million-digit number. `S2JsonUtil.convert`/`fromJson` (with `USE_BIG_DECIMAL_FOR_FLOATS`) had the same delay. A value with a fraction now fails at once, and `cast` accepts at most 1,000 zeros added by an exponent (integers written out in full are not limited).
+- Converting a short number with a large exponent to `BigInteger` tied up a thread: `S2Util.cast("1e-99999999", BigInteger.class)` took about 20 seconds and `cast("1e9999999", BigInteger.class)` built a 10-million-digit number. `S2JsonUtil.convert`/`fromJson` (with `USE_BIG_DECIMAL_FOR_FLOATS`) had the same delay. A value with a fraction now fails at once, and `cast` accepts at most 1,000 zeros added by an exponent (integers written out in full may have up to 10,000 characters).
 - `S2DateUtil.toMaxPrecisionTemporal` returned `null` for `java.util.Date`, which its documentation lists. `Date` and `Timestamp` now become a `ZonedDateTime` in the system time zone, `java.sql.Date` the start of its day and `java.sql.Time` a `LocalTime`.
 - `S2JsonUtil.toJson` wrote unpaired surrogates as they were, so they became `?` when the JSON was sent as UTF-8; they are now escaped (`\ud800`).
 - `S2StringUtil.decodeUnicode` read full-width digits as hex digits (`\u００４１` → `A`).
@@ -121,6 +121,17 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `NESTED`/`EACH` given something other than a validator (such as a chain without `.build()`) silently validated nothing; it now throws `IllegalArgumentException`. A misspelled collection in a wildcard field is also logged.
 - `S2BeanValidation`: `@NotNull` on booleans and `@ConvertGroup` were stricter than Bean Validation, `serverOnly()` missed `@Valid` on map values and nested lists and constraints on interface getters, and message keys mixed with text were shown as is.
 - `fromJson` turned a lambda-only field (`"rules":[]`) into a required one; an error argument kept an unresolved `#{key}` target label; date comparison of `java.sql.Time` threw.
+- `S2Util.setValue` and `S2Copier` skipped a property named `set` + a capital letter (`setNo`). When a setter takes a wider type than the field (`setTags(Collection)`, `setPhone(CharSequence)`), they wrote the field directly or returned `false` instead of calling it.
+- Reading a field without a getter through `S2Util.getValue` or `S2Copier` ran a `void` method of the same name (`read()`, `cancel()`) and changed the source object.
+- On a Hibernate lazy proxy, writing a property without a setter through `S2Util.setValue` or `S2Copier` returned `true` but was never saved, and a property without a getter was read as `null`. The real entity is now read and written; if the session is closed, `S2PropertyAccessException` is thrown.
+- **Security: converting a long run of digits to a number (`S2Util.getValue(request, "page", 1)`) took time proportional to the square of its length** — about 38 seconds for 2 million digits. Text over 10,000 characters now counts as a failed conversion. A `Float` of `0.1` no longer becomes `0.10000000149011612` as a `BigDecimal`.
+- After an application closed `S2ThreadUtil.getCommonExecutor()` itself (for example with try-with-resources), the closed executor was returned from then on, so tasks were rejected (virtual threads) or silently dropped (platform threads). A new one is now created.
+- The documented examples of `S2LogManager.setLoggerFactory` did not compile. `S2LoggerFactory.getLogger(Class)` is now a default method, so a factory can also be a lambda (`name -> …`).
+- `S2DateUtil.dateFormat` silently misread times in strings: a trailing offset was read as seconds or a time (`2024-01-05T10:20+09:00` → 10:20:09), AM/PM was ignored (`오후 3:30` → 03:30), and so was a one-digit hour after a compact date (`20240105 1:30` → 13:00). A string that does not start with a year (`24-01-05`, `10:30:05`) now returns the original value instead of an unrelated date. Offset patterns (`XXX`) also work for `Date` and `Timestamp`.
+- `S2DateUtil.getValidatedOrMaximumDateString` threw for offset patterns. `formatRelativeTime` showed the first minute of the 10- and 30-minute steps as the previous one ("just now", "10 minutes ago").
+- `S2JsonUtil.fromJson` read decimals for `BigDecimal` and `Long` fields through `double`, which changed them (`12345678901234567.89` → `12345678901234568`, `10.10` → `10.1`). Untyped places (`Object`, `Map`) still get a `Double`.
+- `S2JsonUtil`: a JDK proxy made from an interface was written as `{}` (a Spring AOP proxy is now written from its real object, any other fails); an `Optional` record component missing from the JSON was `null` (now empty); `"ko_KR"` was read as an empty `Locale`; a `Date` field turned a decimal or a number beyond `long` into another date (now fails); `Float.MAX_VALUE` could not be read back; and the error for a value refused by a collection had no path.
+- `S2Jpql`: a parameter given as a `Supplier` was not bound when the colon had no space before it or a space after it (`LIKE:name`, `= : name`), which threw (since 2.2.0). A number with a `LikeMode` got no wildcards, so the search found nothing.
 
 ## [2.2.0] - 2026-11-21
 

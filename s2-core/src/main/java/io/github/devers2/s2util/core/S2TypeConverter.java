@@ -200,6 +200,9 @@ final class S2TypeConverter {
         }
     }
 
+    /** 숫자로 읽을 글자의 최대 길이. BigDecimal 은 자릿수의 제곱만큼 걸려(1만 자 약 1ms, 100만 자 약 9초) 긴 요청 값 하나가 스레드를 붙잡는다 */
+    private static final int MAX_NUMBER_LENGTH = 10_000;
+
     /** 지수 표기로 덧붙일 수 있는 0 의 최대 개수(짧은 "1e9999999" 가 천만 자리 정수가 되지 않도록) */
     private static final int MAX_EXPONENT_ZEROS = 1000;
 
@@ -214,7 +217,7 @@ final class S2TypeConverter {
         if (d.signum() == 0) {
             return java.math.BigInteger.ZERO;
         }
-        // 음수 scale = 지수로 붙는 0 의 개수(지수 없이 적은 정수는 scale 이 0 이라 길이와 상관없이 통과)
+        // 음수 scale = 지수로 붙는 0 의 개수(지수 없이 적은 정수는 scale 이 0 이라 통과)
         if (d.scale() < -MAX_EXPONENT_ZEROS) {
             return null;
         }
@@ -229,7 +232,7 @@ final class S2TypeConverter {
     }
 
     /**
-     * 숫자·숫자 문자열(앞뒤 공백 허용)을 BigDecimal 로. NaN·무한대·숫자가 아니면 null.
+     * 숫자·숫자 문자열(앞뒤 공백 허용)을 BigDecimal 로. NaN·무한대·숫자가 아니거나 {@link #MAX_NUMBER_LENGTH} 자를 넘으면 null.
      */
     private static BigDecimal toBigDecimal(Object value) {
         try {
@@ -239,11 +242,9 @@ final class S2TypeConverter {
             if (value instanceof java.math.BigInteger i) {
                 return new BigDecimal(i);
             }
-            if (value instanceof Double || value instanceof Float) {
-                double d = ((Number) value).doubleValue();
-                return Double.isFinite(d) ? BigDecimal.valueOf(d) : null;
-            }
-            return new BigDecimal(value.toString().trim());
+            // Double·Float 도 글자를 거친다 — float 를 double 로 넓히면 0.1f 가 0.10000000149011612 가 된다(NaN·무한대는 아래에서 null)
+            String text = value.toString().trim();
+            return text.length() > MAX_NUMBER_LENGTH ? null : new BigDecimal(text);
         } catch (NumberFormatException e) {
             return null;
         }

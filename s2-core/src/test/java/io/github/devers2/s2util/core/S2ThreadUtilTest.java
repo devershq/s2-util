@@ -275,6 +275,13 @@ class S2ThreadUtilTest {
         assertEquals("done", running.get(5, TimeUnit.SECONDS)); // 하던 작업은 끝까지 한다
     }
 
+    /** try-with-resources 등으로 공용 실행기를 닫아도 앱 전체가 멈추지 않는다. */
+    @Test
+    void commonExecutorClosedByACallerIsReplaced() throws Exception {
+        S2ThreadUtil.getCommonExecutor().shutdown();
+        assertEquals("ok", S2ThreadUtil.getCommonExecutor().submit(() -> "ok").get(5, TimeUnit.SECONDS));
+    }
+
     /** 앱을 다시 배포하는 것처럼 별도 클래스 로더에서 쓰고 버린다. JVM 종료 훅이 남으면 클래스 로더가 풀리지 않는다. */
     @Test
     void applicationIsReleasedAfterShutdownWithoutStoppingTheJvm() throws Exception {

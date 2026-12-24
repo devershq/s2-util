@@ -547,7 +547,7 @@ Paired slash notations (such as `이/가`) often lead to typos and pairing error
 ```
 
 Supported postpositions (give one, its pair is chosen automatically): 은/는, 이/가, 을/를, 과/와, (으)로, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)랑.
-Write "이에요/예요" as `{0|이에}요` (한마디 → 한마디예요, 멍석 → 멍석이에요). If the last character is not Hangul, both forms are attached (`ABC은(는)`).
+Write "이에요/예요" as `{0|이에}요` (한마디 → 한마디예요, 멍석 → 멍석이에요). A digit is judged by how it is read (3은, 2는); any other character that is not Hangul gets both forms (`ABC은(는)`).
 
 ### 4-3. User-facing Exception Messages (`S2Localizable`)
 
@@ -1046,6 +1046,7 @@ A missing property or a `null` along the path yields `null` (or the default valu
   Where request volume is not under your control, use `newExecutor(n, maxPending)`: once n running + maxPending waiting tasks are in flight, **the submitting thread waits** (backpressure).
   A task that submits subtasks to the same executor and waits for them can deadlock when it is full, so submit subtasks to a different executor.
 - For work bound by a limited resource (database pool, external API), use `newExecutor(n[, maxPending])` instead of `getCommonExecutor()` to match its concurrency.
+- The common executor is shared by the whole application. Do not close it yourself (try-with-resources included).
 - The Java 17 common executor runs tasks on the submitting thread when its queue is full. Memory stays safe but the submitter slows down, and tasks submitted after shutdown are silently discarded.
 
 **Redeploying without restarting the JVM (a WAR on Tomcat, etc.)**
@@ -1068,7 +1069,7 @@ A missing property or a `null` along the path yields `null` (or the default valu
 ### 9-4. Optimized String Utilities (`S2StringUtil`)
 
 - **Pattern Caching**: `S2StringUtil.replaceAll()` caches compiled regex patterns to eliminate repeated `Pattern.compile()` overhead.
-- **Sanitization**: `S2StringUtil.sanitizeInput()` strips control characters.
+- **Sanitization**: `S2StringUtil.sanitizeInput()` strips control characters, line breaks and tabs included. It does not remove HTML or scripts, so it is no protection against XSS.
 - **Korean Particles**: `S2StringUtil.appendJosa()` programmatically appends proper Korean grammar particles.
 
 ### 9-5. Lightweight JSON (`S2JsonUtil`)
@@ -1094,7 +1095,7 @@ Object relaxed = S2JsonUtil.parse(text, Feature.ALLOW_JAVA_COMMENTS, Feature.ALL
 - The supported types (strings, numbers, booleans, enums, `java.time`, `Date`, `UUID`, `URI`, `Locale`, `Optional`, arrays, collections, maps, records, POJOs/DTOs/VOs) are listed in the class Javadoc. Unknown JSON properties are ignored when mapping.
 - **Generics:** a type variable such as `T data` is resolved from a superclass that binds it (`class UserPage extends Page<User>`) or from a `Page<User>` field or record component. A value for an unbound type variable (`fromJson(json, Page.class)`) fails with `S2JsonException`; a `Page<?>` field keeps the parsed values (maps and so on).
 - **Creating DTOs/VOs:** with the no-arg constructor when there is one (private is fine), otherwise as an immutable value object through its constructor, matching parameter names to JSON keys (needs `-parameters`, the default in Spring Boot and s2-build-support). With several constructors, the one whose parameters are exactly the fields is used.
-- **Proxies:** Hibernate lazy proxies and Spring AOP proxies are written from their real object. A lazy entity is initialized at that point, so call it inside the session (transaction); a closed session fails. Hibernate bytecode enhancement fields (`$$_hibernate_*`) are skipped.
+- **Proxies:** Hibernate lazy proxies and Spring AOP proxies are written from their real object. A lazy entity is initialized at that point, so call it inside the session (transaction); a closed session fails. Any other proxy (such as a JDK proxy made from an interface) fails because its real object is unknown; convert it to a DTO first. Hibernate bytecode enhancement fields (`$$_hibernate_*`) are skipped.
 
 ---
 

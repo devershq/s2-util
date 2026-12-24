@@ -316,8 +316,10 @@ public class S2DateUtil {
      *
      * @param dateTimeString The datetime string to validate
      * @param pattern        The format pattern
-     * @return {@code true} if valid, {@code false} otherwise
-     * @throws DateTimeParseException If validation fails and defaults to throwing
+     * @return {@code true} if valid, {@code false} if either argument is blank (an invalid value throws) |
+     *         유효하면 true, 인자가 비어 있으면 false(잘못된 값은 예외)
+     * @throws DateTimeParseException If the value does not match the pattern; pass {@code false} as the third argument to
+     *                                get {@code false} instead | 패턴에 맞지 않을 때. 예외 대신 false 를 받으려면 셋째 인자에 false
      */
     public static boolean isValidDate(String dateTimeString, String pattern) throws DateTimeParseException {
         return isValidDate(dateTimeString, pattern, true);
@@ -700,7 +702,7 @@ public class S2DateUtil {
      */
     public static String getValidatedOrMaximumDateString(String dateString, String pattern, LocalDate maximumDate) {
         var date = getValidatedOrMaximumDate(dateString, pattern, maximumDate);
-        return date.atStartOfDay().format(formatter(pattern));
+        return date.atStartOfDay(ZoneId.systemDefault()).format(formatter(pattern)); // 시간대를 붙여 오프셋 패턴(XXX)도 쓸 수 있게
     }
 
     /**
@@ -753,7 +755,7 @@ public class S2DateUtil {
      *                       예시:
      *                       - "yyyy-MM-dd HH:mm:ss" (지역 ID를 별도 인자로 받을 때)
      *                       - "yyyy-MM-dd HH:mm:ss VV" -> 2026-01-03 20:00:00 Asia/Seoul
-     *                       - "yyyy-MM-dd HH:mm:ss XXX '['VV']'" -> 2026-01-03 20:00:00+09:00 [Asia/Seoul]
+     *                       - "yyyy-MM-dd HH:mm:ssXXX '['VV']'" -> 2026-01-03 20:00:00+09:00 [Asia/Seoul]
      * @param zoneIdStr      The fallback zone ID if none present in the pattern
      * @return The parsed {@link ZonedDateTime}
      */
@@ -917,7 +919,8 @@ public class S2DateUtil {
      * <p>
      * Supports legacy {@link java.util.Date}, {@link java.sql.Date}, and modern {@code java.time} types.
      * If the input is a string, it attempts to infer the date components based on its length
-     * (e.g., 14 chars for yyyyMMddHHmmss).
+     * (e.g., 14 chars for yyyyMMddHHmmss). A trailing offset or zone is ignored and the written time is kept; AM/PM is
+     * converted to 24 hours.
      * </p>
      * <p>
      * A time-only value ({@link java.time.LocalTime}, {@link java.sql.Time}) can only fill time fields. When the value
@@ -931,7 +934,8 @@ public class S2DateUtil {
      * 입력된 객체(Date, LocalDateTime, Number, String 등)를 특정 규격의 문자열로 포맷팅합니다.
      * <p>
      * 레거시 Date 클래스와 최신 Time API를 모두 지원하며, 문자열 입력 시 길이를 분석하여
-     * 날짜 성분을 추론(Inference)하는 지능형 기능을 포함합니다.
+     * 날짜 성분을 추론(Inference)하는 지능형 기능을 포함합니다. 끝의 오프셋·시간대는 무시하고 적힌 시각을 그대로 쓰며, 오전·오후는
+     * 24시간으로 바꿉니다.
      * </p>
      * <p>
      * 시각만 있는 값({@link java.time.LocalTime}, {@link java.sql.Time})은 시각 필드만 채울 수 있습니다. 값에 없는 필드를 패턴이 요구하면
@@ -961,7 +965,7 @@ public class S2DateUtil {
                         logNotFormatted(oriValue, e);
                     }
                 } else {
-                    var value = dateDigits(oriValue);
+                    var value = dateDigits(withoutZone(plainText(pValue)));
                     LocalDateTime ldtParsed = null;
 
                     try {
@@ -1003,6 +1007,9 @@ public class S2DateUtil {
                         }
 
                         if (ldtParsed != null) {
+                            if (value.length() >= 10) {
+                                ldtParsed = to24Hour(ldtParsed, oriValue);
+                            }
                             result = ldtParsed.format(formatter);
                         }
                     } catch (Exception e) {
@@ -1043,7 +1050,7 @@ public class S2DateUtil {
             return sqlTime.toLocalTime();
         }
         if (value instanceof java.util.Date date) {
-            return date.toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime();
+            return date.toInstant().atZone(ZoneId.systemDefault());
         }
         if (value instanceof java.util.Calendar calendar) {
             return calendar.toInstant().atZone(calendar.getTimeZone().toZoneId());
@@ -1061,37 +1068,86 @@ public class S2DateUtil {
         }
     }
 
+    /** 지수 표기({@code 2.0240115E7})를 푼 글자. 숫자가 아니면 그대로 */
+    private static String plainText(Object value) {
+        if (value instanceof Double d && Double.isFinite(d)) {
+            return new java.math.BigDecimal(d).toPlainString();
+        }
+        return value instanceof java.math.BigDecimal number ? number.toPlainString() : String.valueOf(value);
+    }
+
     /**
-     * 날짜 문자열에서 숫자만 이어 붙인다. {@code 2024-1-5 9:30} 처럼 연·월·일이 나뉘어 있으면 한 자리 마디를 두 자리로 채운다 —
-     * 그대로 이으면 자리가 밀려 다른 날짜가 된다(2024-1-15 → 2024-11-5).
+     * 끝에 붙은 오프셋. {@code +09:00} 은 날짜 바로 뒤에서도 오프셋이지만, {@code -05} 는 날짜의 구분 기호일 수 있어 시각 뒤에서만
+     * 오프셋으로 본다
+     */
+    private static final Pattern OFFSET_SUFFIX = Pattern.compile("(?:(?<=\\d)\\s?(?:GMT|UTC)?\\+"
+            + "|(?<=:\\d{2}|:\\d{2}[.,]\\d{1,9}|T\\d{4}|T\\d{6})\\s?(?:GMT|UTC)?-)\\d{1,2}(?::?\\d{2})?$");
+
+    /** 끝의 오프셋과 {@code [지역]} 을 뗀다 — 그 숫자를 초나 시각으로 읽지 않게. 적힌 일시는 바꾸지 않는다 */
+    private static String withoutZone(String text) {
+        String trimmed = text.strip();
+        int region = trimmed.endsWith("]") ? trimmed.lastIndexOf('[') : -1;
+        return OFFSET_SUFFIX.matcher(region > 0 ? trimmed.substring(0, region).strip() : trimmed).replaceFirst("");
+    }
+
+    /** 12시간 표기의 오전·오후. 그룹 1 이 있으면 오후 */
+    private static final Pattern AM_PM = Pattern
+            .compile("(오후|(?<![A-Za-z])[Pp]\\.?[Mm](?![A-Za-z]))|오전|(?<![A-Za-z])[Aa]\\.?[Mm](?![A-Za-z])");
+
+    /** 오전·오후가 적혀 있으면 24시간으로 바꾼다. 이미 24시간 표기({@code 오후 15:30})면 그대로 둔다 */
+    private static LocalDateTime to24Hour(LocalDateTime parsed, String text) {
+        var amPm = AM_PM.matcher(text);
+        if (!amPm.find()) {
+            return parsed;
+        }
+        int hour = parsed.getHour();
+        if (amPm.group(1) != null) {
+            return hour < 12 ? parsed.withHour(hour + 12) : parsed;
+        }
+        return hour == 12 ? parsed.withHour(0) : parsed;
+    }
+
+    /**
+     * 날짜 문자열에서 숫자만 이어 붙인다. {@code 2024-1-5 9:30} 처럼 연·월·일이 나뉘어 있으면 홀수 자리 마디 앞에 0 을 채운다 —
+     * 그대로 이으면 자리가 밀려 다른 날짜가 된다(2024-1-15 → 2024-11-5, 20240105 1:30 → 13시).
+     * 연도로 시작하지 않거나({@code 24-01-05}, {@code 10:30:05}) 자리를 정할 수 없으면 빈 문자열을 돌려준다.
      */
     private static String dateDigits(String text) {
-        StringBuilder raw = new StringBuilder(text.length());
-        StringBuilder padded = new StringBuilder(text.length() + 4);
-        boolean separated = true;
-        int part = 0;
+        List<String> parts = new ArrayList<>();
         int i = 0;
         while (i < text.length()) {
             int start = i;
             while (i < text.length() && text.charAt(i) >= '0' && text.charAt(i) <= '9') {
                 i++;
             }
-            int length = i - start;
-            if (length == 0) {
+            if (i == start) {
                 i++;
-                continue;
+            } else {
+                parts.add(text.substring(start, i));
             }
-            raw.append(text, start, i);
-            if (part == 0 ? length != 4 : part <= 2 && length > 2) {
-                separated = false;
-            }
-            if (length == 1 && part <= 5) {
-                padded.append('0');
-            }
-            padded.append(text, start, i);
-            part++;
         }
-        return separated && part >= 3 ? padded.toString() : raw.toString();
+        if (parts.size() <= 1) {
+            return String.join("", parts);
+        }
+        int year = parts.get(0).length();
+        boolean separated = year == 4 && parts.size() >= 3 && parts.get(1).length() <= 2 && parts.get(2).length() <= 2;
+        boolean dateFirst = separated || year >= 8 && year % 2 == 0;
+        // 2024-12, 2024-0115, 202401-15 처럼 일부가 붙어 있는 표기. 24-01-05, 240105 10:30 은 연도를 알 수 없다
+        boolean partlyJoined = year == 4 || year == 6 && parts.size() == 2;
+        if (!dateFirst && !partlyJoined) {
+            return "";
+        }
+        StringBuilder digits = new StringBuilder(text.length() + 4);
+        for (String part : parts) {
+            if (part.length() % 2 == 1) {
+                if (!dateFirst) {
+                    return "";
+                }
+                digits.append('0');
+            }
+            digits.append(part);
+        }
+        return digits.toString();
     }
 
     /**
@@ -1136,10 +1192,10 @@ public class S2DateUtil {
         long mins = Math.abs(ChronoUnit.MINUTES.between(now, target));
         String suffix = isPast ? (isEnglish ? " ago" : " 전") : (isEnglish ? " later" : " 후");
 
-        if (mins > 30) {
+        if (mins >= 30) {
             return "30" + (isEnglish ? " minutes" : "분") + suffix;
         }
-        if (mins > 10) {
+        if (mins >= 10) {
             return "10" + (isEnglish ? " minutes" : "분") + suffix;
         }
 

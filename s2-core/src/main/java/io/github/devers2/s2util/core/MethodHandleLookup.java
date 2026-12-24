@@ -26,6 +26,8 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -74,8 +76,17 @@ final class MethodHandleLookup {
                 return methodHandle;
         }
 
-        // 3. 세터(Setter)의 경우 필드 타입을 추론하여 검색을 시도
         if (key.fieldName() != null && key.paramTypes().length == 1) {
+            // 3. 값 타입의 상위 타입을 받는 세터(setTags(Collection), setPhone(CharSequence))를 찾는다. 못 찾으면 부르는 쪽이
+            //    필드에 직접 써서 세터가 하는 일을 건너뛴다
+            Class<?> valueType = key.paramTypes()[0];
+            if (!allowPrivate) {
+                methodHandle = findAcceptingSetter(key, valueType);
+                if (methodHandle != null)
+                    return methodHandle;
+            }
+
+            // 4. 세터(Setter)의 경우 필드 타입을 추론하여 검색을 시도
             Class<?> fieldType = findFieldTypeRecursive(clazz, key.fieldName());
             if (fieldType != null && fieldType != key.paramTypes()[0]) {
                 MethodKey inferredKey = new MethodKey(clazz, key.methodName(), key.fieldName(),
@@ -83,9 +94,36 @@ final class MethodHandleLookup {
                 methodHandle = findMethodRecursive(inferredKey, allowPrivate);
                 if (methodHandle != null)
                     return methodHandle;
+
+                // 값이 null 이면(값 타입을 모름) 필드 타입을 받는 세터를 찾는다
+                if (!allowPrivate && valueType == Object.class) {
+                    return findAcceptingSetter(key, fieldType);
+                }
             }
         }
 
+        return null;
+    }
+
+    /**
+     * 이름이 같은 공개 세터 중 {@code valueType} 을 받는 것을 찾는다. 여럿이면 파라미터 타입이 가장 좁은 것(메서드 호출과 같은 기준),
+     * 어느 쪽이 좁은지 정할 수 없으면 null.
+     */
+    private static MethodHandle findAcceptingSetter(MethodKey key, Class<?> valueType) {
+        List<Method> setters = new ArrayList<>();
+        for (Method method : key.targetClass().getMethods()) {
+            if (method.getParameterCount() == 1 && method.getName().equals(key.methodName()) && !method.isBridge()
+                    && !java.lang.reflect.Modifier.isStatic(method.getModifiers())
+                    && method.getParameterTypes()[0].isAssignableFrom(S2Cache.toWrapper(valueType))) {
+                setters.add(method);
+            }
+        }
+        for (Method setter : setters) {
+            Class<?> type = setter.getParameterTypes()[0];
+            if (setters.stream().allMatch(other -> other.getParameterTypes()[0].isAssignableFrom(type))) {
+                return createHandle(setter, key.targetClass(), false);
+            }
+        }
         return null;
     }
 

@@ -325,6 +325,10 @@ public class S2ThreadUtil {
      * thread pool creation during class loading. This is beneficial for short-lived applications,
      * CLI tools, and test environments where the executor may never be needed.
      * </p>
+     * <p>
+     * The whole application shares it, so do not close it yourself (try-with-resources included). If it was closed, the
+     * next call creates a new one.
+     * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
@@ -334,15 +338,18 @@ public class S2ThreadUtil {
      * 최초 호출 시점에 지연 생성(Lazy Initialization)되므로, 클래스 로딩 시
      * 불필요한 스레드 풀이 미리 생성되는 것을 방지합니다.
      * </p>
+     * <p>
+     * 애플리케이션 전체가 같이 쓰므로 직접 닫지 마세요(try-with-resources 포함). 닫으면 다음 호출이 새 실행기를 만듭니다.
+     * </p>
      *
      * @return Virtual or sized Platform Executor service | 가상 혹은 제한된 크기의 플랫폼 실행기
      */
     public static ExecutorService getCommonExecutor() {
         ExecutorService executor = commonExecutor;
-        if (executor == null) {
+        if (executor == null || executor.isShutdown()) {
             synchronized (S2ThreadUtil.class) {
                 executor = commonExecutor;
-                if (executor == null) {
+                if (executor == null || executor.isShutdown()) {
                     executor = createCommonExecutor();
                     commonExecutor = executor;
                     registerShutdownHook();
