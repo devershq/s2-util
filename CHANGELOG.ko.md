@@ -37,6 +37,9 @@
 - `S2JsonUtil` 의 문자열 파싱과 생성자 매핑이 빨라졌고, `Map` 키로 날짜·시각·URI·Locale·Boolean·Character·Date 를 쓸 수 있습니다.
 - `S2DateUtil.compareDates` 는 패턴에 오프셋이 있으면 시점으로 비교하고, `getValidatedOrMaximumDateString` 은 시각 패턴도 받습니다.
 - `S2Jpql` 정렬에서 같은 필드가 되풀이되면 처음 것만 씁니다. `S2Template` 은 공백뿐인 접두사·접미사를 유지하고 바인딩 키의 앞뒤 공백을 제거합니다.
+- **`s2.validator.js` 가 브라우저가 실제로 보내는 값으로 검증합니다.** 비활성(`disabled`) 입력칸은 `REQUIRED` 를 포함해 건너뛰고, 같은 이름 여러 칸과 여러 파일은 목록으로 보며, `form="id"` 로 연결된 입력칸을 넣고, 버튼은 누른 것만 봅니다(`validate(form, rules, data, submitter)`). 비활성일 수 있는 필드는 서버 규칙에 `when` 조건을 두십시오.
+- `classRenderer` 가 오류마다 폼을 다시 훑지 않아 빨라졌고, 여러 클래스를 받으며, `aria-invalid` 를 붙였다가 원래 값으로 되돌립니다.
+- s2-validator-plugin: 별표 import 로 가져온 DTO 도 검사합니다(숨어 있던 오타가 새로 빌드 오류로 나올 수 있음). 추상 타입이나 상위 타입의 소스가 없는 DTO 에서 못 찾은 필드는 오류 대신 경고입니다.
 
 ### 지원 종료 예정
 
@@ -91,6 +94,11 @@
 - `S2StringUtil`: 제어 문자뿐인 글에서 예외가 나던 문제, 겹치거나 이어진 괄호 뒤의 조사를 잘못 고르던 문제, 닫히지 않은 자리표시자가 많으면 `formatMessage` 가 느려지던 문제.
 - `S2MessageKey` 가 요청 로케일마다 없는 파일을 끝없이 기억하던 문제.
 - 스레드를 만들지 못하는 등 `Error` 로 제출이 실패하면 `S2ThreadUtil.newExecutor` 의 제출 허가가 돌아오지 않던 문제.
+- `readonly`·`visibility:hidden`·닫힌 `<details>` 필드에서 메시지 없이 제출만 막히던 문제와, `novalidate` 가 없는 폼이 값을 고친 뒤에도 계속 막히던 문제.
+- 행 순서를 바꾼 뒤 `reindex` 하면 라디오 선택이 풀리던 문제.
+- 화면 판정이 서버와 다르던 경우: 서머타임으로 없는 시각, 목록·날짜의 `EQUALS_FIELD`, `\-` 가 든 정규식. `S2RegexCompatibility` 가 `a{2}{3}` 같은 수량자도 알립니다.
+- s2-validator-plugin: 빌드 캐시가 다른 모듈의 통과 결과를 돌려줘 검사를 건너뛰던 문제.
+- s2-validator-plugin: 정상 코드(`.build()` 뒤에 이어지거나 람다가 돌려주는 체인, 형제 블록의 같은 이름 변수, `default` getter, 외부 상위 클래스)가 빌드를 막던 문제.
 
 ## [2.2.0] - 2026-11-21
 

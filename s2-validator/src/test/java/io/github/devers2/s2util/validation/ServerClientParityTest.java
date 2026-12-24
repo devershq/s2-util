@@ -199,6 +199,15 @@ public class ServerClientParityTest {
                 Arguments.of("MAX_BYTE: 끝 공백도 바이트에 포함('abc ' 최대 3) → 실패", S2RuleType.MAX_BYTE, 3, "abc ", false),
                 Arguments.of("MAX_BYTE: 빈값 → 성공(skip)", S2RuleType.MAX_BYTE, 5, null, true),
 
+                // ── 입력 길이 상한(서버·화면이 같은 값이어야 함) ───────────
+                Arguments.of("EMAIL: 320자 → 성공", S2RuleType.EMAIL, null, "abcdef@" + ("a".repeat(61) + ".").repeat(5) + "com", true),
+                Arguments.of("EMAIL: 앞뒤 공백을 빼고 320자 → 성공", S2RuleType.EMAIL, null, "  abcdef@" + ("a".repeat(61) + ".").repeat(5) + "com ", true),
+                Arguments.of("EMAIL: 321자 → 실패", S2RuleType.EMAIL, null, "abcdefg@" + ("a".repeat(61) + ".").repeat(5) + "com", false),
+                Arguments.of("MIN_VALUE: 1000자 → 성공", S2RuleType.MIN_VALUE, 1, "1".repeat(1000), true),
+                Arguments.of("MIN_VALUE: 앞뒤 공백을 빼고 1000자 → 성공", S2RuleType.MIN_VALUE, 1, " " + "1".repeat(1000) + " ", true),
+                Arguments.of("MIN_VALUE: 1001자 → 실패", S2RuleType.MIN_VALUE, 1, "1".repeat(1001), false),
+                Arguments.of("MAX_VALUE: 1001자(0.000…) → 실패", S2RuleType.MAX_VALUE, 1, "0." + "0".repeat(999), false),
+
                 // ── MIN_VALUE ────────────────────────────────────────────
                 Arguments.of("MIN_VALUE: 10 >= 5 → 성공", S2RuleType.MIN_VALUE, 5, 10, true),
                 Arguments.of("MIN_VALUE: 3 < 5 → 실패", S2RuleType.MIN_VALUE, 5, 3, false),

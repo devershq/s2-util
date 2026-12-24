@@ -38,6 +38,9 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2JsonUtil` parses strings and maps through constructors faster, and supports date/time, URI, Locale, Boolean, Character and Date `Map` keys.
 - `S2DateUtil.compareDates` compares instants when the pattern has an offset, and `getValidatedOrMaximumDateString` accepts time patterns.
 - `S2Jpql` sorting uses only the first occurrence of a repeated field. `S2Template` keeps whitespace-only prefixes and suffixes and strips binding keys.
+- **`s2.validator.js` validates exactly the values the browser submits.** Disabled inputs are skipped, `REQUIRED` included; repeated names and multiple files are lists; inputs linked with `form="id"` are included; and only the clicked submit button counts (`validate(form, rules, data, submitter)`). Give the server rule a `when` condition when a field may be disabled.
+- `classRenderer` no longer rescans the form per error, accepts several classes, and sets and restores `aria-invalid`.
+- s2-validator-plugin: DTOs from wildcard imports are checked (a hidden typo may now fail the build). A field not found in an abstract type, or in a DTO whose supertype source is missing, is a warning instead of an error.
 
 ### Deprecated
 
@@ -92,6 +95,11 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2StringUtil`: control-character-only text threw an exception, particles after nested or repeated brackets were wrong, and `formatMessage` was slow with many unclosed placeholders.
 - `S2MessageKey` remembered missing files for every requested locale without limit.
 - `S2ThreadUtil.newExecutor` did not return the submission permit when submission failed with an `Error` (e.g. a thread cannot be created).
+- Submits were blocked without any message for `readonly`, `visibility:hidden` and closed `<details>` fields, and forms without `novalidate` stayed blocked after the input was corrected.
+- `reindex` cleared selected radio buttons when rows were reordered.
+- Client judgement differed from the server for times skipped by daylight saving, `EQUALS_FIELD` on lists and dates, and regular expressions with `\-`. `S2RegexCompatibility` also reports `a{2}{3}`-style quantifiers.
+- s2-validator-plugin: the build cache returned another module's passing result, skipping the check.
+- s2-validator-plugin: correct code failed the build (chains continued after `.build()` or returned from lambdas, same-named variables in sibling blocks, `default` getters, external superclasses).
 
 ## [2.2.0] - 2026-11-21
 
