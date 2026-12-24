@@ -207,8 +207,9 @@ public class S2Copier<S> {
     /**
      * Enables deep copying for all object fields.
      * <p>
-     * Deep copy creates independent copies of nested objects, collections, and maps,
-     * preventing unintended modifications to shared reference objects.
+     * Deep copy creates independent copies of nested objects, records, collections, and maps,
+     * preventing unintended modifications to shared reference objects. A value that cannot be recreated (a class
+     * without a no-argument constructor, an {@code ArrayBlockingQueue}, ...) is shared with the source.
      * Circular references are automatically detected and handled to prevent infinite loops.
      * </p>
      *
@@ -217,8 +218,9 @@ public class S2Copier<S> {
      * </p>
      * 모든 객체 필드에 대해 깊은 복사를 활성화합니다.
      * <p>
-     * 깊은 복사는 중첩 객체, 컬렉션, Map을 독립적으로 복사하여
-     * 공유 참조 객체의 의도하지 않은 수정을 방지합니다.
+     * 깊은 복사는 중첩 객체, 레코드, 컬렉션, Map을 독립적으로 복사하여
+     * 공유 참조 객체의 의도하지 않은 수정을 방지합니다. 새로 만들 수 없는 값(기본 생성자가 없는 클래스,
+     * {@code ArrayBlockingQueue} 등)은 원본과 공유합니다.
      * 순환참조는 자동으로 감지되어 무한 루프를 방지합니다.
      * </p>
      *
@@ -405,7 +407,6 @@ public class S2Copier<S> {
 
         // 원본이 Map 이면 항목을, 아니면 원본의 필드(상속 필드 포함)를 기준으로 복사
         List<String> sourceNames = new ArrayList<>();
-        Map<String, Class<?>> sourceTypes = new HashMap<>();
         if (source instanceof Map<?, ?> sourceMap) {
             for (var key : sourceMap.keySet()) {
                 sourceNames.add(String.valueOf(key));
@@ -413,7 +414,6 @@ public class S2Copier<S> {
         } else {
             for (var field : copyFields(S2Cache.getRealClass(source))) {
                 sourceNames.add(field.getName());
-                sourceTypes.put(field.getName(), field.getType());
             }
         }
 
@@ -425,22 +425,22 @@ public class S2Copier<S> {
             // 매핑이 있으면 그 키들로, 없으면 원본 이름으로 넣는다
             List<String> mapped = targetKeys.remove(sourceFieldName);
             for (var mapKey : mapped != null ? mapped : List.of(sourceFieldName)) {
-                putToMap(targetMap, sourceFieldName, mapKey, sourceTypes.get(sourceFieldName), visited);
+                putToMap(targetMap, sourceFieldName, mapKey, visited);
             }
         }
         // 원본 필드가 아닌 매핑: 중첩 경로("address.city")와 getter 만 있는 속성
         targetKeys.forEach((sourceName, mapKeys) -> {
             if (sourceHasProperty(sourceName)) {
                 for (var mapKey : mapKeys) {
-                    putToMap(targetMap, sourceName, mapKey, null, visited);
+                    putToMap(targetMap, sourceName, mapKey, visited);
                 }
             }
         });
         return (T) targetMap;
     }
 
-    /** 원본의 값 하나를 Map 에 넣는다. {@code type} 은 깊은 복사에 쓸 선언 타입(모르면 null — 값의 클래스) */
-    private void putToMap(Map<String, Object> targetMap, String sourceFieldName, String mapKey, Class<?> type,
+    /** 원본의 값 하나를 Map 에 넣는다 */
+    private void putToMap(Map<String, Object> targetMap, String sourceFieldName, String mapKey,
             IdentityHashMap<Object, Object> visited) {
         // 1. 제외 목록에 포함된 필드인지 확인
         if (excludedFields.contains(sourceFieldName) || excludedFields.contains(mapKey)) {
@@ -457,7 +457,7 @@ public class S2Copier<S> {
 
             // 4. Deep copy 필요 여부 확인
             if (value != null && (deepCopyAll || deepCopyFields.contains(sourceFieldName))) {
-                value = deepCopyValue(value, type != null ? type : value.getClass(), visited, 0);
+                value = deepCopyValue(value, Object.class, visited, 0);
             }
 
             // 5. Map에 값을 저장한다.
@@ -520,7 +520,9 @@ public class S2Copier<S> {
      * Recursively copies nested objects, collections, and maps while detecting and preventing
      * circular references using IdentityHashMap. Primitive wrappers are returned as-is.
      * Collections (List, Set) and Maps are recursively copied with deep copies of their elements.
-     * Custom objects are copied by recursively copying all their fields.
+     * Custom objects are copied by recursively copying all their fields, records through their canonical constructor.
+     * A value that cannot be recreated as {@code targetType} (e.g. an {@code ArrayBlockingQueue}) is shared with the
+     * source instead of being lost.
      * </p>
      *
      * <p>
@@ -539,7 +541,8 @@ public class S2Copier<S> {
      * 중첩 객체, 컬렉션, Map을 재귀적으로 복사하면서 IdentityHashMap으로
      * 순환참조를 감지하고 방지합니다. 원시 래퍼는 그대로 반환됩니다.
      * 컬렉션(List, Set)과 Map은 요소에 대한 깊은 복사와 함께 재귀적으로 복사됩니다.
-     * 사용자 정의 객체는 모든 필드를 재귀적으로 복사하여 복사됩니다.
+     * 사용자 정의 객체는 모든 필드를 재귀적으로 복사하여 복사되고, 레코드는 정식 생성자로 복사됩니다.
+     * {@code targetType} 으로 다시 만들 수 없는 값(예: {@code ArrayBlockingQueue})은 잃지 않고 원본과 공유합니다.
      * </p>
      *
      * <p>
@@ -550,7 +553,7 @@ public class S2Copier<S> {
      * </p>
      *
      * @param source     The object to be deep copied | 깊게 복사할 객체
-     * @param targetType The target type for the copied object | 복사된 객체의 대상 타입
+     * @param targetType Type of the place that receives the copy ({@code Object} if any) | 복사본을 넣을 자리의 타입 (제한이 없으면 {@code Object})
      * @param visited    Map tracking already-copied objects (IdentityHashMap) | 이미 복사된 객체 추적 맵
      * @param depth      Current recursion depth for circular reference safeguarding | 순환참조 보호를 위한 현재 재귀 깊이
      * @return The deep copy of the source object | 원본 객체의 깊은 복사본
@@ -558,6 +561,16 @@ public class S2Copier<S> {
      */
     private Object deepCopyValue(Object source, Class<?> targetType, Map<Object, Object> visited, int depth)
             throws Exception {
+        Object copy = deepCopy(source, visited, depth);
+        // 같은 종류로 만들지 못해 자리에 맞지 않는 복사본은 넣을 때 조용히 빠지므로, 들어갈 수 있는 원본을 공유한다
+        if (copy != source && !targetType.isInstance(copy) && targetType.isInstance(source)) {
+            warnShared(source.getClass());
+            return source;
+        }
+        return copy;
+    }
+
+    private Object deepCopy(Object source, Map<Object, Object> visited, int depth) throws Exception {
         if (source == null) {
             return null;
         }
@@ -597,7 +610,7 @@ public class S2Copier<S> {
                 for (int i = 0; i < length; i++) {
                     var element = java.lang.reflect.Array.get(source, i);
                     java.lang.reflect.Array.set(copiedArray, i,
-                            element != null ? deepCopyValue(element, element.getClass(), visited, depth + 1) : null);
+                            element != null ? deepCopyValue(element, componentType, visited, depth + 1) : null);
                 }
             }
             return copiedArray;
@@ -622,7 +635,7 @@ public class S2Copier<S> {
             java.util.Collection<Object> copiedCollection = newCollectionLike(sourceCollection);
             visited.put(source, copiedCollection);
             for (var element : sourceCollection) {
-                copiedCollection.add(element != null ? deepCopyValue(element, element.getClass(), visited, depth + 1) : null);
+                copiedCollection.add(element != null ? deepCopyValue(element, Object.class, visited, depth + 1) : null);
             }
             return copiedCollection;
         }
@@ -631,15 +644,19 @@ public class S2Copier<S> {
             visited.put(source, copiedMap);
             for (var entry : sourceMap.entrySet()) {
                 var value = entry.getValue();
-                copiedMap.put(entry.getKey(), value != null ? deepCopyValue(value, value.getClass(), visited, depth + 1) : null);
+                copiedMap.put(entry.getKey(), value != null ? deepCopyValue(value, Object.class, visited, depth + 1) : null);
             }
             return copiedMap;
         }
 
         // JDK 값 타입(LocalDate·BigDecimal·UUID·enum 등): 불변이므로 그대로 공유
         // (내부 필드에 접근할 수 없어 복사를 시도하면 값이 통째로 빠지던 문제 방지)
-        if (sourceClass.isEnum() || sourceClass.getClassLoader() == null) {
+        if (source instanceof Enum || sourceClass.getClassLoader() == null) {
             return source;
+        }
+
+        if (sourceClass.isRecord()) {
+            return deepCopyRecord(source, sourceClass, visited, depth);
         }
 
         // Handle custom objects (상속 필드 포함)
@@ -655,7 +672,9 @@ public class S2Copier<S> {
                     var copiedFieldValue = fieldValue != null
                             ? deepCopyValue(fieldValue, field.getType(), visited, depth + 1)
                             : null;
-                    S2Util.setValue(copiedObject, fieldName, null, copiedFieldValue);
+                    if (!S2Util.setValue(copiedObject, fieldName, null, copiedFieldValue)) {
+                        logSkipped(fieldName, null);
+                    }
                 } catch (S2PropertyAccessException | DepthExceededException e) {
                     throw e;
                 } catch (Exception e) {
@@ -671,7 +690,64 @@ public class S2Copier<S> {
         } catch (ReflectiveOperationException | RuntimeException e) {
             // If instantiation fails, return the original object
             visited.remove(source);
+            logShared(sourceClass, e);
             return source;
+        }
+    }
+
+    /**
+     * 레코드는 구성요소를 깊은 복사해 정식 생성자로 새로 만든다. 구성요소가 모두 그대로면(불변 값뿐이면) 새로 만들 필요가 없어 원본을 쓴다.
+     * 레코드는 구성요소가 다 있어야 만들 수 있으므로, 자기 자신을 되가리키는 참조는 원본 레코드를 가리킨다.
+     */
+    private Object deepCopyRecord(Object source, Class<?> recordClass, Map<Object, Object> visited, int depth) throws Exception {
+        var components = recordClass.getRecordComponents();
+        Class<?>[] types = new Class<?>[components.length];
+        Object[] args = new Object[components.length];
+        boolean changed = false;
+        visited.put(source, source);
+        for (int i = 0; i < components.length; i++) {
+            types[i] = components[i].getType();
+            Object value = S2Util.getValue(source, components[i].getName());
+            args[i] = value != null ? deepCopyValue(value, types[i], visited, depth + 1) : null;
+            changed |= args[i] != value;
+        }
+        if (!changed) {
+            return source;
+        }
+        try {
+            Constructor<?> constructor = recordClass.getDeclaredConstructor(types);
+            constructor.setAccessible(true);
+            Object copy = constructor.newInstance(args);
+            visited.put(source, copy);
+            return copy;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            logShared(recordClass, e);
+            return source;
+        }
+    }
+
+    /** 원본 공유 경고를 클래스마다 한 번만 남기기 위한 표시. ClassValue 라 클래스 언로드를 막지 않는다 */
+    private static final ClassValue<java.util.concurrent.atomic.AtomicBoolean> SHARED_WARNED = new ClassValue<>() {
+        @Override
+        protected java.util.concurrent.atomic.AtomicBoolean computeValue(Class<?> type) {
+            return new java.util.concurrent.atomic.AtomicBoolean();
+        }
+    };
+
+    private static void warnShared(Class<?> type) {
+        if (SHARED_WARNED.get(type).compareAndSet(false, true)) {
+            if (S2Util.isKorean()) {
+                logger.warn("[S2Copier] {} 은(는) 같은 종류로 새로 만들 수 없어 깊은 복사에서 원본을 공유합니다.", type.getName());
+            } else {
+                logger.warn("[S2Copier] {} cannot be recreated; deep copy shares the original instance.", type.getName());
+            }
+        }
+    }
+
+    /** 만들 수 없어 원본을 공유하는 객체를 디버그 로그로 남긴다(불변 값 객체는 정상이므로 경고하지 않음) */
+    private static void logShared(Class<?> type, Exception e) {
+        if (logger.isDebugEnabled()) {
+            logger.debug("[S2Copier] {} cannot be instantiated and is shared with the source: {}", type.getName(), e.toString());
         }
     }
 
@@ -705,10 +781,13 @@ public class S2Copier<S> {
     }
 
     /**
-     * 원본과 같은 종류의 빈 컬렉션. 정렬 기준(TreeSet·PriorityQueue)은 유지하고, 그 밖은 원본 클래스의 기본 생성자,
+     * 원본과 같은 종류의 빈 컬렉션. 정렬 기준(TreeSet·ConcurrentSkipListSet·PriorityQueue)은 유지하고, 그 밖은 원본 클래스의 기본 생성자,
      * 만들 수 없으면(List.of 같은 불변 컬렉션 등) List → ArrayList, Set → LinkedHashSet, 그 밖 → LinkedList.
      */
     private static java.util.Collection<Object> newCollectionLike(java.util.Collection<?> source) {
+        if (source instanceof java.util.concurrent.ConcurrentSkipListSet<?> sorted) {
+            return new java.util.concurrent.ConcurrentSkipListSet<>(castComparator(sorted.comparator()));
+        }
         if (source instanceof SortedSet<?> sorted) {
             return new TreeSet<>(castComparator(sorted.comparator()));
         }
@@ -732,11 +811,14 @@ public class S2Copier<S> {
     }
 
     /**
-     * 원본과 같은 종류의 빈 Map. 정렬 기준(TreeMap)·키 타입(EnumMap)은 유지하고, 그 밖은 원본 클래스의 기본 생성자,
+     * 원본과 같은 종류의 빈 Map. 정렬 기준(TreeMap·ConcurrentSkipListMap)·키 타입(EnumMap)은 유지하고, 그 밖은 원본 클래스의 기본 생성자,
      * 만들 수 없으면 LinkedHashMap(순서 유지).
      */
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private static Map<Object, Object> newMapLike(Map<?, ?> source) {
+        if (source instanceof java.util.concurrent.ConcurrentNavigableMap<?, ?> sorted) {
+            return new java.util.concurrent.ConcurrentSkipListMap<>(castComparator(sorted.comparator()));
+        }
         if (source instanceof SortedMap<?, ?> sorted) {
             return new TreeMap<>(castComparator(sorted.comparator()));
         }

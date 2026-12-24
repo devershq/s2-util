@@ -241,10 +241,13 @@ String
 
 // 원본과 같은 종류로 복사 (ConcurrentHashMap·CopyOnWriteArrayList·ArrayDeque 등 공개 기본 생성자가 있는 구현)
 List, ArrayList, LinkedList, CopyOnWriteArrayList
-Set, HashSet, LinkedHashSet, TreeSet(정렬 기준 유지), EnumSet
+Set, HashSet, LinkedHashSet, TreeSet·ConcurrentSkipListSet(정렬 기준 유지), EnumSet
 Queue/Deque: ArrayDeque, PriorityQueue(정렬 기준 유지)
 // 만들 수 없는 불변 컬렉션(List.of 등)은 ArrayList·LinkedHashSet 으로
+// 새로 만든 컬렉션이 필드 타입에 맞지 않으면(ArrayBlockingQueue 등) 원본을 공유하고 클래스마다 한 번 WARN 로그
 ```
+
+> 필드의 요소 타입은 비교하거나 변환하지 않습니다. `List<Order>` 를 `List<OrderDto>` 필드로 복사하면 `Order` 가 그대로 들어가 꺼낼 때 `ClassCastException` 이 나므로, 그런 필드는 `exclude` 하고 요소마다 복사하십시오.
 
 ### 4-3. 맵
 
@@ -253,7 +256,7 @@ Queue/Deque: ArrayDeque, PriorityQueue(정렬 기준 유지)
 
 // 원본과 같은 종류로 복사
 HashMap, LinkedHashMap, ConcurrentHashMap
-TreeMap(정렬 기준 유지), EnumMap
+TreeMap·ConcurrentSkipListMap(정렬 기준 유지), EnumMap
 // 만들 수 없는 불변 Map(Map.of 등)은 LinkedHashMap 으로
 ```
 
@@ -263,6 +266,7 @@ TreeMap(정렬 기준 유지), EnumMap
 // to(레코드.class) 는 정식 생성자로 만듭니다(매핑·제외·깊은 복사 적용, 원본에 없는 구성요소는 null·0)
 Person p = S2Copier.from(dto).to(Person.class);
 // 레코드 인스턴스는 바꿀 수 없으므로 to(record) 는 IllegalArgumentException
+// 깊은 복사 중 만난 중첩 레코드도 구성요소를 깊게 복사해 새로 만듭니다(불변 값뿐이면 원본 그대로)
 ```
 
 ### 4-4. 사용자 정의 클래스
@@ -273,6 +277,8 @@ Person p = S2Copier.from(dto).to(Person.class);
 // 1. 공개 필드 또는 S2Cache 지원
 // 2. no-arg 생성자
 // 3. S2Util 호환 getter/setter
+
+// no-arg 생성자가 없으면 깊은 복사에서 원본을 공유합니다(DEBUG 로그)
 
 public class User {
     private String name;

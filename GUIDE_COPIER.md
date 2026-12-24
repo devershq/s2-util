@@ -245,10 +245,13 @@ String
 
 // Copied into the same kind (implementations with a public no-arg constructor, e.g. ConcurrentHashMap, CopyOnWriteArrayList, ArrayDeque)
 List, ArrayList, LinkedList, CopyOnWriteArrayList
-Set, HashSet, LinkedHashSet, TreeSet (keeps its comparator), EnumSet
+Set, HashSet, LinkedHashSet, TreeSet/ConcurrentSkipListSet (keeps its comparator), EnumSet
 Queue/Deque: ArrayDeque, PriorityQueue (keeps its comparator)
 // Immutable collections that cannot be created (List.of, ...) become ArrayList / LinkedHashSet
+// If the new collection does not fit the field type (ArrayBlockingQueue, ...), the original is shared and a WARN is logged once per class
 ```
+
+> Element types are neither compared nor converted. Copying a `List<Order>` into a `List<OrderDto>` field puts `Order` objects in it and reading them throws `ClassCastException`; `exclude` such a field and copy its elements one by one.
 
 ### 4-3. Maps
 
@@ -257,7 +260,7 @@ Queue/Deque: ArrayDeque, PriorityQueue (keeps its comparator)
 
 // Copied into the same kind
 HashMap, LinkedHashMap, ConcurrentHashMap
-TreeMap (keeps its comparator), EnumMap
+TreeMap/ConcurrentSkipListMap (keeps its comparator), EnumMap
 // Immutable maps that cannot be created (Map.of, ...) become LinkedHashMap
 ```
 
@@ -267,6 +270,7 @@ TreeMap (keeps its comparator), EnumMap
 // to(Record.class) uses the canonical constructor (mappings, exclusions and deep copy apply; missing components are null/0)
 Person p = S2Copier.from(dto).to(Person.class);
 // A record instance cannot be modified, so to(record) throws IllegalArgumentException
+// Nested records met during a deep copy are recreated with deep-copied components (kept as is when all values are immutable)
 ```
 
 ### 4-4. Custom Objects
@@ -277,6 +281,8 @@ Person p = S2Copier.from(dto).to(Person.class);
 // 1. Accessible fields
 // 2. A no-argument constructor
 // 3. Proper getters/setters
+
+// Without a no-arg constructor, deep copy shares the original instance (DEBUG log)
 
 public class User {
     private String name;
