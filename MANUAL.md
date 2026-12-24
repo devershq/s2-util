@@ -25,7 +25,7 @@
    - [3-3. Cross-Field Comparisons](#3-3-cross-field-comparisons)
 4. [Messaging & Internationalization (i18n)](#4-messaging--internationalization-i18n)
    - [4-1. Inline Localization (.en, .ko, .message)](#4-1-inline-localization-en-ko-message)
-   - [4-2. Smart Korean Particle Handling](#4-2-smart-korean-particle-handling)
+   - [4-2. Smart Korean Postposition Auto-Completion](#4-2-smart-korean-postposition-auto-completion)
    - [4-3. User-facing Exception Messages (S2Localizable)](#4-3-user-facing-exception-messages-s2localizable)
 5. [Advanced Validation Mechanics](#5-advanced-validation-mechanics)
    - [5-1. Object Graph Navigation (Dot, Bracket, Wildcard)](#5-1-object-graph-navigation-dot-bracket-wildcard)

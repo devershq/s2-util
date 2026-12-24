@@ -280,7 +280,7 @@ public String signUp(@ModelAttribute("command") UserCommand command, BindingResu
   <span name="profileImage_error" style="color: red; font-size: 12px;"></span>
   ```
 
-> 전체 클라이언트 통합 가이드(import maps, 필드별 커스터마이징 등)는 [`s2-validator` README](./s2-validator/README.ko.md#client-side-view-integration-thymeleaf--html-guide)를 참고하세요.
+> 전체 클라이언트 통합 가이드(import maps, 필드별 커스터마이징 등)는 [`s2-validator` README](./s2-validator/README.ko.md#클라이언트-뷰-연동-thymeleaf--html-가이드)를 참고하세요.
 
 ---
 
