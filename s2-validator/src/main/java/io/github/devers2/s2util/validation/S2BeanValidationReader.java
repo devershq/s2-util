@@ -466,7 +466,8 @@ final class S2BeanValidationReader {
                 if (value == null || value.getClass().isArray()) {
                     return null; // 여기서 풀 수 없는 메시지 키
                 }
-                replacement = String.valueOf(value);
+                // 정규식은 규칙의 기준값이므로 {1} 로 둔다 — 글자로 넣으면 "[A-Z]{1}" 의 {1} 이 한 번 더 바뀐다
+                replacement = name.equals("regexp") ? "{1}" : String.valueOf(value);
             }
             token.appendReplacement(text, Matcher.quoteReplacement(replacement));
         }

@@ -65,12 +65,26 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      * 일관되게 판정할 수 없는 조건이 바로 실패하도록 생성 시점에 연산자와 비교 값을 검사합니다. IN/NOT_IN 의 배열은 수정할 수 없는
      * 목록으로 저장합니다.
      *
-     * @throws IllegalArgumentException If the value does not fit the operator, or the field name has more than one
-     *                                  {@code []} | 비교 값이 연산자에 맞지 않거나 필드 이름에 {@code []}가 둘 이상인 경우
+     * @throws IllegalArgumentException If the value does not fit the operator, or the field name is empty or has more
+     *                                  than one {@code []} | 비교 값이 연산자에 맞지 않거나 필드 이름이 비었거나 {@code []}가 둘 이상인 경우
      */
     public S2Condition {
         Objects.requireNonNull(operator, "operator");
+        if (fieldName == null || S2Whitespace.isBlank(String.valueOf(fieldName))) {
+            throw new IllegalArgumentException("[S2Condition] the field name must not be empty");
+        }
         S2Field.requireSingleWildcard("S2Condition", fieldName);
+        if (operator == S2Operator.EQ || operator == S2Operator.NE) {
+            // 목록을 글자로 바꿔 비교하면 늘 다르다고 나와 규칙이 조용히 실행되지 않는다
+            if (S2Rule.multiValues(value) != null) {
+                throw new IllegalArgumentException("[S2Condition] " + operator + " takes a single value; use "
+                        + (operator == S2Operator.EQ ? "IN" : "NOT_IN") + " for a list, but was: " + S2Rule.multiValues(value));
+            }
+            // 빈 글자와 비교하는 것은 빈 필드인지 묻는 것이다(필드의 공백 문자열도 빈 값으로 본다)
+            if (value instanceof String text && S2Whitespace.isBlank(text)) {
+                value = null;
+            }
+        }
         if (operator.isUnary() && value != null) {
             throw new IllegalArgumentException("[S2Condition] " + operator + " takes no value, but was: " + value);
         }
@@ -95,12 +109,12 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
     }
 
     /**
-     * Creates an equality ({@link S2Operator#EQ}) condition; {@code null} means the field must be empty.
+     * Creates an equality ({@link S2Operator#EQ}) condition; {@code null} or blank text means the field must be empty.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 같음({@link S2Operator#EQ}) 조건을 만듭니다. {@code null}은 필드가 비어 있어야 함을 뜻합니다.
+     * 같음({@link S2Operator#EQ}) 조건을 만듭니다. {@code null}이나 빈 글자는 필드가 비어 있어야 함을 뜻합니다.
      *
      * @param fieldName The field to inspect | 검사 대상 필드
      * @param value     The expected value | 기대값

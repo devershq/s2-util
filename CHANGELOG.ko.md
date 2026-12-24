@@ -133,6 +133,14 @@
 - `S2Jpql`: `LIKE:name`·`= : name` 처럼 콜론 앞을 붙이거나 뒤를 띄우면 `Supplier` 로 준 파라미터가 묶이지 않아 예외가 나던 문제(2.2.0 부터), `LikeMode` 를 준 숫자 값에 와일드카드를 붙이지 않아 검색 결과가 비던 문제.
 - 세션이 닫힌 지연 로딩 목록·Map 을 `S2Util.getValue(o, "tags[0]")`·`"tags.size"` 로 읽으면 `null`·기본값, 쓰면 `false` 를 돌려주던 문제(이제 getter 가 실패했을 때와 같이 `S2PropertyAccessException`). 중첩 경로에 쓰다 실패하면 `getPropertyPath()` 가 마지막 마디만 돌려주던 문제.
 - `S2Util.createInstance` 가 생성자의 파라미터가 인자보다 넓은 타입이거나(`Order(List)` 에 `ArrayList`) 인자가 `null` 이면 생성자를 찾지 못하던 문제.
+- 실수로 늘 거짓이 되거나 아무것도 검사하지 않던 조건·규칙을 만들 때 `IllegalArgumentException` 으로 알립니다: `when("type", List.of(…))`(→ `S2Operator.IN`), 빈 필드 이름, 목록 밖 필드의 `when("items[].type", …)`, `DATE_AFTER`·`DATE_BEFORE` 에 필드 이름 대신 날짜, 기준값 없는 `EQUALS_FIELD`, 플래그가 든 `Pattern`(브라우저로 옮길 수 없음). `when("type", "")` 은 이제 `null` 처럼 "비어 있을 때"입니다.
+- 언어가 같고 국가가 다른 메시지(`message(문구, Locale.SIMPLIFIED_CHINESE)` 와 `TRADITIONAL_CHINESE`)가 서로 덮어쓰고, `Locale.ROOT` 로 단 메시지가 무시되던 문제. 이제 국가까지 같은 메시지를 먼저 쓰고, `Locale.ROOT` 는 모든 언어에 쓰는 메시지입니다.
+- Spring: 메시지 키가 없는 람다 규칙의 오류 문구가, 앱의 메시지에 `member.age` 나 `age` 라는 키(라벨 등)가 있으면 그 글자로 바뀌던 문제.
+- Spring Boot: `spring.main.lazy-initialization=true` 면 `s2.validator.*` 설정과 `MessageSource` 연결이 조용히 적용되지 않던 문제.
+- 브라우저: 같은 필드를 두 번 선언하면(조건별 규칙, `toBuilder().field(…)`) 뒤 선언의 문구만 남고, 목록 자신의 규칙과 `EACH` 를 함께 걸면 오류 순서가 서버와 다르던 문제.
+- 브라우저 `check()`: `address.zip` 처럼 점으로 이은 필드의 `address` 가 없으면 필수 검사를 건너뛰고, `tags[]` 규칙은 `null` 요소에도 오류를 내 서버와 달랐던 문제.
+- 브라우저: `classRenderer({ messageAttribute })` 로 정한 속성을 `reindex()` 가 바꾸지 않아, 행을 지운 뒤 오류 문구가 다른 행에 나오던 문제. `data-s2-rules` 를 떼면 꺼 두었던 네이티브 검증을 되돌립니다(이전에는 아무 검증 없이 제출됨).
+- 숫자 타입으로 받은 `20250101` 을 `DATE` 가 거부하고 `DATE_AFTER`·`DATE_BEFORE` 는 비교하지 않던 문제, `S2ValidationException.getFieldName()` 이 메시지 키 라벨을 `#{term.name}` 원문으로 돌려주던 문제, 규칙 JSON 이나 Bean Validation 문구에 든 정규식의 `{1}` 이 한 번 더 바뀌던 문제(`[A-Z]{1}`).
 
 ## [2.2.0] - 2026-11-21
 

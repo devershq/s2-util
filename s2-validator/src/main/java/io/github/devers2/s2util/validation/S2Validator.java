@@ -133,8 +133,8 @@ public class S2Validator<T> {
     /**
      * Default base name for the resource bundle used globally for validation messages.
      * <p>
-     * When configured, this bundle is prioritized over {@link S2RuleType}'s internal messages
-     * and individual messages defined in {@code S2CustomRule}.
+     * A message key given to a rule is looked up here before the messages written on the rule; the built-in keys of
+     * {@link S2RuleType} are looked up only when the rule has no message of its own.
      * </p>
      *
      * <p>
@@ -142,8 +142,8 @@ public class S2Validator<T> {
      * </p>
      * 시스템 전역에서 공통으로 참조할 메시지 번들(ResourceBundle)의 기본 이름입니다.
      * <p>
-     * 설정 시 {@link S2RuleType}의 내장 메시지는 물론, {@code S2CustomRule}에 설정된
-     * 개별 메시지보다도 우선하여 참조됩니다.
+     * 규칙에 준 메시지 키는 규칙에 직접 쓴 메시지보다 먼저 여기서 찾고, {@link S2RuleType}의 내장 키는 규칙에 메시지가 없을 때만
+     * 찾습니다.
      * </p>
      */
     private static volatile String validationBundle;
@@ -305,7 +305,7 @@ public class S2Validator<T> {
      * userValidator.validate(user2);  // Reuses the same validator for user2
      *
      * // Example 2: Complex rules with conditional validation
-     * S2Validator<Map<String, Object>> complexValidator = S2Validator.builder()
+     * S2Validator<Map<String, Object>> complexValidator = S2Validator.<Map<String, Object>>builder()
      *     .field("userType", "사용자 타입").rule(S2RuleType.REQUIRED)
      *     .field("adminId", "관리자 ID")
      *         .when("userType", "ADMIN")  // Only validate when userType is ADMIN
@@ -531,9 +531,9 @@ public class S2Validator<T> {
             try {
                 return new Runner<>(validator).run(targetWithWrapper, null, locale);
             } catch (S2ValidationException e) {
-                throw new S2ValidationException(label, e.getErrorCode(), e.getMessage());
+                throw new S2ValidationException(S2Field.resolveLabel(label, locale), e.getErrorCode(), e.getMessage());
             } catch (S2RuleExecutionException e) {
-                throw new S2RuleExecutionException(label, e.getCause());
+                throw new S2RuleExecutionException(S2Field.resolveLabel(label, locale), e.getCause());
             }
         }
     }
@@ -1719,9 +1719,9 @@ public class S2Validator<T> {
     /**
      * Sets the global message bundle base name for the validation system.
      * <p>
-     * Internally delegates to {@link S2Validator#validationBundle}. This bundle takes
-     * priority over {@link S2RuleType}'s built-in messages and individual
-     * messages defined in custom rules.
+     * A message key given to a rule is looked up in this bundle before the messages written on the rule
+     * ({@code .ko(…)}); the built-in keys of {@link S2RuleType} ({@code valid.err.*}) are looked up only when the rule
+     * has no message of its own.
      * </p>
      *
      * <p>
@@ -1737,10 +1737,9 @@ public class S2Validator<T> {
      * <b>우선순위 및 적용 조건:</b>
      * </p>
      * <ul>
-     * <li>본 설정은 모든 내장/커스텀 메시지보다 최우선순위를 갖습니다.</li>
-     * <li>단, {@code validationBundle}이 설정되어 있어야 하고, 검증 규칙에 에러 메시지 키가 정의되어 있어야 하며,
-     * 실제 해당 번들 파일 내에 해당 키에 매핑된 메시지가 존재해야만 적용됩니다.</li>
-     * <li>위 조건 중 하나라도 만족하지 않으면 내장된 기본 메시지나 커스텀 메시지를 사용합니다.</li>
+     * <li>규칙에 메시지 키를 직접 주면({@code .rule(타입, 기준값, 키)}) 번들의 그 메시지가 규칙에 쓴 메시지({@code .ko(…)})보다 우선합니다.</li>
+     * <li>키를 주지 않았으면 규칙에 쓴 메시지가 우선이고, 없을 때만 내장 키({@code valid.err.*})를 번들에서 찾습니다.</li>
+     * <li>번들에 없는 키는 규칙에 쓴 메시지나 내장 메시지를 사용합니다.</li>
      * </ul>
      *
      * @param bundleName Base name of the resource bundle (including path) | 리소스 번들의 BaseName (경로 포함)

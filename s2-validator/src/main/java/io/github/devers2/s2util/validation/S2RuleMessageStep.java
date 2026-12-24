@@ -69,24 +69,23 @@ public interface S2RuleMessageStep {
     }
 
     /**
-     * Sets a message template for a specific language (the country part of the locale is ignored).
+     * Sets a message template for a specific language. A template set with a country ({@code zh-TW}) is used first for
+     * that country, and for the whole language when the language has no template of its own.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 특정 언어의 메시지 템플릿을 설정합니다 (로케일의 국가 정보는 무시).
+     * 특정 언어의 메시지 템플릿을 설정합니다. 국가까지 준 템플릿({@code zh-TW})은 그 국가에 먼저 쓰고, 언어만으로 준 템플릿이 없으면 그 언어
+     * 전체에 씁니다.
      *
      * @param template Message template | 메시지 템플릿
-     * @param locale   Target locale; {@code null} sets the default template like {@link #message(String)} | 대상 로케일
-     *                 ({@code null}이면 {@link #message(String)}처럼 기본 템플릿 설정)
+     * @param locale   Target locale; {@code null} or {@link Locale#ROOT} sets the default template like
+     *                 {@link #message(String)} | 대상 로케일 ({@code null}이나 {@link Locale#ROOT}이면 {@link #message(String)}처럼
+     *                 기본 템플릿 설정)
      * @return This step object for chaining | 체이닝을 위한 현재 객체
      */
     default S2RuleMessageStep message(String template, Locale locale) {
-        if (locale == null) {
-            return message(template);
-        }
-        // getLanguage()를 사용하여 국가 정보를 버리고 언어만 취함
-        return storeMessage(locale.getLanguage(), template);
+        return storeMessage(S2Rule.templateKey(locale), template);
     }
 
     /**

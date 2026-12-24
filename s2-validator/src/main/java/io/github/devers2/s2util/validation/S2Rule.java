@@ -32,7 +32,7 @@ import java.time.temporal.Temporal;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Collection;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -112,7 +112,7 @@ public class S2Rule implements S2RuleMessageStep {
     static final String ANY_LANGUAGE = "*";
 
     /** Error message templates mapped by language (e.g., "ko", "en") */
-    private final Map<String, String> messageTemplates = new HashMap<>();
+    private final Map<String, String> messageTemplates = new LinkedHashMap<>();
     /** Custom property key for localized error message resolution */
     private String errorMessageKey;
 
@@ -183,7 +183,7 @@ public class S2Rule implements S2RuleMessageStep {
                 || ruleType == S2RuleType.NESTED
                 || ruleType == S2RuleType.EACH
                 || (ruleType.getErrorMessageTemplate(null) != null
-                        && ruleType.getErrorMessageTemplate(null).contains("{1}")))
+                        && ruleType.getErrorMessageTemplate(null).contains("{1"))) // {1} 또는 조사가 붙은 {1|이}
                 && S2Util.isEmpty(checkValue)) {
             throw new IllegalArgumentException("[S2Rule] checkValue cannot be null.");
         }
@@ -191,6 +191,17 @@ public class S2Rule implements S2RuleMessageStep {
         if ((ruleType == S2RuleType.NESTED || ruleType == S2RuleType.EACH) && !(checkValue instanceof S2Validator<?>)) {
             throw new IllegalArgumentException("[S2Rule] " + ruleType + " requires an S2Validator (did you forget .build()?), but was: "
                     + checkValue.getClass().getName());
+        }
+        // 기준값은 비교할 필드의 이름이다. 날짜를 주면 그런 이름의 필드가 없어 조용히 통과한다
+        if ((ruleType == S2RuleType.DATE_AFTER || ruleType == S2RuleType.DATE_BEFORE)
+                && (checkValue instanceof Temporal || toComparableDateTime(checkValue) != null)) {
+            throw new IllegalArgumentException("[S2Rule] " + ruleType + " requires the name of the field to compare with, but was a date: "
+                    + checkValue);
+        }
+        // 플래그는 브라우저로 옮길 수 없어 양쪽 판정이 달라진다
+        if (ruleType == S2RuleType.REGEX && checkValue instanceof Pattern regex && regex.flags() != 0) {
+            throw new IllegalArgumentException("[S2Rule] REGEX does not support Pattern flags (write them into the expression, "
+                    + "such as [A-Za-z] for CASE_INSENSITIVE), but was: " + regex + " with flags " + regex.flags());
         }
         validateNumericCriterion(ruleType, checkValue);
         this.pattern = compilePattern(ruleType, checkValue);
@@ -431,9 +442,9 @@ public class S2Rule implements S2RuleMessageStep {
                     yield true;
                 }
 
-                if (value instanceof String dateString) {
-                    // 날짜 문자열에서 특수문자를 제거
-                    dateString = S2StringUtil.removeChars(dateString, '-', '.');
+                if (value instanceof String || value instanceof Number) {
+                    // 날짜 문자열에서 특수문자를 제거. 숫자(20250101)는 브라우저가 보는 글자로 판정한다
+                    String dateString = S2StringUtil.removeChars(textOf(value), '-', '.');
                     // 숫자 8자리만 (Integer.parseInt 가 '+202' 같은 부호를 받아들이지 않도록, 클라이언트와 같은 기준)
                     if (!EIGHT_DIGITS.matcher(dateString).matches()) {
                         yield false;
@@ -797,8 +808,8 @@ public class S2Rule implements S2RuleMessageStep {
         if (value instanceof java.util.Date date) {
             return LocalDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault());
         }
-        if (value instanceof String text) {
-            Matcher m = DATE_TIME_TEXT.matcher(S2Whitespace.trim(text));
+        if (value instanceof String || value instanceof Number) {
+            Matcher m = DATE_TIME_TEXT.matcher(S2Whitespace.trim(textOf(value)));
             if (!m.matches()) {
                 return null;
             }
@@ -845,19 +856,59 @@ public class S2Rule implements S2RuleMessageStep {
                 return found.get();
             }
         }
-        String template = messageTemplates.get(locale.getLanguage());
-        if (template == null || template.isBlank()) {
-            template = messageTemplates.get(ANY_LANGUAGE);
-        }
-        if (template == null || template.isBlank()) {
-            template = messageTemplates.get(S2Validator.getDefaultLocale().getLanguage());
-        }
-        if (template != null && !template.isBlank()) {
+        String template = findTemplate(messageTemplates, locale);
+        if (template != null) {
             return template;
         }
         // 규칙에 단 메시지가 없을 때만 내장 키(valid.err.*)를 번들에서 찾고, 없으면 S2RuleType 의 기본값
         return S2Validator.findMessage(ruleType.getErrorMessageKey(), locale)
                 .orElseGet(() -> ruleType.getErrorMessageTemplate(locale));
+    }
+
+    /** 메시지 템플릿을 넣을 키: 언어 태그({@code ko}, {@code zh-TW}). 로케일이 없거나 언어가 없으면 모든 언어 */
+    static String templateKey(Locale locale) {
+        return locale == null || locale.getLanguage().isEmpty() ? ANY_LANGUAGE : locale.toLanguageTag();
+    }
+
+    /** 규칙에 단 템플릿: 요청 로케일 → 모든 언어 → 기본 로케일. 없으면 null */
+    static String findTemplate(Map<String, String> templates, Locale locale) {
+        if (templates.isEmpty()) {
+            return null;
+        }
+        String template = findLanguageTemplate(templates, locale);
+        if (template == null) {
+            template = nullIfBlank(templates.get(ANY_LANGUAGE));
+        }
+        return template != null ? template : findLanguageTemplate(templates, S2Validator.getDefaultLocale());
+    }
+
+    /** 그 언어의 템플릿: 국가까지 같은 것(zh-TW) → 언어(zh) → 같은 언어의 다른 국가에 단 것 중 먼저 단 것 */
+    private static String findLanguageTemplate(Map<String, String> templates, Locale locale) {
+        String language = locale.getLanguage();
+        if (language.isEmpty()) {
+            return null;
+        }
+        for (String key : List.of(locale.toLanguageTag(), language + "-" + locale.getCountry(), language)) {
+            String template = nullIfBlank(templates.get(key));
+            if (template != null) {
+                return template;
+            }
+        }
+        return templates.entrySet().stream().filter(e -> e.getKey().startsWith(language + "-") && !e.getValue().isBlank())
+                .map(Map.Entry::getValue).findFirst().orElse(null);
+    }
+
+    private static String nullIfBlank(String text) {
+        return text == null || text.isBlank() ? null : text;
+    }
+
+    /**
+     * 이미 완성된 문구에 든 기준값 글자(정규식 {@code [A-Z]{1}})를 {@code {1}} 자리로 되돌린다. 문구는 템플릿으로 다시 읽히므로 그대로
+     * 두면 기준값 안의 {@code {1}} 이 한 번 더 바뀐다.
+     */
+    static String withCriterionPlaceholder(String message, Object criterion) {
+        String text = String.valueOf(criterion);
+        return text.contains("{0}") || text.contains("{1}") ? message.replace(text, "{1}") : message;
     }
 
     /**

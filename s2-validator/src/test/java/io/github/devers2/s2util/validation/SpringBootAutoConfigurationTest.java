@@ -83,6 +83,52 @@ public class SpringBootAutoConfigurationTest {
         S2ThreadUtil.shutdownCommonExecutor();
     }
 
+    /** 공용 실행기에서 작업을 돌리다가 자기가 정리될 때 멈추는 빈 */
+    static class Worker implements org.springframework.beans.factory.DisposableBean {
+        private final java.util.concurrent.CountDownLatch stopped = new java.util.concurrent.CountDownLatch(1);
+
+        Worker() {
+            S2ThreadUtil.getCommonExecutor().execute(() -> {
+                try {
+                    stopped.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+
+        @Override
+        public void destroy() {
+            stopped.countDown();
+        }
+    }
+
+    /** 앱의 빈을 먼저 정리해야 작업이 멈춘다 — 실행기부터 기다리면 닫는 데 최대 60초가 걸린다. */
+    @Test
+    void beansAreDestroyedBeforeWaitingForTheCommonExecutor() {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        context.registerBean(Worker.class);
+        context.register(S2ValidatorAutoConfiguration.class);
+        context.refresh();
+        var executor = S2ThreadUtil.getCommonExecutor();
+        Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), context::close);
+        Assertions.assertTrue(executor.isShutdown());
+    }
+
+    /** spring.main.lazy-initialization=true: 모든 빈을 지연 초기화로 바꿔도 설정은 시작할 때 적용된다. */
+    @Test
+    void settingsAreAppliedWithLazyInitialization() {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        context.getEnvironment().getPropertySources()
+                .addFirst(new MapPropertySource("test", Map.of("s2.validator.default-locale", "ja")));
+        context.addBeanFactoryPostProcessor(new org.springframework.boot.LazyInitializationBeanFactoryPostProcessor());
+        context.register(S2ValidatorAutoConfiguration.class);
+        try (context) {
+            context.refresh();
+            Assertions.assertEquals(Locale.JAPANESE, S2Validator.getDefaultLocale());
+        }
+    }
+
     @Test
     void alwaysUseMessageFormatDoesNotBreakValidation() {
         // spring.messages.always-use-message-format=true 면 Spring 이 {0|을} 을 MessageFormat 으로 읽다 실패한다.

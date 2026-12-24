@@ -134,7 +134,7 @@ final class S2RulesJsonReader {
             }
             String message = asString(rule.get("message"), rulePath + ".message", false);
             if (message != null) {
-                ruleStep = ruleStep.message(message);
+                ruleStep = ruleStep.message(S2Rule.withCriterionPlaceholder(message, value));
             }
             if (rule.get("messages") != null) {
                 Map<String, Object> messages = asMap(rule.get("messages"), rulePath + ".messages");
@@ -144,7 +144,7 @@ final class S2RulesJsonReader {
                     if (language.getLanguage().isEmpty()) {
                         throw error(rulePath + ".messages." + entry.getKey(), "unknown language tag");
                     }
-                    ruleStep = ruleStep.message(template, language);
+                    ruleStep = ruleStep.message(S2Rule.withCriterionPlaceholder(template, value), language);
                 }
             }
             step = ruleStep;

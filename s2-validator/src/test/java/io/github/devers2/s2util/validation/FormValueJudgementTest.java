@@ -211,6 +211,164 @@ public class FormValueJudgementTest {
         assertEquals(Set.of(), server(S2Validator.fromJson(validator.getRulesJson(Locale.KOREAN)), map("memo", "")));
     }
 
+    /** 서버 오류를 필드별로 모은 것(처음 나온 순서) — 브라우저 check() 의 결과와 같은 모양 */
+    private static String serverErrors(S2Validator<Map<String, Object>> validator, Map<String, Object> data) {
+        Map<String, List<String>> byField = new LinkedHashMap<>();
+        errors(validator, data).forEach(e -> byField.computeIfAbsent(e.fieldName(), k -> new ArrayList<>()).add(e.defaultMessage()));
+        return S2JsonUtil.toJson(byField);
+    }
+
+    private static String clientErrors(S2Validator<?> validator, Map<String, Object> data) {
+        return js.eval("js", "(r, d) => JSON.stringify(__S2Validator.check(r, JSON.parse(d)))")
+                .execute(validator.getRulesJson(Locale.KOREAN), S2JsonUtil.toJson(data)).asString();
+    }
+
+    private static S2FieldStep.BuilderStartStep<Map<String, Object>> builder() {
+        return S2Validator.<Map<String, Object>>builder();
+    }
+
+    /** 늘 거짓이 되는 조건은 규칙이 조용히 실행되지 않는 대신 만들 때 실패한다. */
+    @Test
+    void conditionThatIsNeverSatisfiedCannotBeCreated() {
+        List<S2Condition> none = new ArrayList<>();
+        assertThrows(IllegalArgumentException.class, () -> none.add(new S2Condition("type", List.of("A", "B"))));
+        assertThrows(IllegalArgumentException.class, () -> none.add(new S2Condition("type", new String[] { "A" })));
+        assertThrows(IllegalArgumentException.class, () -> none.add(new S2Condition("type", S2Operator.NE, new int[] { 1 })));
+        assertThrows(IllegalArgumentException.class, () -> none.add(new S2Condition(" ", "A")));
+        assertThrows(IllegalArgumentException.class, () -> none.add(new S2Condition(null, "A")));
+        var name = builder().field("name", "이름").rule(S2RuleType.REQUIRED);
+        assertThrows(IllegalArgumentException.class, () -> name.when("items[].type", "A"));
+        assertDoesNotThrow(() -> builder().field("items[].name", "이름").rule(S2RuleType.REQUIRED).when("items[].type", "A").build());
+    }
+
+    /** when("type", "") 은 when("type", null) 과 같이 "비어 있을 때"다. */
+    @Test
+    void blankConditionValueMeansAnEmptyField() {
+        for (S2Operator operator : List.of(S2Operator.EQ, S2Operator.NE)) {
+            var validator = builder().field("name", "이름").rule(S2RuleType.REQUIRED).when("type", operator, "").build();
+            for (Object type : java.util.Arrays.asList(null, "", " ", "A")) {
+                Map<String, Object> data = map("type", type, "name", "");
+                boolean empty = type == null || type.toString().isBlank();
+                assertEquals(empty == (operator == S2Operator.EQ) ? Set.of("name") : Set.of(), server(validator, data), operator + " " + type);
+                assertEquals(server(validator, data), client(validator, data), operator + " " + type);
+            }
+        }
+        // 서버를 거치지 않은 규칙 JSON 의 빈 글자도 같다
+        String rules = "[{\"name\":\"n\",\"rules\":[{\"type\":\"REQUIRED\",\"message\":\"필수\"}],\"conditions\":[[{\"field\":\"t\",\"value\":\"\"}]]}]";
+        assertEquals("n", js.eval("js", "(r) => Object.keys(__S2Validator.check(r, { t: '' })).join()").execute(rules).asString());
+    }
+
+    /** 기준값을 잘못 주면 늘 통과하는 규칙이 되는 대신 만들 때 실패한다. */
+    @Test
+    void criterionThatWouldNeverBeCheckedIsRejected() {
+        for (Object date : List.of(java.time.LocalDate.of(2025, 1, 1), java.time.LocalTime.NOON, new java.util.Date(), "2025-01-01", "20250101")) {
+            assertThrows(IllegalArgumentException.class, () -> rule(S2RuleType.DATE_AFTER, date), date.toString());
+            assertThrows(IllegalArgumentException.class, () -> rule(S2RuleType.DATE_BEFORE, date), date.toString());
+        }
+        assertThrows(IllegalArgumentException.class, () -> new S2Rule(S2RuleType.EQUALS_FIELD));
+        assertThrows(IllegalArgumentException.class,
+                () -> rule(S2RuleType.REGEX, java.util.regex.Pattern.compile("[a-z]+", java.util.regex.Pattern.CASE_INSENSITIVE)));
+        assertEquals(Set.of("v"), server(rule(S2RuleType.REGEX, java.util.regex.Pattern.compile("[a-z]+")), map("v", "ABC")));
+    }
+
+    /** 숫자 타입으로 받은 20250101 도 브라우저가 보는 글자로 판정한다. */
+    @Test
+    void numericDateIsJudgedByItsText() {
+        assertEquals(Set.of(), server(rule(S2RuleType.DATE, null), map("v", 20250101)));
+        assertEquals(Set.of("v"), server(rule(S2RuleType.DATE, null), map("v", 20251301L)));
+        var after = rule(S2RuleType.DATE_AFTER, "start");
+        assertEquals(Set.of("v"), server(after, map("v", 20250101, "start", 20250201)));
+        assertEquals(Set.of(), server(after, map("v", 20250301L, "start", "2025-02-01")));
+    }
+
+    /** 언어가 같고 국가가 다른 메시지는 서로 덮어쓰지 않는다. */
+    @Test
+    void messagesOfTwoCountriesAreKeptApart() {
+        S2Rule rule = new S2Rule(S2RuleType.REQUIRED);
+        rule.message("不能为空", Locale.SIMPLIFIED_CHINESE).message("不能為空", Locale.TRADITIONAL_CHINESE);
+        assertEquals("不能为空", rule.getErrorMessageTemplate(Locale.SIMPLIFIED_CHINESE));
+        assertEquals("不能為空", rule.getErrorMessageTemplate(Locale.TRADITIONAL_CHINESE));
+        assertEquals("不能為空", rule.getErrorMessageTemplate(Locale.forLanguageTag("zh-Hant-TW")));
+        assertEquals("不能为空", rule.getErrorMessageTemplate(Locale.CHINESE));
+
+        // 국가까지 준 메시지 하나만 있으면 그 언어 전체에 쓴다. Locale.ROOT 는 모든 언어
+        S2Rule korea = new S2Rule(S2RuleType.REQUIRED);
+        korea.message("필수", Locale.KOREA).message("required", Locale.ROOT);
+        assertEquals("필수", korea.getErrorMessageTemplate(Locale.KOREAN));
+        assertEquals("required", korea.getErrorMessageTemplate(Locale.FRENCH));
+
+        var custom = builder().field("v", "값").rule((String v) -> false).message("不能为空", Locale.SIMPLIFIED_CHINESE)
+                .message("不能為空", Locale.TRADITIONAL_CHINESE).build();
+        List<String> shown = new ArrayList<>();
+        custom.validate(map("v", "x"), e -> shown.add(e.defaultMessage()), Locale.SIMPLIFIED_CHINESE);
+        assertEquals(List.of("不能为空"), shown);
+    }
+
+    static class Code {
+        @jakarta.validation.constraints.Pattern(regexp = "[A-Z]{1}[0-9]{3}", message = "형식은 {regexp} 입니다")
+        String code = "x";
+    }
+
+    /** 문구에 든 정규식의 {1} 은 자리표시자가 아니다. */
+    @Test
+    void criterionInsideACompletedMessageIsNotSubstitutedAgain() {
+        var validator = builder().field("v", "코드").rule(S2RuleType.REGEX, "[A-Z]{1}[0-9]{3}").ko("{0|은} {1} 형식입니다.").build();
+        String expected = errors(validator, map("v", "x")).get(0).defaultMessage();
+        assertEquals("코드는 [A-Z]{1}[0-9]{3} 형식입니다.", expected);
+        assertEquals(expected, errors(S2Validator.fromJson(validator.getRulesJson(Locale.KOREAN)), map("v", "x")).get(0).defaultMessage());
+
+        List<String> converted = new ArrayList<>();
+        S2BeanValidation.of(Code.class).toBuilder().build().validate(new Code(), e -> converted.add(e.defaultMessage()), Locale.KOREAN);
+        assertEquals(List.of("형식은 [A-Z]{1}[0-9]{3} 입니다"), converted);
+    }
+
+    /** 같은 필드를 두 번 선언하거나 목록 자신의 규칙과 행 규칙을 함께 걸어도 브라우저의 문구·순서가 서버와 같다. */
+    @Test
+    void browserKeepsEveryMessageInTheServerOrder() {
+        var twice = builder().field("amount", "금액").rule(S2RuleType.NUMBER).field("amount", "금액").rule(S2RuleType.MIN_LENGTH, 5)
+                .when("type", "A").field("rows[].n", "번호").rule(S2RuleType.NUMBER).field("rows[].n", "번호").rule(S2RuleType.MAX_LENGTH, 1).build();
+        Map<String, Object> data = map("type", "A", "amount", "x", "rows", List.of(map("n", "ab")));
+        assertEquals(2, errors(twice, data).stream().filter(e -> e.fieldName().equals("amount")).count());
+        assertEquals(serverErrors(twice, data), clientErrors(twice, data));
+
+        S2Validator<Map<String, Object>> row = builder().field("n", "번호").rule(S2RuleType.REQUIRED).build();
+        Map<String, Object> list = map("rows", List.of(map("n", ""), map("n", "1")));
+        for (var validator : List.of(builder().field("rows", "목록").rule(S2RuleType.MAX_SIZE, 1).rule(S2RuleType.EACH, row).build(),
+                builder().field("rows", "목록").rule(S2RuleType.EACH, row).rule(S2RuleType.MAX_SIZE, 1).build())) {
+            assertEquals(2, errors(validator, list).size());
+            assertEquals(serverErrors(validator, list), clientErrors(validator, list));
+        }
+    }
+
+    /** check(): 점 경로의 부모가 없으면 서버처럼 빈 값으로 보고, 없는 중첩 객체·null 요소는 건너뛴다. */
+    @Test
+    void missingParentOfADottedFieldIsAnEmptyValueInTheBrowserToo() {
+        S2Validator<Map<String, Object>> zip = builder().field("zip", "우편번호").rule(S2RuleType.REQUIRED).field("geo.lat", "위도")
+                .rule(S2RuleType.REQUIRED).build();
+        var dotted = builder().field("address.zip", "우편번호").rule(S2RuleType.REQUIRED).build();
+        var nested = builder().field("address", "주소").rule(S2RuleType.NESTED, zip).build();
+        var rows = builder().field("rows[].address.zip", "우편번호").rule(S2RuleType.REQUIRED).field("tags[]", "태그")
+                .rule(S2RuleType.REQUIRED).build();
+        List<Map<String, Object>> samples = List.of(map(), map("address", null), map("address", map("zip", "")),
+                map("address", map("zip", "1", "geo", null)), map("rows", java.util.Arrays.asList(map("id", 1), null, map("id", 2, "address", null))),
+                map("tags", java.util.Arrays.asList("a", null, "")));
+        for (var validator : List.of(dotted, nested, rows)) {
+            for (Map<String, Object> data : samples) {
+                assertEquals(serverErrors(validator, data), clientErrors(validator, data), data.toString());
+            }
+        }
+        assertEquals(Set.of("address.zip"), client(dotted, map()));
+        assertEquals(Set.of(), client(nested, map()));
+        assertEquals(Set.of("tags[2]"), client(rows, map("tags", java.util.Arrays.asList("a", null, ""))));
+    }
+
+    @Test
+    void singleValueExceptionNamesTheResolvedLabel() {
+        S2Validator.setMessageResolver((key, locale) -> "term.name".equals(key) ? Optional.of("이름") : Optional.empty());
+        var e = assertThrows(S2ValidationException.class, () -> S2Validator.check("", "#{term.name}").validate(Locale.KOREAN));
+        assertEquals("이름", e.getFieldName());
+    }
+
     @Test
     void sqlTimeHasNoDateToCompare() {
         S2Validator<Map<String, Object>> validator = rule(S2RuleType.DATE_AFTER, "start");

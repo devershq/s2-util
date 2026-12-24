@@ -337,7 +337,7 @@ if (!result.isValid()) {
 
 ### D. 단일 값 및 독립 조건 검증 패턴 (Single Value & Condition Check Mode)
 
-**사용법:** `S2Validator.check(value, [label])` / `S2Validator.check(condition, [errorCode])`
+**사용법:** `S2Validator.check(value, [label])`
 
 DTO나 Map 객체를 만들지 않고 개별 변수, 파라미터 값, 또는 임의의 비즈니스 조건식을 직접 검증할 때 사용합니다:
 
@@ -354,8 +354,9 @@ S2Validator.check(userInput, "사용자 이름")
     .rule(S2RuleType.MIN_LENGTH, 2)
     .validate();
 
-// 3) 순수 조건식 직접 검증 모드
-S2Validator.check(order.isPayable())
+// 3) 순수 조건식 직접 검증 모드 (규칙을 주지 않으면 필수 검사라 false 도 통과하므로 ASSERT_TRUE 를 붙입니다)
+S2Validator.check(order.isPayable(), "주문")
+    .rule(S2RuleType.ASSERT_TRUE)
     .ko("결제 가능한 주문 상태가 아닙니다.")
     .en("The order is not in a payable status.")
     .validate();
@@ -372,7 +373,7 @@ S2Validator.check(order.isPayable())
 | **기본 제약 조건**     | `REQUIRED`, `ASSERT_TRUE`, `ASSERT_FALSE`, `EQUALS_FIELD`                                                                    |
 | **문자열 길이/바이트** | `LENGTH`, `MIN_LENGTH`, `MAX_LENGTH`, `MIN_BYTE`, `MAX_BYTE`, `MIN_SIZE`·`MAX_SIZE`(값 개수)                                                                 |
 | **수치 범위 검사**     | `NUMBER`, `MIN_VALUE`, `MAX_VALUE`                                                                                           |
-| **형식 및 포맷**       | `EMAIL`, `URL`, `INTERNATIONAL_TEL_NO`, `PASSWORD`, `REGEX`                                                                 |
+| **형식 및 포맷**       | `EMAIL`, `INTERNATIONAL_TEL_NO`, `PASSWORD`, `REGEX`                                                                        |
 | **한국 특화 포맷** 🇰🇷  | `TEL_NO`(전화번호), `MPHONE_NO`(휴대폰), `ZIP`(우편번호), `BIZRNO`(사업자번호), `JUMIN`(주민번호), `NWINO`, `PASSWORD_ANSWR` |
 | **날짜 및 기간**       | `DATE`, `DATE_AFTER`, `DATE_BEFORE`                                                                                          |
 | **텍스트 및 컬렉션**   | `TEXT_INTACT`, `TEXT_COMBINE`, `EACH`, `NESTED`                                                                              |
@@ -447,13 +448,14 @@ S2Validator.<PaymentDTO>builder()
 
 | 연산자 | 조건 충족 |
 |---|---|
-| `EQ` (기본) | 같음. 체크박스 그룹이면 해당 값을 포함. 비교 값이 숫자면 크기로 비교(`1` = `"1.0"`), 문자열이면 글자로 비교(`"01"` ≠ `"1"`), 불리언이면 체크박스가 보내는 `on`·`1` 등도 `true`로 봄. `when(field, null)`은 비었음 |
+| `EQ` (기본) | 같음. 체크박스 그룹이면 해당 값을 포함. 비교 값이 숫자면 크기로 비교(`1` = `"1.0"`), 문자열이면 글자로 비교(`"01"` ≠ `"1"`), 불리언이면 체크박스가 보내는 `on`·`1` 등도 `true`로 봄. `when(field, null)`과 `when(field, "")`은 비었음 |
 | `NE` | 같지 않음 (`EQ`의 반대이므로 빈 값도 충족) |
 | `GT` `GTE` `LT` `LTE` | 숫자 비교. `MIN_VALUE`와 같이 일반 숫자만 인정하며, 비었거나 `"1,000"`처럼 숫자가 아니면 불충족 |
 | `IN` / `NOT_IN` | 목록(컬렉션 또는 배열) 중 하나와 같음 / 어느 것과도 같지 않음. 체크박스 그룹은 하나라도 포함하면 `IN` |
 | `EMPTY` / `NOT_EMPTY` | 비었음 / 값 있음. 공백 문자열과 체크하지 않은 그룹도 빈 값 |
 
-- 비교 값이 연산자에 맞지 않으면(`GT`에 `"abc"`, `IN`에 목록이 아닌 값) 검증기를 만들 때 `IllegalArgumentException`이 납니다.
+- 비교 값이 연산자에 맞지 않으면(`GT`에 `"abc"`, `IN`에 목록이 아닌 값, `EQ`에 목록) 검증기를 만들 때 `IllegalArgumentException`이 납니다.
+  목록 밖 필드의 `when("items[].type", …)`처럼 어느 행인지 정할 수 없는 조건도 같습니다.
 - 조건 필드는 현재 행/객체에서 먼저 찾고, 없으면 바깥 객체를 거쳐 루트에서 찾습니다(`items[].type` 같은 행 조건 포함).
 
 ### 3-3. 필드 간 상호 비교 (Cross-Field Comparisons)
@@ -509,8 +511,8 @@ S2Validator.<RegisterDTO>builder()
 **조회 순서** (요청 로케일 기준):
 
 1. 규칙에 명시한 키(`.rule(타입, 기준값, 키)`)의 번들 메시지 (`setValidationBundle` + 키)
-2. 요청 언어의 메시지 (`.message(문구, 로케일)`, `.ko`, `.en`)
-3. 기본 메시지 (`.message(문구)`)
+2. 요청 언어의 메시지 (`.message(문구, 로케일)`, `.ko`, `.en`). 국가까지 같은 것(`zh-TW`)을 먼저 씁니다
+3. 기본 메시지 (`.message(문구)`, `Locale.ROOT`)
 4. 기본 로케일 언어의 메시지 (`S2Validator.setDefaultLocale`)
 5. 규칙 타입의 내장 키(`valid.err.required` 등)의 번들 메시지
 6. 규칙의 내장 메시지 (한국어/영어)
@@ -533,17 +535,17 @@ S2Util은 메시지 템플릿에 조사 하나만 지정하더라도(`{0|은}`, 
 
 ```java
 // "아이디"(받침 없음) + "은" -> "은/는" 중 알맞은 조사 자동 완성: "아이디는 필수 항목입니다."
-.field("id", "아이디").ko("{0|은} 필수 항목입니다.")
+.field("id", "아이디").rule(S2RuleType.REQUIRED).ko("{0|은} 필수 항목입니다.")
 
 // "이름"(받침 있음) + "는" -> "은/는" 중 알맞은 조사 자동 완성: "이름은 필수 항목입니다."
-.field("name", "이름").ko("{0|는} 필수 항목입니다.")
+.field("name", "이름").rule(S2RuleType.REQUIRED).ko("{0|는} 필수 항목입니다.")
 
 // "사과"(받침 없음) + "이" -> "이/가" 중 알맞은 조사 자동 완성: "사과가..."
 // "책"(받침 있음) + "이" -> "이/가" 중 알맞은 조사 자동 완성: "책이..."
-.field("item", "사과").ko("{0|이} 선택되었습니다.")
+.field("item", "사과").rule(S2RuleType.REQUIRED).ko("{0|이} 선택되지 않았습니다.")
 
 // 'ㄹ' 받침 예외 자동 처리: "총괄" -> "총괄로", "집" -> "집으로"
-.field("role", "총괄").ko("{0|으로} 배정할 참여자를 선택해주세요.") // -> "총괄로 배정할 참여자를 선택해주세요."
+.field("role", "총괄").rule(S2RuleType.REQUIRED).ko("{0|으로} 배정할 참여자를 선택해주세요.") // -> "총괄로 배정할 참여자를 선택해주세요."
 ```
 
 지원 조사(하나만 지정하면 짝을 자동 선택): 은/는, 이/가, 을/를, 과/와, (으)로, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)랑.

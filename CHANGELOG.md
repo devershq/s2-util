@@ -134,6 +134,14 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2Jpql`: a parameter given as a `Supplier` was not bound when the colon had no space before it or a space after it (`LIKE:name`, `= : name`), which threw (since 2.2.0). A number with a `LikeMode` got no wildcards, so the search found nothing.
 - Reading a lazy list or `Map` of a closed session through `S2Util.getValue(o, "tags[0]")` or `"tags.size"` returned `null` or the default value, and writing returned `false` (now `S2PropertyAccessException`, as when a getter fails). When writing a nested path failed, `getPropertyPath()` returned only its last part.
 - `S2Util.createInstance` did not find a constructor when its parameter was a wider type than the argument (`Order(List)` with an `ArrayList`) or when an argument was `null`.
+- Conditions and rules that by mistake were always false or checked nothing now fail with `IllegalArgumentException` when they are created: `when("type", List.of(…))` (use `S2Operator.IN`), an empty field name, `when("items[].type", …)` on a field outside the list, a date instead of a field name for `DATE_AFTER`/`DATE_BEFORE`, `EQUALS_FIELD` without a criterion, and a `Pattern` with flags (they cannot be moved to the browser). `when("type", "")` now means "when empty", like `null`.
+- Messages of the same language but another country (`message(text, Locale.SIMPLIFIED_CHINESE)` and `TRADITIONAL_CHINESE`) overwrote each other, and a message for `Locale.ROOT` was ignored. The message of the same country is now used first, and `Locale.ROOT` sets the message for every language.
+- Spring: the message of a lambda rule without a message key was replaced by an application message (such as a label) whose key was `member.age` or `age`.
+- Spring Boot: with `spring.main.lazy-initialization=true`, the `s2.validator.*` settings and the `MessageSource` were silently not applied.
+- Browser: when a field was declared twice (rules per condition, `toBuilder().field(…)`), only the messages of the later declaration remained, and with a list's own rules next to `EACH` the errors came in another order than on the server.
+- Browser `check()`: when `address` was missing, a dotted field such as `address.zip` skipped its required check, and a `tags[]` rule reported `null` elements, both unlike the server.
+- Browser: `reindex()` did not rename the attribute set with `classRenderer({ messageAttribute })`, so after deleting a row the message appeared in another row. Removing `data-s2-rules` now turns native validation back on (the form used to be submitted without any validation).
+- `DATE` refused `20250101` received as a number and `DATE_AFTER`/`DATE_BEFORE` did not compare it; `S2ValidationException.getFieldName()` returned a message key label as the raw `#{term.name}`; and the `{1}` of a regular expression inside a message from rules JSON or Bean Validation (`[A-Z]{1}`) was substituted once more.
 
 ## [2.2.0] - 2026-11-21
 

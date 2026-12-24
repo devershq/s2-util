@@ -28,11 +28,14 @@ import java.util.Optional;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Lazy;
 
 import io.github.devers2.s2util.core.S2ThreadUtil;
 import io.github.devers2.s2util.core.S2Util;
@@ -118,8 +121,36 @@ public class S2ValidatorAutoConfiguration {
      * @return The settings lifecycle bean | 설정 생명주기 빈
      */
     @Bean
+    @Lazy(false) // 이 빈을 주입받는 곳이 없어 spring.main.lazy-initialization=true 면 만들어지지 않는다
     public Settings s2ValidatorSettings(S2ValidatorProperties properties, ObjectProvider<MessageSource> messageSource) {
         return new Settings(properties, properties.isUseMessageSource() ? messageSource.getIfUnique() : null);
+    }
+
+    @Bean
+    static CommonExecutorCleanup s2CommonExecutorCleanup() {
+        return new CommonExecutorCleanup();
+    }
+
+    /**
+     * 마지막 컨텍스트가 닫히면 공용 실행기와 그 JVM 종료 훅을 정리한다 — JVM 을 끄지 않는 재배포에서 옛 앱이 메모리에 남지 않게. 쓰지
+     * 않았으면 아무 일도 없고, 다시 쓰면 새로 만들어진다.
+     * <p>
+     * 작업이 끝나기를 기다리므로 앱의 빈이 모두 정리된 뒤여야 한다(자기 destroy() 에서 작업을 멈추는 빈). Spring 은 만든 순서의 반대로
+     * 정리하므로, 다른 빈보다 먼저 만들어지는 BeanFactoryPostProcessor 로 둔다.
+     */
+    static final class CommonExecutorCleanup implements BeanFactoryPostProcessor, DisposableBean {
+
+        @Override
+        public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {
+            // 정리만 한다
+        }
+
+        @Override
+        public void destroy() {
+            if (Settings.noneLive()) {
+                S2ThreadUtil.shutdownCommonExecutor();
+            }
+        }
     }
 
     /**
@@ -167,18 +198,16 @@ public class S2ValidatorAutoConfiguration {
 
         @Override
         public void destroy() {
-            boolean last;
             synchronized (LIVE) {
-                boolean removed = LIVE.remove(this);
-                if (removed) {
+                if (LIVE.remove(this)) {
                     apply(this);
                 }
-                last = removed && LIVE.isEmpty();
             }
-            if (last) {
-                // 마지막 컨텍스트가 닫히면 공용 실행기와 그 JVM 종료 훅을 정리한다 — JVM 을 끄지 않는 재배포에서 옛 앱이 메모리에 남지 않게.
-                // 쓰지 않았으면 아무 일도 없고, 다시 쓰면 새로 만들어진다. 작업이 끝나기를 기다리므로 락 밖에서 부른다
-                S2ThreadUtil.shutdownCommonExecutor();
+        }
+
+        private static boolean noneLive() {
+            synchronized (LIVE) {
+                return LIVE.isEmpty();
             }
         }
 

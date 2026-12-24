@@ -61,6 +61,13 @@ test.describe('public demo site', () => {
     await expect(page.locator('#order [name="items[0].qty"]')).toHaveValue('0');
     await page.locator('#order [data-add-row]').click();
     await expect(page.locator('#order [name="items[1].name"]')).toHaveValue('');
+    // 모든 행을 지운 뒤에도 깨끗한 행을 추가할 수 있다
+    await submit(page, 'order');
+    await page.locator('#order [data-delete-row]').first().click();
+    await page.locator('#order [data-delete-row]').first().click();
+    await page.locator('#order [data-add-row]').click();
+    await expect(page.locator('#order [name="items[0].name"]')).toHaveValue('');
+    await expect(page.locator('#order [aria-invalid="true"][name^="items"]')).toHaveCount(0);
   });
 
   test('bean validation: converted rules run in the browser, @Past stays server-only', async ({ page }) => {

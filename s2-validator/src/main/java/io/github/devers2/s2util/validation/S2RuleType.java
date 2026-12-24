@@ -174,8 +174,8 @@ public enum S2RuleType {
      * validator.field("password", "비밀번호")
      *         .rule(S2RuleType.REQUIRED)
      *         .rule(S2RuleType.REGEX,
-     *                 "^(?=.*[A-Za-z])(?=.*[\\d!@#$%^&*()_+\\-=\\[\\]{};':\"\\\\|,.<>\\/?~`]).{8,64}$",
-     *                 "비밀번호는 영문과 숫자 또는 특수문자를 조합하여 8~64자리여야 합니다.");
+     *                 "^(?=.*[A-Za-z])(?=.*[\\d!@#$%^&*()_+\\-=\\[\\]{};':\"\\\\|,.<>\\/?~`]).{8,64}$")
+     *         .ko("비밀번호는 영문과 숫자 또는 특수문자를 조합하여 8~64자리여야 합니다.");
      * }</pre>
      */
     PASSWORD("valid.err.password", "{0} 형식이 올바르지 않습니다.", "Invalid password format for {0}.",

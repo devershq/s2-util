@@ -337,7 +337,7 @@ if (!result.isValid()) {
 
 ### D. Pattern: Single Value & Condition Check Mode
 
-**Usage:** `S2Validator.check(value, [label])` / `S2Validator.check(condition, [errorCode])`
+**Usage:** `S2Validator.check(value, [label])`
 
 Validates individual variables, values, or arbitrary business conditions without needing an enclosing DTO or Map:
 
@@ -354,8 +354,9 @@ S2Validator.check(userInput, "User Name")
     .rule(S2RuleType.MIN_LENGTH, 2)
     .validate();
 
-// 3) Pure Condition Expression Mode
-S2Validator.check(order.isPayable())
+// 3) Pure Condition Expression Mode (without a rule only REQUIRED is checked, which false passes, so add ASSERT_TRUE)
+S2Validator.check(order.isPayable(), "Order")
+    .rule(S2RuleType.ASSERT_TRUE)
     .en("The order is not in a payable status.")
     .ko("결제 가능한 주문 상태가 아닙니다.")
     .validate();
@@ -372,7 +373,7 @@ S2Validator.check(order.isPayable())
 | **Basic Constraints**  | `REQUIRED`, `ASSERT_TRUE`, `ASSERT_FALSE`, `EQUALS_FIELD`                             |
 | **Length & Bounds**    | `LENGTH`, `MIN_LENGTH`, `MAX_LENGTH`, `MIN_BYTE`, `MAX_BYTE`, `MIN_SIZE`/`MAX_SIZE` (count)                          |
 | **Numeric Checks**     | `NUMBER`, `MIN_VALUE`, `MAX_VALUE`                                                    |
-| **Format Validation**  | `EMAIL`, `URL`, `INTERNATIONAL_TEL_NO`, `PASSWORD`, `REGEX`                           |
+| **Format Validation**  | `EMAIL`, `INTERNATIONAL_TEL_NO`, `PASSWORD`, `REGEX`                                  |
 | **Region-Specific** 🇰🇷 | `TEL_NO`, `MPHONE_NO`, `ZIP`, `BIZRNO`, `JUMIN`, `NWINO`, `PASSWORD_ANSWR`            |
 | **Date & Time**        | `DATE`, `DATE_AFTER`, `DATE_BEFORE`                                                   |
 | **Text & Content**     | `TEXT_INTACT`, `TEXT_COMBINE`, `EACH`, `NESTED`                                       |
@@ -447,13 +448,14 @@ S2Validator.<PaymentDTO>builder()
 
 | Operator | Satisfied when |
 |---|---|
-| `EQ` (default) | Equal. For a checkbox group, it contains the value. A numeric value compares by magnitude (`1` = `"1.0"`), a string as text (`"01"` ≠ `"1"`), and a boolean also accepts what a checkbox sends (`on`, `1`, ...). `when(field, null)` means empty |
+| `EQ` (default) | Equal. For a checkbox group, it contains the value. A numeric value compares by magnitude (`1` = `"1.0"`), a string as text (`"01"` ≠ `"1"`), and a boolean also accepts what a checkbox sends (`on`, `1`, ...). `when(field, null)` and `when(field, "")` mean empty |
 | `NE` | Not equal (the negation of `EQ`, so an empty value also satisfies it) |
 | `GT` `GTE` `LT` `LTE` | Numeric comparison. Only plain numbers count, as with `MIN_VALUE`; empty or non-numeric values such as `"1,000"` do not satisfy it |
 | `IN` / `NOT_IN` | Equal to one of the listed values (collection or array) / to none of them. A checkbox group satisfies `IN` if it contains any |
 | `EMPTY` / `NOT_EMPTY` | Empty / present. Blank strings and unchecked groups are empty |
 
-- A value that does not fit the operator (`"abc"` for `GT`, a non-list for `IN`) throws `IllegalArgumentException` when the validator is built.
+- A value that does not fit the operator (`"abc"` for `GT`, a non-list for `IN`, a list for `EQ`) throws `IllegalArgumentException` when the validator is built.
+  So does a condition that cannot tell which row is meant, such as `when("items[].type", …)` on a field outside the list.
 - The condition field is looked up in the current row/object first, then outer objects up to the root (including row conditions such as `items[].type`).
 
 ### 3-3. Cross-Field Comparisons
@@ -509,8 +511,8 @@ Attach messages right after a rule in the builder chain. Each call applies to th
 **Lookup order** (for the request locale):
 
 1. Bundle message for a key given on the rule (`.rule(type, value, key)`) (`setValidationBundle` + key)
-2. Message for the request language (`.message(template, locale)`, `.ko`, `.en`)
-3. Default message (`.message(template)`)
+2. Message for the request language (`.message(template, locale)`, `.ko`, `.en`); one of the same country (`zh-TW`) is used first
+3. Default message (`.message(template)`, `Locale.ROOT`)
 4. Message for the default locale's language (`S2Validator.setDefaultLocale`)
 5. Bundle message for the rule type's built-in key (`valid.err.required` etc.)
 6. Built-in message of the rule (Korean/English)
@@ -533,17 +535,17 @@ Paired slash notations (such as `이/가`) often lead to typos and pairing error
 
 ```java
 // "아이디" (no batchim) + "은" -> completes to "는": "아이디는 필수입니다."
-.field("id", "아이디").ko("{0|은} 필수입니다.")
+.field("id", "아이디").rule(S2RuleType.REQUIRED).ko("{0|은} 필수입니다.")
 
 // "이름" (with batchim) + "는" -> completes to "은": "이름은 필수입니다."
-.field("name", "이름").ko("{0|는} 필수입니다.")
+.field("name", "이름").rule(S2RuleType.REQUIRED).ko("{0|는} 필수입니다.")
 
 // "사과" (no batchim) + "이" -> completes to "가": "사과가..."
 // "책" (with batchim) + "이" -> completes to "이": "책이..."
-.field("item", "사과").ko("{0|이} 선택되었습니다.")
+.field("item", "사과").rule(S2RuleType.REQUIRED).ko("{0|이} 선택되지 않았습니다.")
 
 // 'ㄹ' batchim exception handled automatically: "총괄로", "집으로"
-.field("role", "총괄").ko("{0|으로} 배정할 참여자를 선택해주세요.") // -> "총괄로 배정할 참여자를 선택해주세요."
+.field("role", "총괄").rule(S2RuleType.REQUIRED).ko("{0|으로} 배정할 참여자를 선택해주세요.") // -> "총괄로 배정할 참여자를 선택해주세요."
 ```
 
 Supported postpositions (give one, its pair is chosen automatically): 은/는, 이/가, 을/를, 과/와, (으)로, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)랑.

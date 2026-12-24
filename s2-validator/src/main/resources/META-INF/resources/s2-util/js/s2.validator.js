@@ -79,10 +79,16 @@ export const initS2Validator = () => {
   // with data-s2-rules get noValidate forced on so native validation can never intercept; this
   // library then owns validation end-to-end while still reusing the same native UI via
   // setCustomValidity()+reportValidity().
+  const turnedOff = new WeakSet(); // 여기서 네이티브 검증을 끈 폼(처음부터 novalidate 인 폼은 제외)
   const disableNativeValidation = (form) => {
-    if (form instanceof HTMLFormElement) {
+    if (form instanceof HTMLFormElement && !form.noValidate) {
       form.noValidate = true;
+      turnedOff.add(form);
     }
+  };
+  // data-s2-rules 를 뗀 폼은 더 검증하지 않으므로 네이티브 검증을 되돌린다(아무 검증 없이 제출되지 않게)
+  const restoreNativeValidation = (form) => {
+    if (turnedOff.delete(form)) form.noValidate = false;
   };
 
   // 페이지 로드 시점에 이미 존재하는 폼 처리
@@ -108,7 +114,8 @@ export const initS2Validator = () => {
           if (node instanceof Element) scanAndDisable(node);
         });
       } else if (mutation.type === 'attributes' && mutation.target instanceof HTMLFormElement) {
-        disableNativeValidation(mutation.target);
+        if (mutation.target.hasAttribute('data-s2-rules')) disableNativeValidation(mutation.target);
+        else restoreNativeValidation(mutation.target);
       }
     }
   });
@@ -512,10 +519,9 @@ export const S2Validator = {
     Object.keys(flat).forEach((key) => {
       for (let p = parentPath(key); p; p = parentPath(p)) existing.add(p);
     });
-    return collectErrors(rules, flat, (name) => {
+    return collectErrors(rules, flat, (name, owner) => {
       // Like the server: a missing field is empty, but nothing under a missing (or null) object or row is validated | 서버처럼 없는 필드는 빈 값이지만, 없거나 null 인 객체·행 아래는 검증하지 않음
-      const parent = parentPath(name);
-      if (parent && (flat[parent] === null || (flat[parent] === undefined && !existing.has(parent)))) {
+      if (owner && (flat[owner] === null || (flat[owner] === undefined && !existing.has(owner)))) {
         return { present: false };
       }
       return { present: true, value: Object.prototype.hasOwnProperty.call(flat, name) ? flat[name] : null };
@@ -632,7 +638,9 @@ export const S2Validator = {
    * </p>
    *
    * @param {{invalidClass?: string, messageAttribute?: string, focus?: boolean}} [options] - Options | 옵션
-   * @returns {{show: Function, clear: Function, clearField: Function, showField: Function}} Renderer | 렌더러
+   * @returns {{show: Function, clear: Function, clearField: Function, showField: Function, messageAttribute: string}}
+   *   Renderer; <code>reindex</code> renames its <code>messageAttribute</code> too | 렌더러. <code>reindex</code>는 이
+   *   <code>messageAttribute</code> 속성도 함께 바꿈
    * @example
    * <input name="email" /> <div class="invalid-feedback" data-s2-error-for="email"></div>
    * S2Validator.setRenderer(S2Validator.classRenderer({ invalidClass: 'is-invalid' }));
@@ -680,6 +688,7 @@ export const S2Validator = {
       return fields;
     };
     return {
+      messageAttribute,
       clear(form) {
         Array.from(markedByForm.get(form) || []).forEach((el) => unmark(form, el));
         if (classSelector) form.querySelectorAll(classSelector).forEach((el) => unmark(form, el));
@@ -743,7 +752,9 @@ export const S2Validator = {
     // '_'·'!' 는 Spring 의 체크박스·다중 선택 표시자와 기본값 이름(_items[0].agree). 함께 바꾸지 않으면 표시자만으로 빈 행이 생긴다
     const pattern = new RegExp(`^([_!]?)${escapeRegExp(collection)}\\[(\\d+)\\]`);
     const attributes = ['name', 'data-s2-error-for'];
-    const elements = Array.from(form.querySelectorAll('[name], [data-s2-error-for]'));
+    const messageAttribute = activeRenderer && activeRenderer.messageAttribute;
+    if (messageAttribute && !attributes.includes(messageAttribute)) attributes.push(messageAttribute);
+    const elements = Array.from(form.querySelectorAll(attributes.map((attr) => `[${attr}]`).join(', ')));
 
     // Old index -> new index, in order of first appearance in the document | 문서에 처음 나타나는 순서대로 이전 인덱스 -> 새 인덱스
     const mapping = new Map();
@@ -957,8 +968,9 @@ const flattenData = (data, prefix = '', out = {}) => {
         }
       });
     } else if (Array.isArray(value)) {
+      // A null element is an empty row, skipped like the server does | null 요소는 빈 행이라 서버처럼 건너뜀
       value.forEach((item, i) => {
-        out[`${path}[${i}]`] = item;
+        if (item !== null && item !== undefined) out[`${path}[${i}]`] = item;
       });
     }
   });
@@ -1012,7 +1024,9 @@ const NO_ROWS = new Set();
  * @function collectErrors
  * @param {Array} rules - Field rules | 필드 규칙
  * @param {Object} formData - Field name → value (for cross-field rules, conditions and row discovery) | 필드 이름 → 값
- * @param {Function} readField - name → {present, value}; absent fields are skipped | 이름 → {present, value}, 없는 필드는 건너뜀
+ * @param {Function} readField - (name, owner path) → {present, value}; absent fields are skipped. The owner is the
+ *   nested object or row whose rules are judged ('' at the top) | (이름, 소유 객체 경로) → {present, value}, 없는 필드는 건너뜀.
+ *   소유 객체는 지금 규칙을 판정하는 중첩 객체·행(맨 위는 '')
  * @param {string} [onlyField] - Judge only this field, skipping rules that cannot lead to it (live validation) |
  *   이 필드만 판정하고 이 필드로 이어지지 않는 규칙은 건너뜀(실시간 검증)
  * @returns {Object} Error object {fieldName: [messages]} | 에러 객체
@@ -1063,6 +1077,23 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
       }
     };
 
+    // 필드 하나의 규칙을 선언 순서대로 판정한다(일반 필드와 와일드카드 행이 함께 씀). owner 는 이 필드를 가진 객체·행의 경로.
+    // 같은 필드를 두 번 선언했으면(조건별 규칙 등) 서버처럼 앞 선언의 오류 뒤에 잇는다
+    const judgeField = (checks, name, owner) => {
+      let field = null;
+      checks.forEach((check) => {
+        if (check.type === 'NESTED' || check.type === 'EACH') {
+          validateNested(check, name);
+          return;
+        }
+        if (!isTarget(name)) return;
+        field = field || readField(name, owner);
+        if (field.present && !validateCheck(field.value, check, formData, prefix, name)) {
+          (errors[name] = errors[name] || []).push(check.message);
+        }
+      });
+    };
+
     // 와일드카드 그룹 하나를 행별로 검증
     const validateWildcardGroup = (collectionPrefix, groupRules) => {
       rowIndices(collectionPrefix).forEach((idx) => {
@@ -1077,25 +1108,7 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
           const actualFieldName = collectionPrefix + '[' + idx + ']' + suffix;
 
           // 행의 하위 객체·목록(products[].address 등)도 하위 규칙으로 검증한다(서버와 같음 — 이전에는 건너뜀)
-          rule.rules.forEach((check) => {
-            if (check.type === 'NESTED' || check.type === 'EACH') validateNested(check, actualFieldName);
-          });
-
-          if (!isTarget(actualFieldName)) return;
-          const field = readField(actualFieldName);
-          if (!field.present) return;
-
-          const fieldErrors = [];
-          rule.rules.forEach((check) => {
-            if (check.type === 'NESTED' || check.type === 'EACH') return;
-            if (!validateCheck(field.value, check, formData, prefix, actualFieldName)) {
-              fieldErrors.push(check.message);
-            }
-          });
-
-          if (fieldErrors.length > 0) {
-            errors[actualFieldName] = fieldErrors;
-          }
+          judgeField(rule.rules, actualFieldName, `${collectionPrefix}[${idx}]`);
         });
       });
     };
@@ -1119,26 +1132,8 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
       // 1. 조건부 검증 로직 가동
       if (!isConditionSatisfied(rule, formData, prefix)) return;
 
-      const fieldErrors = [];
-
-      rule.rules.forEach((check) => {
-        if (check.type === 'NESTED' || check.type === 'EACH') {
-          validateNested(check, fullPath);
-        } else {
-          // 일반 규칙 검증
-          if (!isTarget(fullPath)) return;
-          const field = readField(fullPath);
-          if (!field.present) return;
-
-          if (!validateCheck(field.value, check, formData, prefix, fullPath)) {
-            fieldErrors.push(check.message);
-          }
-        }
-      });
-
-      if (fieldErrors.length > 0) {
-        errors[fullPath] = fieldErrors;
-      }
+      // 2. 규칙 판정
+      judgeField(rule.rules, fullPath, prefix.replace(/\.$/, ''));
     });
   };
 
@@ -1396,8 +1391,9 @@ const FALSE_TEXTS = ['false', 'off', 'no', '0'];
 const evaluateCondition = (op, actual, criterion) => {
   const values = Array.isArray(actual) ? actual : [actual];
   const isEqual = () => {
-    if (actual === null) return criterion === null || criterion === undefined;
-    if (criterion === null || criterion === undefined) return false;
+    // Blank text means an empty field, like null | 빈 글자는 null 처럼 빈 필드를 뜻함
+    const empty = criterion === null || criterion === undefined || (typeof criterion === 'string' && criterion.trim() === '');
+    if (actual === null || empty) return actual === null && empty;
     return values.some((v) => matchesCondition(v, criterion));
   };
   const isIn = () => {

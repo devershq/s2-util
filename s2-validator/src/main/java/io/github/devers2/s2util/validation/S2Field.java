@@ -21,7 +21,7 @@
 package io.github.devers2.s2util.validation;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -278,17 +278,15 @@ public class S2Field<T> {
     }
 
     /**
-     * Sets a message template for the specific language; {@code null} locale sets the default template.
+     * Sets a message template for the specific language; {@code null} or {@link Locale#ROOT} sets the default template.
      *
      * @param message Message template | 에러 메시지 템플릿
      * @param locale  Target locale | 대상 로케일
      * @return Current field instance | 현재 필드 인스턴스
+     * @see S2RuleMessageStep#message(String, Locale)
      */
     public S2Field<T> message(String message, Locale locale) {
-        if (locale == null) {
-            return message(message);
-        }
-        return storeMessage(locale.getLanguage(), message);
+        return storeMessage(S2Rule.templateKey(locale), message);
     }
 
     /**
@@ -366,7 +364,7 @@ public class S2Field<T> {
     public S2Field<T> when(Object fieldName, Object value) {
         ensureEditable();
         List<S2Condition> group = new ArrayList<>();
-        group.add(new S2Condition(fieldName, value));
+        group.add(checked(new S2Condition(fieldName, value)));
         this.conditionGroups.add(group);
         return this;
     }
@@ -399,7 +397,7 @@ public class S2Field<T> {
     public S2Field<T> when(Object fieldName, S2Operator operator, Object value) {
         ensureEditable();
         List<S2Condition> group = new ArrayList<>();
-        group.add(new S2Condition(fieldName, operator, value));
+        group.add(checked(new S2Condition(fieldName, operator, value)));
         this.conditionGroups.add(group);
         return this;
     }
@@ -426,8 +424,17 @@ public class S2Field<T> {
         ensureEditable();
         if (this.conditionGroups.isEmpty())
             throw new IllegalStateException("and() must be called after when().");
-        this.conditionGroups.get(this.conditionGroups.size() - 1).add(condition);
+        this.conditionGroups.get(this.conditionGroups.size() - 1).add(checked(condition));
         return this;
+    }
+
+    /** 행이 없는 필드의 조건이 목록의 행({@code items[].type})을 가리키면 어느 행인지 알 수 없어 늘 거짓이 된다 */
+    private S2Condition checked(S2Condition condition) {
+        if (String.valueOf(condition.fieldName()).contains("[]") && !String.valueOf(name).contains("[]")) {
+            throw new IllegalArgumentException("[S2Field] the condition field '" + condition.fieldName()
+                    + "' names a list row, but the field '" + name + "' is not in a list");
+        }
+        return condition;
     }
 
     /**
@@ -636,8 +643,8 @@ public class S2Field<T> {
     /**
      * Returns the error message for the given rule.
      * <p>
-     * If a message is defined for the {@code errorMessageKey} in an external property file,
-     * it takes priority. This requires the base resource path to be pre-configured via
+     * If the rule was given its own {@code errorMessageKey} and a message is defined for it in an external property file,
+     * it takes priority over the messages written on the rule. This requires the base resource path to be pre-configured via
      * {@link io.github.devers2.s2util.validation.S2Validator#setValidationBundle(String)}.
      * </p>
      *
@@ -646,8 +653,8 @@ public class S2Field<T> {
      * </p>
      * 에러 메시지를 반환합니다.
      * <p>
-     * 외부 메시지 설정 파일(Property)에 {@code errorMessageKey}에 해당하는 메시지가 정의되어 있다면
-     * 이를 최우선으로 사용합니다. 단, 이 기능을 활성화하려면
+     * 규칙에 {@code errorMessageKey}를 직접 주었고 외부 메시지 설정 파일(Property)에 그 메시지가 정의되어 있다면
+     * 규칙에 쓴 메시지보다 먼저 사용합니다. 단, 이 기능을 활성화하려면
      * {@link io.github.devers2.s2util.validation.S2Validator#setValidationBundle(String)}을
      * 통해 기본 리소스 경로가 사전에 설정되어 있어야 합니다.
      * </p>
@@ -930,7 +937,7 @@ public class S2Field<T> {
 
         private final BiPredicate<V, T> logic;
         /** * 로케일 언어별 에러 메시지 템플릿 맵 */
-        private final Map<String, String> messageTemplates = new HashMap<>();
+        private final Map<String, String> messageTemplates = new LinkedHashMap<>();
         /** 에러 메시지 프로퍼티 키 */
         private String errorMessageKey;
         /** 검증 대상 필드 식별자 */
@@ -1126,14 +1133,7 @@ public class S2Field<T> {
             Locale effective = locale != null ? locale : S2Validator.getDefaultLocale();
             return S2Validator.findMessage(errorMessageKey, effective)
                     .orElseGet(() -> {
-                        String template = messageTemplates.get(effective.getLanguage());
-                        if (template == null || template.isBlank()) {
-                            template = messageTemplates.get(S2Rule.ANY_LANGUAGE);
-                        }
-                        if (template == null || template.isBlank()) {
-                            template = messageTemplates.get(S2Validator.getDefaultLocale().getLanguage());
-                        }
-                        return template;
+                        return S2Rule.findTemplate(messageTemplates, effective);
                     });
         }
 

@@ -302,8 +302,14 @@ public final class S2BindValidator {
             }
         }
 
-        /** S2 키 자체는 S2 가 이미 조회해 문구를 만들었으므로 Spring 이 다시 찾을 코드에서 뺀다 */
+        /**
+         * S2 키 자체는 S2 가 이미 조회해 문구를 만들었으므로 Spring 이 다시 찾을 코드에서 뺀다. 메시지 키가 없는 람다 규칙이면 남는 코드가
+         * {@code member.age}·{@code age} 뿐이라, 같은 키의 라벨이 오류 문구로 나온다 — 코드를 두지 않는다.
+         */
         private static String[] codesWithoutKey(BindingResult result, String code, String field) {
+            if (code.isEmpty()) {
+                return new String[0];
+            }
             return Arrays.stream(result.resolveMessageCodes(code, field)).filter(c -> !c.equals(code)).toArray(String[]::new);
         }
 

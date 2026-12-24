@@ -48,6 +48,7 @@ document.addEventListener('submit', (e) => {
 
 // 주문 행: 추가·삭제 후 이름의 인덱스를 다시 매김
 const rowsBox = document.querySelector('[data-rows]');
+const rowTemplate = rowsBox.querySelector('[data-row]').cloneNode(true); // 행을 모두 지운 뒤에도 추가할 수 있게 처음 모양을 보관
 const bindDelete = (button) => {
   button.addEventListener('click', () => {
     const form = button.form;
@@ -57,20 +58,15 @@ const bindDelete = (button) => {
 };
 document.querySelectorAll('[data-delete-row]').forEach(bindDelete);
 document.querySelector('[data-add-row]').addEventListener('click', () => {
-  const template = rowsBox.querySelector('[data-row]');
   const index = rowsBox.querySelectorAll('[data-row]').length;
-  const row = template
-    ? template.cloneNode(true)
-    : Object.assign(document.createElement('div'), { className: 'row' });
+  const row = rowTemplate.cloneNode(true);
   row.querySelectorAll('[name], [data-s2-error-for]').forEach((el) => {
     ['name', 'data-s2-error-for'].forEach((attr) => {
       const value = el.getAttribute(attr);
       if (value) el.setAttribute(attr, value.replace(/items\[\d+\]/, `items[${index}]`));
     });
     if (el.matches('input')) el.value = '';
-    if (el.matches('small')) el.textContent = '';
   });
-  row.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
   bindDelete(row.querySelector('[data-delete-row]'));
   rowsBox.appendChild(row);
 });

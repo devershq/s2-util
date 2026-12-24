@@ -168,7 +168,7 @@ S2Validator는 `S2RuleType` 열거형을 통해 다양한 내장 검증 규칙�
 | `EMAIL`                    | 이메일 형식 검증         |
 | `MIN_VALUE`, `MAX_VALUE`   | 숫자 범위 제한           |
 | `MIN_LENGTH`, `MAX_LENGTH` | 문자열 길이 제한         |
-| `PATTERN`                  | 정규식 매칭              |
+| `REGEX`                    | 정규식 매칭              |
 | `EQUALS_FIELD`             | 타 필드와의 값 일치 여부 |
 | `EACH`                     | 컬렉션 내 모든 요소 검증 |
 | `NESTED`                   | 중첩 객체 검증           |
@@ -244,7 +244,7 @@ S2Validator<OrderDTO> orderValidator = S2Validator.<OrderDTO>builder()
 .field("confirmPassword", "비밀번호 확인")
     .rule(S2RuleType.REQUIRED)
     .rule((val, target) -> {
-        String password = S2Util.getValue(target, "password");
+        String password = S2Util.getValue(target, "password", "");
         return password.equals(val);
     })
     .ko("비밀번호가 일치하지 않습니다.")
@@ -253,8 +253,8 @@ S2Validator<OrderDTO> orderValidator = S2Validator.<OrderDTO>builder()
 
 .field("endDate", "종료일")
     .rule((val, target) -> {
-        String startDate = S2Util.getValue(target, "startDate");
-        return startDate.compareTo((String)val) <= 0;
+        String startDate = S2Util.getValue(target, "startDate", "");
+        return startDate.compareTo((String) val) <= 0;
     })
     .ko("종료일은 시작일 이후여야 합니다.")
 

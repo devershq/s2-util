@@ -166,7 +166,7 @@ S2Validator provides extensive built-in rules via `S2RuleType` enum.
 | `EMAIL`                    | Valid email      |
 | `MIN_VALUE`, `MAX_VALUE`   | Numeric range    |
 | `MIN_LENGTH`, `MAX_LENGTH` | String length    |
-| `PATTERN`                  | Regex matching   |
+| `REGEX`                    | Regex matching   |
 | `EQUALS_FIELD`             | Field comparison |
 | `EACH`                     | List validation  |
 | `NESTED`                   | Nested object    |
@@ -242,7 +242,7 @@ Inject Lambda for complex business rules.
 .field("confirmPassword", "Confirm Password")
     .rule(S2RuleType.REQUIRED)
     .rule((val, target) -> {
-        String password = S2Util.getValue(target, "password");
+        String password = S2Util.getValue(target, "password", "");
         return password.equals(val);
     })
     .en("Passwords do not match.")
@@ -251,8 +251,8 @@ Inject Lambda for complex business rules.
 
 .field("endDate", "End Date")
     .rule((val, target) -> {
-        String startDate = S2Util.getValue(target, "startDate");
-        return startDate.compareTo((String)val) <= 0;
+        String startDate = S2Util.getValue(target, "startDate", "");
+        return startDate.compareTo((String) val) <= 0;
     })
     .en("End date must be after start date.")
 

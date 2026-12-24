@@ -68,6 +68,37 @@ test('a form whose validator has no client rules is submitted', async ({ page })
   expect(blocked).toBe(false);
 });
 
+test('reindex renames the message attribute of the active classRenderer', async ({ page }) => {
+  await open(page);
+  const messages = await page.evaluate(() => {
+    const row = (i) => `<div><input name="items[${i}].name" value="${i === 2 ? '' : 'ok'}"><p data-err="items[${i}].name"></p></div>`;
+    const form = window.mount(`<form>${row(0)}${row(1)}${row(2)}</form>`);
+    window.S2Validator.setRenderer(window.S2Validator.classRenderer({ messageAttribute: 'data-err' }));
+    form.querySelector('div').remove();
+    window.S2Validator.reindex(form, 'items');
+    window.S2Validator.validate(form, [window.required('items[].name')]);
+    return Array.from(form.querySelectorAll('p'), (el) => el.textContent);
+  });
+  expect(messages).toEqual(['', 'items[].name 필수']);
+});
+
+test('removing data-s2-rules gives native validation back, but not to a form that had novalidate', async ({ page }) => {
+  await open(page);
+  const states = await page.evaluate(async () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const forms = ['<form data-s2-rules="[]"></form>', '<form novalidate data-s2-rules="[]"></form>'].map(window.mount);
+    await settle();
+    const before = forms.map((form) => form.noValidate);
+    forms.forEach((form) => form.removeAttribute('data-s2-rules'));
+    await settle();
+    const removed = forms.map((form) => form.noValidate);
+    forms.forEach((form) => form.setAttribute('data-s2-rules', '[]'));
+    await settle();
+    return [before, removed, forms.map((form) => form.noValidate)];
+  });
+  expect(states).toEqual([[true, true], [false, true], [true, true]]);
+});
+
 test('reindex renames the Spring markers and drops the error state of the deleted row', async ({ page }) => {
   await open(page);
   const result = await page.evaluate(() => {

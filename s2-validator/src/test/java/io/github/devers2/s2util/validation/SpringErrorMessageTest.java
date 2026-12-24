@@ -147,6 +147,21 @@ class SpringErrorMessageTest {
     }
 
     @Test
+    @DisplayName("메시지 키가 없는 람다 규칙의 문구가 같은 키(member.age)로 등록한 라벨로 바뀌지 않는다")
+    void labelKeyDoesNotReplaceTheMessageOfALambdaRule() {
+        messages.addMessage("member.age", Locale.KOREAN, "나이(라벨)");
+        messages.addMessage("age", Locale.KOREAN, "나이(라벨)");
+        Member member = new Member();
+        member.setAge(3);
+
+        FieldError error = validate(S2Validator.<Member>builder()
+                .field("age", "나이").rule((Integer age) -> age >= 19).ko("{0|은} 만 19세 이상이어야 합니다.")
+                .build(), member).getFieldError("age");
+
+        Assertions.assertEquals("나이는 만 19세 이상이어야 합니다.", shown(error));
+    }
+
+    @Test
     @DisplayName("형식 변환에 실패한 칸에는 Spring 이 남긴 typeMismatch 만 두고 S2 오류를 겹치지 않는다")
     void bindingFailureIsNotReportedTwice() {
         S2Validator<Member> rules = S2Validator.<Member>builder()
