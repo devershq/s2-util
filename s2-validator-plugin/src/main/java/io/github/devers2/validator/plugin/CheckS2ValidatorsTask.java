@@ -115,6 +115,7 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
                 .collect(Collectors.toList())));
         // Every scanned tree is an input: checked files and DTO lookups across projects. | 스캔하는 모든 트리가 입력: 검사 대상 파일과 프로젝트 간 DTO 조회
         getSourceFiles().from(getSourceRoots());
+        getCheckedSourceFiles().from(getProjectDirectory().dir("src/main/java"));
         getResultFile().convention(project.getLayout().getBuildDirectory().file("s2-validator/checkS2Validators.txt"));
     }
 
@@ -132,6 +133,23 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     @IgnoreEmptyDirectories
     public abstract ConfigurableFileCollection getSourceFiles();
+
+    /**
+     * The sources of the project being checked. {@link #getSourceFiles()} is the same for every project in the build, so
+     * without this input the build cache would answer one project's check with the result of another project.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 검사 대상 프로젝트의 소스입니다. {@link #getSourceFiles()}는 빌드의 모든 프로젝트에서 같으므로, 이 입력이 없으면 빌드 캐시가 다른
+     * 프로젝트의 통과 결과를 돌려줍니다.
+     *
+     * @return The source files of this project | 이 프로젝트의 소스 파일
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    @IgnoreEmptyDirectories
+    public abstract ConfigurableFileCollection getCheckedSourceFiles();
 
     /**
      * Summary of the last successful check; the task output that enables up-to-date checks and the build cache.

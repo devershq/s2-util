@@ -113,4 +113,25 @@ public class TargetInferenceAndCachingTest {
         assertTrue(Files.readString(projectDir.resolve("build/s2-validator/checkS2Validators.txt"))
                 .startsWith("S2Validator check passed"));
     }
+
+    @Test
+    void buildCacheDoesNotAnswerWithAnotherProjectsResult() throws IOException {
+        // 모든 프로젝트의 소스를 입력으로 쓰므로, 자기 소스를 구분하지 않으면 :a 의 통과 결과가 :b 에 복원되어 오류를 놓친다
+        Files.writeString(projectDir.resolve("settings.gradle"), "rootProject.name = 'multi'\ninclude 'a', 'b'\n"
+                + "buildCache { local { directory = new File(rootDir, '.build-cache') } }\n");
+        for (String module : new String[] { "a", "b" }) {
+            Path pkg = Files.createDirectories(projectDir.resolve(module + "/src/main/java/com/example/" + module));
+            Files.writeString(projectDir.resolve(module + "/build.gradle"),
+                    "plugins {\n    id 'java'\n    id 'io.github.devers2.validator'\n}\n");
+            Files.writeString(pkg.resolve("Form.java"), "package com.example." + module + ";\npublic class Form {\n    String name;\n}\n");
+            Files.writeString(pkg.resolve("Rules.java"), "package com.example." + module + ";\nclass Rules {\n    void r(Form f) { "
+                    + "S2Validator.of(f).field(\"" + (module.equals("a") ? "name" : "typo") + "\").validate(); }\n}\n");
+        }
+
+        assertEquals(TaskOutcome.SUCCESS,
+                runner(":a:checkS2Validators", "--build-cache").build().task(":a:checkS2Validators").getOutcome());
+        BuildResult result = runner(":b:checkS2Validators", "--build-cache").buildAndFail();
+        assertEquals(TaskOutcome.FAILED, result.task(":b:checkS2Validators").getOutcome());
+        assertTrue(result.getOutput().contains("'typo'"), result.getOutput());
+    }
 }
