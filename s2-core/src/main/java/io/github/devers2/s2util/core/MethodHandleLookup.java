@@ -319,9 +319,34 @@ final class MethodHandleLookup {
                     : MethodHandles.lookup();
             return lookup.unreflect(method);
         } catch (Exception e) {
-            warnInaccessible(clazz, method.getName(), e);
+            // JDK 의 비공개 구현체(Map.Entry·Path 등)는 메서드를 선언한 공개 상위 타입으로 부를 수 있다
+            MethodHandle inherited = findInPublicSupertype(method.getDeclaringClass(), method);
+            if (inherited == null) {
+                warnInaccessible(clazz, method.getName(), e);
+            }
+            return inherited;
+        }
+    }
+
+    /** {@code type} 의 상위 클래스·인터페이스 가운데 같은 메서드를 가진 공개 타입에서 핸들을 만든다. 없으면 null. */
+    private static MethodHandle findInPublicSupertype(Class<?> type, Method method) {
+        if (type == null || java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
             return null;
         }
+        if (java.lang.reflect.Modifier.isPublic(type.getModifiers())) {
+            try {
+                return MethodHandles.publicLookup().unreflect(type.getMethod(method.getName(), method.getParameterTypes()));
+            } catch (NoSuchMethodException | IllegalAccessException e) {
+                // 이 타입에는 없거나 내보내지 않은 패키지 — 더 위에서 찾는다
+            }
+        }
+        for (Class<?> parent : type.getInterfaces()) {
+            MethodHandle handle = findInPublicSupertype(parent, method);
+            if (handle != null) {
+                return handle;
+            }
+        }
+        return findInPublicSupertype(type.getSuperclass(), method);
     }
 
     /**

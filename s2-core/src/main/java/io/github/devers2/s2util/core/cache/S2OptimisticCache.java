@@ -215,6 +215,9 @@ public class S2OptimisticCache<K, V> {
      * @since 2.2.0
      */
     public S2OptimisticCache(int maxEntries, long expireAfterWriteMs) {
+        if (maxEntries < 0) {
+            throw new IllegalArgumentException("maxEntries must not be negative, but was: " + maxEntries);
+        }
         this.expireAfterWriteNanos = expireAfterWriteMs > 0 ? TimeUnit.MILLISECONDS.toNanos(expireAfterWriteMs) : 0;
         this.maxEntries = maxEntries;
         this.hardLimit = Math.max(1L, (long) maxEntries * HARD_LIMIT_MULTIPLIER);
@@ -421,6 +424,10 @@ public class S2OptimisticCache<K, V> {
             });
         } catch (RejectedExecutionException e) {
             evicting.set(false);
+        } catch (Error e) {
+            // 스레드를 만들지 못한 경우(OutOfMemoryError) 등 — 표시를 되돌리지 않으면 다시는 축출하지 않는다
+            evicting.set(false);
+            throw e;
         }
     }
 
@@ -478,11 +485,14 @@ public class S2OptimisticCache<K, V> {
         long cutoff = sorted[toRemove - 1];
 
         // 3. 경계값 이하(오래된) 항목을 지울 개수만큼 삭제 — 그사이 교체된 항목은 건드리지 않음
+        // 경계값보다 오래된 것을 먼저 모두 지우고, 모자라는 만큼만 경계값과 같은 세대에서 지운다
         int removedCount = 0;
-        for (int i = 0; i < count && removedCount < toRemove; i++) {
-            if (epochs[i] <= cutoff && cache.remove((K) keys[i], entries[i])) {
-                size.decrementAndGet();
-                removedCount++;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < count && removedCount < toRemove; i++) {
+                if ((pass == 0 ? epochs[i] < cutoff : epochs[i] == cutoff) && cache.remove((K) keys[i], entries[i])) {
+                    size.decrementAndGet();
+                    removedCount++;
+                }
             }
         }
         return removedCount;

@@ -55,8 +55,13 @@ final class S2TypeConverter {
      * (case-insensitive); anything else is a conversion failure. | 그 밖의 문자열은 변환 실패.</li>
      * <li><b>Enum:</b> by constant name. | 상수 이름으로.</li>
      * <li><b>String:</b> Universal {@code toString()} fallback for target String type.</li>
-     * <li>A conversion failure returns {@code defaultValue} ({@code null} without one). Other unrelated types throw
-     * {@link ClassCastException}. | 변환 실패는 기본값(없으면 null). 그 밖의 관계없는 타입은 ClassCastException.</li>
+     * <li><b>Character:</b> from a one-character string. | 한 글자 문자열에서.</li>
+     * <li><b>Default value type:</b> a {@code List}/{@code Set}/{@code Map}/{@code Queue} default accepts any value of the
+     * same kind, and an enum default any constant of that enum. | 목록·집합·맵·큐 기본값은 같은 종류의 값을, 열거형 기본값은 그
+     * 열거형의 모든 상수를 받음.</li>
+     * <li>A conversion failure returns {@code defaultValue} ({@code null} without one). Without a default value, other
+     * unrelated types throw {@link ClassCastException}. | 변환 실패는 기본값(없으면 null). 기본값이 없을 때 그 밖의 관계없는 타입은
+     * ClassCastException.</li>
      * </ul>
      *
      * @param <V>          Input type
@@ -76,7 +81,7 @@ final class S2TypeConverter {
         // 대상 클래스 결정 (원본 우선순위 유지)
         Class<T> castCls = null;
         if (defaultValue != null) {
-            castCls = (Class<T>) defaultValue.getClass();
+            castCls = (Class<T>) targetTypeOf(defaultValue);
         } else if (castClass != null) {
             castCls = castClass;
         } else if (value != null) {
@@ -153,9 +158,20 @@ final class S2TypeConverter {
                 }
                 return defaultValue;
             }
+            if (castCls == char.class || castCls == Character.class) {
+                if (value instanceof Character) {
+                    return (T) value;
+                }
+                return value instanceof CharSequence text && text.length() == 1 ? (T) (Character) text.charAt(0) : defaultValue;
+            }
             // Common-Path: 문자열 및 기타
             if (castCls == String.class) {
                 return (T) value.toString();
+            }
+
+            // 기본값이 있으면 관계없는 타입도 변환 실패로 보고 기본값
+            if (defaultValue != null) {
+                return defaultValue;
             }
 
             // 기타 타입: 직접 캐스트 (불일치 시 ClassCastException throw, 원본 유지)
@@ -232,4 +248,28 @@ final class S2TypeConverter {
             return null;
         }
     }
+
+    /**
+     * 기본값이 뜻하는 목표 타입. 구현 클래스를 그대로 쓰면 {@code List.of()} 기본값이 {@code ArrayList} 값을, 본문 있는 열거형 상수가
+     * 같은 열거형의 다른 상수를 받지 못하므로 컬렉션은 인터페이스로, 열거형은 선언한 타입으로 넓힌다.
+     */
+    private static Class<?> targetTypeOf(Object defaultValue) {
+        if (defaultValue instanceof Enum<?> constant) {
+            return constant.getDeclaringClass();
+        }
+        if (defaultValue instanceof java.util.List) {
+            return java.util.List.class;
+        }
+        if (defaultValue instanceof java.util.Set) {
+            return java.util.Set.class;
+        }
+        if (defaultValue instanceof java.util.Map) {
+            return java.util.Map.class;
+        }
+        if (defaultValue instanceof java.util.Queue) {
+            return java.util.Queue.class;
+        }
+        return defaultValue.getClass();
+    }
+
 }

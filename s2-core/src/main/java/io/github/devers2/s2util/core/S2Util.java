@@ -259,7 +259,7 @@ public class S2Util {
             // 평면 Map 의 리터럴 키("address.zip", "items[0].name"): 경로의 첫 마디("address")가 Map 에 없을 때만 그대로 사용
             // (첫 마디가 있으면 중첩 경로가 우선 — 정상적인 null 리프값이 같은 이름의 리터럴 키로 바뀌지 않도록)
             if (isStringField && target instanceof Map<?, ?> flatMap && isFlatMapLiteralKey(flatMap, fieldNameStr)
-                    && flatMap.containsKey(fieldNameStr)) {
+                    && containsKey(flatMap, fieldNameStr)) {
                 Object literal = flatMap.get(fieldNameStr);
                 return S2TypeConverter.convert(literal, castClass, defaultValue, emptyAsDefault);
             }
@@ -268,7 +268,7 @@ public class S2Util {
             if (isStringField) {
                 // 1. Bracket Notation 정규화 (S2StringUtil.replaceAll 유지)
                 if (fieldNameStr.indexOf('[') > -1) {
-                    fieldNameStr = S2StringUtil.replaceAll(fieldNameStr, "\\[(\\d+)\\]", ".$1");
+                    fieldNameStr = normalizeBrackets(fieldNameStr);
 
                     // ".0" -> "0" 처리 (startsWith 대신 charAt으로 미세 최적화)
                     if (!fieldNameStr.isEmpty() && fieldNameStr.charAt(0) == '.') {
@@ -334,14 +334,14 @@ public class S2Util {
 
                 // 2. Map 처리: S2Cache에 사전 정의된 MAP_GET_KEY를 사용하여 하이패스(getFastHandle)를 태운다.
                 if (finalTarget instanceof Map<?, ?> mapTarget) {
-                    if (mapTarget.containsKey(fieldName)) {
+                    if (containsKey(mapTarget, fieldName)) {
                         value = mapTarget.get(fieldName);
                     } else {
                         // Integer, Enum 등 비문자열 키 매핑 대응
                         Object found = null;
                         for (Map.Entry<?, ?> entry : mapTarget.entrySet()) {
                             Object k = entry.getKey();
-                            if (k != null && fieldName.equals(String.valueOf(k))) {
+                            if (k != null && fieldNameStr.equals(String.valueOf(k))) {
                                 found = entry.getValue();
                                 break;
                             }
@@ -354,12 +354,7 @@ public class S2Util {
                     if (isSizeName(fieldName)) {
                         value = list.size();
                     } else {
-                        int index = -1;
-                        if (fieldName instanceof Number num) {
-                            index = num.intValue();
-                        } else if (fieldName instanceof String str && isDigits(str)) {
-                            index = Integer.parseInt(str);
-                        }
+                        int index = toIndex(fieldName);
                         value = index >= 0 && index < list.size() ? list.get(index) : null;
                     }
                 }
@@ -372,18 +367,10 @@ public class S2Util {
                     if (fieldName instanceof String s && ("length".equals(s) || "size".equals(s))) {
                         value = java.lang.reflect.Array.getLength(finalTarget);
                     } else {
-                        Integer index = null;
-                        if (fieldName instanceof Number num) {
-                            index = num.intValue();
-                        } else if (fieldName instanceof String str && isDigits(str)) {
-                            index = Integer.parseInt(str);
-                        }
-
-                        if (index != null) {
-                            value = java.lang.reflect.Array.get(finalTarget, index);
-                        } else {
-                            value = null;
-                        }
+                        int index = toIndex(fieldName);
+                        value = index >= 0 && index < java.lang.reflect.Array.getLength(finalTarget)
+                                ? java.lang.reflect.Array.get(finalTarget, index)
+                                : null;
                     }
                 }
                 // 6. Record 및 일반 VO 처리
@@ -391,7 +378,12 @@ public class S2Util {
                     Class<?> clazz = finalTarget.getClass();
 
                     var reader = S2Cache.getReader(clazz, fieldNameStr, S2Util::findReader);
-                    value = reader.isPresent() ? invokeGetter(reader.get(), finalTarget, fieldNameStr) : null;
+                    value = reader.isPresent() && !isRuntimeInternal(finalTarget)
+                            ? invokeGetter(reader.get(), finalTarget, fieldNameStr)
+                            : null;
+                    if (isRuntimeInternal(value)) {
+                        value = null;
+                    }
                 }
             }
         } catch (S2PropertyAccessException | VirtualMachineError e) {
@@ -416,9 +408,16 @@ public class S2Util {
 
     /** Record·일반 VO 에서 필드 값을 읽을 핸들을 찾는다(결과는 {@link S2Cache#getReader} 가 클래스·필드명마다 보관) */
     private static Optional<java.lang.invoke.MethodHandle> findReader(Class<?> clazz, String fieldName) {
-        // Record는 필드명과 동일한 메서드를 가짐 (METHOD 타입 즉시 조회)
+        // 모든 객체에 있는 getClass() 는 속성으로 보지 않는다 — 바깥에서 받은 경로("class.classLoader…")로 실행 환경에 닿지 않게
+        if ("class".equals(fieldName) || "getClass".equals(fieldName)) {
+            return Optional.empty();
+        }
+        // Record는 필드명과 동일한 메서드를 가짐 (METHOD 타입 즉시 조회). 없으면 추가로 둔 getter(getFullName 등)를 아래에서 찾음
         if (clazz.isRecord()) {
-            return S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.METHOD);
+            var accessor = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.METHOD);
+            if (accessor.isPresent()) {
+                return accessor;
+            }
         }
         // 일반 VO는 Getter(get+Name)를 우선 탐색하고, 실패 시 필드 직접 접근(BOTH)으로 폴백한다.
         var methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, toGetterName(fieldName, false)), LookupType.METHOD);
@@ -442,6 +441,54 @@ public class S2Util {
             methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.BOTH);
         }
         return methodHandle;
+    }
+
+    /**
+     * 클래스 로더·모듈·보호 도메인인지. 속성 경로로 이 객체들을 읽거나 바꿀 수 있으면 경로를 바깥에서 받는 앱에서 실행 환경이
+     * 바뀔 수 있어(Spring4Shell 유형) 없는 것으로 본다.
+     */
+    private static boolean isRuntimeInternal(Object value) {
+        return value instanceof ClassLoader || value instanceof Module || value instanceof java.security.ProtectionDomain;
+    }
+
+    /** 키가 있는지. 받지 않는 타입의 키나 null 에 예외를 던지는 Map(TreeMap 등)에서는 없는 것으로 본다. */
+    private static boolean containsKey(Map<?, ?> map, Object key) {
+        try {
+            return map.containsKey(key);
+        } catch (ClassCastException | NullPointerException e) {
+            return false;
+        }
+    }
+
+    /** 목록·배열 인덱스. 정수가 아니거나 int 범위를 벗어나면 -1. */
+    private static int toIndex(Object fieldName) {
+        if (fieldName instanceof Number num) {
+            long index = num.longValue();
+            return index >= 0 && index <= Integer.MAX_VALUE && num.doubleValue() == index ? (int) index : -1;
+        }
+        return fieldName instanceof String str && isDigits(str) ? Integer.parseInt(str) : -1;
+    }
+
+    /** {@code users[0].name} 을 {@code users.0.name} 으로 바꾼다. 숫자가 아닌 대괄호는 그대로 둔다. */
+    private static String normalizeBrackets(String path) {
+        StringBuilder sb = new StringBuilder(path.length());
+        int length = path.length();
+        for (int i = 0; i < length; i++) {
+            char c = path.charAt(i);
+            if (c == '[') {
+                int end = i + 1;
+                while (end < length && path.charAt(end) >= '0' && path.charAt(end) <= '9') {
+                    end++;
+                }
+                if (end > i + 1 && end < length && path.charAt(end) == ']') {
+                    sb.append('.').append(path, i + 1, end);
+                    i = end;
+                    continue;
+                }
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 
     private static boolean isSizeName(Object fieldName) {
@@ -564,9 +611,8 @@ public class S2Util {
             // 0. Dot Notation (Nested Access) & Bracket Notation ([0]) 처리
             if (isStringField) {
                 // 1. Bracket Notation Normalization: "users[0]" -> "users.0"
-                // S2StringUtil.replaceAll은 내부 캐싱을 사용하므로 그대로 유지합니다.
                 if (fieldNameStr.indexOf('[') > -1) {
-                    fieldNameStr = S2StringUtil.replaceAll(fieldNameStr, "\\[(\\d+)\\]", ".$1");
+                    fieldNameStr = normalizeBrackets(fieldNameStr);
                     if (fieldNameStr.startsWith(".")) {
                         fieldNameStr = fieldNameStr.substring(1);
                     }
@@ -606,46 +652,27 @@ public class S2Util {
                 return putIfAccepted(map, fieldName, value);
             }
 
-            // 2. List 처리: List 인터페이스의 set 메서드를 resolve 하여 하이패스를 유도함
-            if (finalTargetOrigin instanceof List) {
-                Integer index = null;
-                if (fieldName instanceof Number num) {
-                    index = num.intValue();
-                } else if (fieldName instanceof String str && isDigits(str)) {
-                    index = Integer.parseInt(str);
-                }
-
-                if (index != null) {
-                    var key = new MethodKey(List.class, "set", int.class, Object.class);
-                    int finalIndex = index;
-                    return S2Cache.getMethodHandle(key, LookupType.METHOD)
-                            .map(h -> {
-                                try {
-                                    h.invoke(finalTargetOrigin, finalIndex, value);
-                                    return true;
-                                } catch (Throwable t) {
-                                    return false;
-                                }
-                            }).orElse(false);
+            // 2. List 처리: 수정할 수 없는 목록·범위 밖 인덱스 등은 false
+            if (finalTargetOrigin instanceof List<?> list) {
+                int index = toIndex(fieldName);
+                if (index >= 0) {
+                    return setElement(list, index, value);
                 }
             }
 
             // 3. Array 처리 (패턴 매칭으로 최적화)
             if (finalTargetOrigin.getClass().isArray()) {
-                Integer index = null;
-                if (fieldName instanceof Number num) {
-                    index = num.intValue();
-                } else if (fieldName instanceof String str && isDigits(str)) {
-                    index = Integer.parseInt(str);
-                }
-
-                if (index != null) {
+                int index = toIndex(fieldName);
+                if (index >= 0) {
                     java.lang.reflect.Array.set(finalTargetOrigin, index, value);
                     return true;
                 }
             }
 
             // 4. 일반 VO/DTO 처리: Setter(set+Name)를 우선 탐색하고, 실패 시 필드 직접 접근(BOTH)으로 폴백함
+            if (isRuntimeInternal(finalTargetOrigin)) {
+                return false;
+            }
             Class<?> clazz = finalTargetOrigin.getClass();
             if (clazz.isRecord()) {
                 // Records are immutable (no setters) — short-circuit to avoid expensive lookups
@@ -722,7 +749,7 @@ public class S2Util {
         int dot = path.indexOf('.');
         int bracket = path.indexOf('[');
         int cut = dot < 0 ? bracket : (bracket < 0 ? dot : Math.min(dot, bracket));
-        return cut > 0 && !map.containsKey(path.substring(0, cut));
+        return cut > 0 && !containsKey(map, path.substring(0, cut));
     }
 
     /**
@@ -937,31 +964,36 @@ public class S2Util {
         }
 
         // 3. VO인 경우: 모든 Getter 메서드를 탐색하여 값 추출
-        // 클래스의 메서드 목록 조회는 비용이 크므로, 실제 값 추출 시에는 캐싱된 MethodHandle을 활용
-        Method[] methods = clazz.getMethods();
-        for (Method method : methods) {
-            String name = method.getName();
-            String fieldName = null;
-
-            // Getter 패턴 매칭 (getXxx, boolean 을 돌려주는 isXxx) — issue(), getaway() 처럼 접두사 뒤가 소문자인 이름은 제외
-            if (method.getParameterCount() == 0 && method.getReturnType() != void.class && isGetter(name)
-                    && !name.equals("getClass") && !java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
-                if (name.charAt(0) == 'g') {
-                    fieldName = Character.toLowerCase(name.charAt(3)) + name.substring(4);
-                } else if (method.getReturnType() == boolean.class || method.getReturnType() == Boolean.class) {
-                    fieldName = Character.toLowerCase(name.charAt(2)) + name.substring(3);
-                }
-            }
-
-            if (fieldName != null) {
-                // 개별 값 추출 시 이미 최적화된 getValue 활용 (MethodHandle 캐시 사용)
-                Object value = getValue(target, fieldName, null, null, false);
-                result.put(fieldName, value);
-            }
+        // 클래스의 메서드 목록 조회는 비용이 크므로 속성 이름은 클래스마다 한 번만 찾는다
+        for (String fieldName : GETTER_PROPERTIES.get(clazz)) {
+            // 개별 값 추출 시 이미 최적화된 getValue 활용 (MethodHandle 캐시 사용)
+            Object value = getValue(target, fieldName, null, null, false);
+            result.put(fieldName, value);
         }
 
         return result;
     }
+
+    /** 클래스마다 getter 로 읽는 속성 이름({@link #getValueAll}). 값이 문자열뿐이라 클래스 로더를 붙잡지 않는다. */
+    private static final ClassValue<String[]> GETTER_PROPERTIES = new ClassValue<>() {
+        @Override
+        protected String[] computeValue(Class<?> type) {
+            var names = new java.util.LinkedHashSet<String>();
+            for (Method method : type.getMethods()) {
+                String name = method.getName();
+                // Getter 패턴 매칭 (getXxx, boolean 을 돌려주는 isXxx) — issue(), getaway() 처럼 접두사 뒤가 소문자인 이름은 제외
+                if (method.getParameterCount() == 0 && method.getReturnType() != void.class && isGetter(name)
+                        && !name.equals("getClass") && !java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
+                    if (name.charAt(0) == 'g') {
+                        names.add(Character.toLowerCase(name.charAt(3)) + name.substring(4));
+                    } else if (method.getReturnType() == boolean.class || method.getReturnType() == Boolean.class) {
+                        names.add(Character.toLowerCase(name.charAt(2)) + name.substring(3));
+                    }
+                }
+            }
+            return names.toArray(String[]::new);
+        }
+    };
 
     /**
      * Sets all data from the Map to the target object's fields in batch. (Includes null or empty values.)
@@ -992,6 +1024,17 @@ public class S2Util {
      */
     public static <T> boolean setValueAll(T target, Map<String, Object> data) {
         return setValueAll(target, data, false);
+    }
+
+    /** 목록의 요소를 바꾼다. 목록이 받지 않으면(수정 불가, 범위 밖, 타입) false. */
+    @SuppressWarnings("unchecked")
+    private static boolean setElement(List<?> list, int index, Object value) {
+        try {
+            ((List<Object>) list).set(index, value);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /**
@@ -1373,7 +1416,8 @@ public class S2Util {
                     } catch (Throwable e) {
                         // 생성자 자체의 실패는 null 로 삼키지 않고 알린다
                         throw new io.github.devers2.s2util.exception.S2RuntimeException(
-                                "Constructor of " + clazz.getName() + " threw an exception (args: " + Arrays.toString(args) + ")", e);
+                                "Constructor of " + clazz.getName() + " threw an exception (argument types: "
+                                        + Arrays.toString(handle.type().parameterArray()) + ")", e);
                     }
                 })
                 .orElseGet(() -> {

@@ -312,7 +312,8 @@ public class S2Cache {
         try {
             Class.forName("com.github.benmanes.caffeine.cache.Caffeine");
             available = true;
-        } catch (ClassNotFoundException e) {
+        } catch (ClassNotFoundException | LinkageError e) {
+            // 있어도 읽을 수 없는 버전(더 높은 Java 용 등)이면 없는 것으로 본다
             available = false;
         }
         // 클래스 로딩 시점에 한 번만 로깅함 (isCaffeineEnabled()는 순수 getter로 유지하기 위함) | Logged once at class-init, so isCaffeineEnabled() stays a side-effect-free getter
@@ -716,10 +717,13 @@ public class S2Cache {
                                 MAX_DYNAMIC_CACHES);
                     }
                 }
-                return new DynamicCacheEntry(new NoOpCacheAdapter<>(), maxSize, expiryMs);
+                return null; // 등록하지 않는다 — 등록하면 이름이 계속 바뀔 때 상한을 넘어 끝없이 쌓인다
             }
             return new DynamicCacheEntry(createCacheAdapter(maxSize, expiryMs, ck.name()), maxSize, expiryMs);
         });
+        if (entry == null) {
+            entry = new DynamicCacheEntry(new NoOpCacheAdapter<>(), maxSize, expiryMs);
+        }
 
         // 2-1. 설정 불일치 감지: 값 비교 두 번뿐이라 핫패스 비용은 사실상 0 (같은 캐시 이름을 다른
         // maxSize/expiryMs로 재요청하면 최초 생성 시 설정이 그대로 유지되고 이후 값은 무시되므로,
@@ -754,24 +758,13 @@ public class S2Cache {
         }
 
         // 4. 있으면 바로 쓴다(대부분). 없으면 같은 키를 찾는 스레드 중 하나만 읽는다
-        // Caffeine 백엔드는 loader가 raw null을 반환하면 캐싱을 건너뛰고 매번 재계산하므로(SimpleCacheAdapter는
-        // NULL_HOLDER로 이미 안전하게 처리함), Caffeine 경로에서만 null -> Optional.empty() 방어 래퍼를 씌운다.
-        // 삼항 연산자의 두 분기는 서로 다른 람다 콜사이트라 실행되지 않는 쪽은 할당되지 않으므로, 정상적으로
-        // Optional을 반환하는 loader(내부 loader 전부 포함)의 핫패스 비용은 instanceof 검사 한 번뿐이다. |
-        // The Caffeine backend skips caching (and recomputes every time) when loader returns raw null
-        // (SimpleCacheAdapter already handles it safely via NULL_HOLDER), so the null -> Optional.empty()
-        // guard is only applied on the Caffeine path. Each ternary branch is a distinct lambda call
-        // site, so the unused one is never allocated — well-behaved loaders (all internal ones included)
-        // pay only a single instanceof check on the hot path.
-        Function<K, Optional<V>> safeLoader = (cache instanceof CaffeineCacheAdapter)
-                ? k -> {
-                    Optional<V> result = loader.apply(k);
-                    return result != null ? result : Optional.empty();
-                }
-                : loader;
         Optional<V> value = cache.getIfPresent(key);
         if (value == null) {
-            value = loadOnce(entry, cache, key, Objects.requireNonNull(safeLoader));
+            // loader 가 null 을 돌려주면 Optional.empty() 로 저장한다 — Caffeine 은 null 을 저장하지 못해 매번 다시 읽는다
+            value = loadOnce(entry, cache, key, k -> {
+                Optional<V> result = loader.apply(k);
+                return result != null ? result : Optional.empty();
+            });
         }
 
         // 5. 반환 값 타입 검증 및 Null Safety
@@ -1173,8 +1166,13 @@ public class S2Cache {
          * 클래스의 로더가 이 라이브러리의 로더이거나 그 자식인지(이 라이브러리를 볼 수 있는지) 확인합니다.
          */
         private static boolean seesThisLibrary(Class<?> type) {
+            return isSelfOrChildOfLibrary(type.getClassLoader());
+        }
+
+        /** 이 라이브러리의 로더이거나 그 아래 로더인지. */
+        private static boolean isSelfOrChildOfLibrary(ClassLoader loader) {
             ClassLoader libraryLoader = S2Cache.class.getClassLoader();
-            for (ClassLoader l = type.getClassLoader(); l != null; l = l.getParent()) {
+            for (ClassLoader l = loader; l != null; l = l.getParent()) {
                 if (l == libraryLoader) {
                     return true;
                 }
@@ -1794,7 +1792,10 @@ public class S2Cache {
                 try {
                     return Optional.of(ResourceBundle.getBundle(basename, targetLocale, contextLoader));
                 } catch (MissingResourceException e) {
-                    return Optional.empty();
+                    // 공용 스레드 풀(ForkJoinPool)처럼 컨텍스트 로더가 앱을 못 보는 스레드면 라이브러리 로더로 한 번 더 찾는다
+                    if (MethodHandleResolver.isSelfOrChildOfLibrary(contextLoader)) {
+                        return Optional.empty();
+                    }
                 }
             }
 
