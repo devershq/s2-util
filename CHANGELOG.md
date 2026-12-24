@@ -34,6 +34,10 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - **A `REGEX` rule with invalid syntax is rejected when it is created** (`IllegalArgumentException`). Previously it logged one warning and rejected every input.
 - Server validation of list rows with conditions is about 2.5 times faster and `S2Util.getValueAll` about 3 times. Validation that only asks for the result no longer builds error messages.
 - `S2Util.createInstance` failure messages list argument types instead of values, so passwords and the like do not reach the logs. `S2OptimisticCache` rejects a negative size.
+- **`S2JsonUtil` resolves generic type variables from the superclass, field or record component that binds them (`class UserPage extends Page<User>`).** A value for an unbound type variable (`fromJson(json, Page.class)`) now fails with `S2JsonException` instead of leaving a `Map` that later throws `ClassCastException`. `Page<?>` still gives a `Map`.
+- `S2JsonUtil` parses strings and maps through constructors faster, and supports date/time, URI, Locale, Boolean, Character and Date `Map` keys.
+- `S2DateUtil.compareDates` compares instants when the pattern has an offset, and `getValidatedOrMaximumDateString` accepts time patterns.
+- `S2Jpql` sorting uses only the first occurrence of a repeated field. `S2Template` keeps whitespace-only prefixes and suffixes and strips binding keys.
 
 ### Deprecated
 
@@ -82,6 +86,12 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - A missing property (typo) in `items[].x` is now warned about once, like plain fields.
 - `S2BeanValidation` silently dropped the second `@Pattern` on a field. Constraints on superclass getters and superclasses are now listed in `serverOnly()`.
 - Cache names beyond the cap (`s2.cache.dynamic.max_caches`) kept piling up in the registry. Message bundles were not found from threads whose context loader cannot see the application (e.g. the common pool in a Spring Boot executable jar).
+- `S2JsonUtil` took quadratic time on over-long numeric `Map` keys (now rejected immediately). Long values are shortened in error messages, and line comments also end at `\r`.
+- `S2Copier.deep()` turned collections that cannot be recreated (`ArrayBlockingQueue`, ...) into `null` and shared nested records with the source. Records are now copied, `ConcurrentSkipListSet/Map` are kept, and collections that cannot be recreated are shared with a one-time WARN.
+- `S2DateUtil.dateFormat` mishandled `LocalTime`, `OffsetTime`, `java.sql.Time` and `Calendar`.
+- `S2StringUtil`: control-character-only text threw an exception, particles after nested or repeated brackets were wrong, and `formatMessage` was slow with many unclosed placeholders.
+- `S2MessageKey` remembered missing files for every requested locale without limit.
+- `S2ThreadUtil.newExecutor` did not return the submission permit when submission failed with an `Error` (e.g. a thread cannot be created).
 
 ## [2.2.0] - 2026-11-21
 

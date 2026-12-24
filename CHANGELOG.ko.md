@@ -33,6 +33,10 @@
 - **문법이 틀린 `REGEX` 규칙은 만들 때 거부합니다**(`IllegalArgumentException`). 이전에는 경고 한 번만 남기고 모든 입력을 거부했습니다.
 - 조건이 있는 목록 행의 서버 검증이 약 2.5배, `S2Util.getValueAll` 이 약 3배 빨라졌습니다. 결과만 묻는 검증은 오류 메시지를 만들지 않습니다.
 - `S2Util.createInstance` 의 실패 메시지는 인자 값 대신 타입을 적습니다(비밀번호 등이 로그에 남지 않도록). `S2OptimisticCache` 는 음수 크기를 거부합니다.
+- **`S2JsonUtil` 이 제네릭 타입 변수를 이를 묶은 상위 클래스·필드·record 구성요소(`class UserPage extends Page<User>`)로 풉니다.** 묶이지 않은 타입 변수에 값이 오면(`fromJson(json, Page.class)`) `Map` 을 넣어 나중에 `ClassCastException` 이 나는 대신 바로 `S2JsonException` 으로 실패합니다. `Page<?>` 는 이전처럼 `Map` 으로 받습니다.
+- `S2JsonUtil` 의 문자열 파싱과 생성자 매핑이 빨라졌고, `Map` 키로 날짜·시각·URI·Locale·Boolean·Character·Date 를 쓸 수 있습니다.
+- `S2DateUtil.compareDates` 는 패턴에 오프셋이 있으면 시점으로 비교하고, `getValidatedOrMaximumDateString` 은 시각 패턴도 받습니다.
+- `S2Jpql` 정렬에서 같은 필드가 되풀이되면 처음 것만 씁니다. `S2Template` 은 공백뿐인 접두사·접미사를 유지하고 바인딩 키의 앞뒤 공백을 제거합니다.
 
 ### 지원 종료 예정
 
@@ -81,6 +85,12 @@
 - `items[].x` 의 없는 속성(오타)도 일반 필드처럼 한 번 경고합니다.
 - `S2BeanValidation` 이 같은 필드의 둘째 `@Pattern` 을 알리지 않고 빠뜨리던 문제. 상위 클래스의 getter·클래스 단위 제약도 `serverOnly()` 에 나옵니다.
 - 상한(`s2.cache.dynamic.max_caches`)을 넘은 캐시 이름이 등록부에 계속 쌓이던 문제. 컨텍스트 로더가 앱을 못 보는 스레드(Spring Boot 실행 jar 의 공용 풀 등)에서 메시지 번들을 찾지 못하던 문제.
+- `S2JsonUtil` 이 지나치게 긴 숫자 `Map` 키에 제곱 시간을 쓰던 문제(이제 바로 거부). 오류 메시지의 긴 값을 줄이고, 줄 주석을 `\r` 에서도 끝냅니다.
+- `S2Copier.deep()` 이 다시 만들 수 없는 컬렉션(`ArrayBlockingQueue` 등)을 `null` 로 만들고 중첩 레코드를 원본과 공유하던 문제. 이제 레코드도 복사하고, `ConcurrentSkipListSet/Map` 을 유지하며, 만들 수 없는 컬렉션은 원본을 공유하고 WARN 을 한 번 남깁니다.
+- `S2DateUtil.dateFormat` 이 `LocalTime`·`OffsetTime`·`java.sql.Time`·`Calendar` 를 잘못 처리하던 문제.
+- `S2StringUtil`: 제어 문자뿐인 글에서 예외가 나던 문제, 겹치거나 이어진 괄호 뒤의 조사를 잘못 고르던 문제, 닫히지 않은 자리표시자가 많으면 `formatMessage` 가 느려지던 문제.
+- `S2MessageKey` 가 요청 로케일마다 없는 파일을 끝없이 기억하던 문제.
+- 스레드를 만들지 못하는 등 `Error` 로 제출이 실패하면 `S2ThreadUtil.newExecutor` 의 제출 허가가 돌아오지 않던 문제.
 
 ## [2.2.0] - 2026-11-21
 
