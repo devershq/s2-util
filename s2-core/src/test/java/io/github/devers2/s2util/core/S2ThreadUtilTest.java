@@ -312,4 +312,26 @@ class S2ThreadUtilTest {
         assertEquals(new S2ThreadUtil.PoolSize(0, 1), S2ThreadUtil.PoolSize.of(0, null, 8));
         assertEquals(new S2ThreadUtil.PoolSize(0, 1), S2ThreadUtil.PoolSize.of(-1, -1, 8));
     }
+
+    @Test
+    void anErrorWhileStartingAThreadReturnsTheInFlightPermit() throws Exception {
+        // 스레드를 더 만들 수 없을 때처럼 제출이 Error 로 실패하는 실행기
+        ExecutorService broken = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>()) {
+            @Override
+            public void execute(Runnable command) {
+                throw new OutOfMemoryError("unable to create native thread");
+            }
+        };
+        var constructor = Class.forName(S2ThreadUtil.class.getName() + "$LimitedExecutor")
+                .getDeclaredConstructor(ExecutorService.class, int.class, int.class);
+        constructor.setAccessible(true);
+        ExecutorService limited = (ExecutorService) constructor.newInstance(broken, 0, 1);
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
+            for (int i = 0; i < 3; i++) {
+                assertThrows(OutOfMemoryError.class, () -> limited.execute(() -> {
+                }));
+            }
+        });
+    }
 }

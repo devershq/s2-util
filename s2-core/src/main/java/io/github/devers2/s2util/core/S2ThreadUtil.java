@@ -572,7 +572,8 @@ public class S2ThreadUtil {
             }
             try {
                 delegate.execute(new Task(command));
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
+                // 스레드를 더 만들 수 없는 OutOfMemoryError 에서도 허가를 돌려준다(새면 제출이 영영 막힘)
                 if (inFlight != null) {
                     inFlight.release();
                 }
