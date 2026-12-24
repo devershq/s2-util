@@ -118,9 +118,8 @@ final class ChainingCheck {
         if (call.getScope().isEmpty()) {
             return false;
         }
-        String scope = call.getScope().get().toString();
         String name = call.getNameAsString();
-        return scope.endsWith("S2Validator") && ("of".equals(name) || "builder".equals(name) || "check".equals(name));
+        return SourceModel.isTypeName(call.getScope().get(), "S2Validator") && ("of".equals(name) || "builder".equals(name) || "check".equals(name));
     }
 
     /**

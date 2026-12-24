@@ -82,11 +82,12 @@ final class FieldPathCheck {
             ValidationError error = checkPath(fieldName, targetClassName, fieldCall.getNameAsString(),
                     fieldCall.getName().getBegin().map(pos -> pos.line).orElse(0));
             if (error != null) {
-                if (model.mayHaveMoreFields(error.targetClass)) {
+                if (model.mayHaveMoreFields(error.targetClass)
+                        || model.subclassMayHaveField(error.targetClass, error.missingField)) {
                     // 소스에 보이지 않는 필드가 실행 시에는 있을 수 있으므로 빌드를 막지 않고 경고만 한다
                     warnings.add(new CriterionCheck.CriterionIssue(error.lineNumber, error.methodName + "(\"" + error.fieldName
                             + "\"): '" + error.missingField + "' 필드를 " + error.targetClass
-                            + "에서 찾지 못했습니다 (상위 타입의 소스가 없거나 추상 타입이라, 외부 상위 클래스나 구현 클래스의 필드라면 무시해도 됩니다)"));
+                            + "에서 찾지 못했습니다 (상위 타입의 소스가 없거나, 추상 타입이거나, 이 필드를 가진 하위 클래스가 있습니다. 실제 값에 있는 필드라면 무시해도 됩니다)"));
                 } else if ("field".equals(fieldCall.getNameAsString()) || !model.isNestableClass(targetClassName)) {
                     errors.add(error);
                 } else {
@@ -133,7 +134,7 @@ final class FieldPathCheck {
                     type = SourceModel.elementType(type);
                 }
             }
-            currentClass = type == null ? null : model.toCheckableClassName(field.cu(), type);
+            currentClass = type == null ? null : model.toCheckableClassName(type);
             if (currentClass == null) {
                 return null;
             }

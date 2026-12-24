@@ -150,7 +150,7 @@ final class CriterionCheck {
      * | Returns the constant name of {@code Type.X} or a statically imported {@code X}; null otherwise.
      */
     private String s2Constant(Expression expr, String typeName, Set<String> known) {
-        if (expr instanceof FieldAccessExpr access && access.getScope().toString().endsWith(typeName)
+        if (expr instanceof FieldAccessExpr access && SourceModel.isTypeName(access.getScope(), typeName)
                 && known.contains(access.getNameAsString())) {
             return access.getNameAsString();
         }

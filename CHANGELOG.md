@@ -110,6 +110,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2Copier.deep()` broke the parent's `Set` when copying objects that point at each other: a `HashSet` could not find the child with `contains`/`remove`, and a `TreeSet` came out empty. Plain values such as the id are now filled before objects and collections.
 - `S2Copier.deep()` lost the content of `final` collection/map fields (`private final List<Item> items = new ArrayList<>()`). When copying to the same type, the copy's own collection is now filled.
 - Copying a `Map` to a `Map` with `S2Copier` changed the values of keys containing dots or brackets (`server.port`, `items[0]`) to `null` or another value. Copying a map with many non-string keys no longer takes quadratic time.
+- s2-validator-plugin: correct code failed the build when DTOs share a name in one file or across modules (fields of the wrong one were used), for Lombok's `boolean isActive` (property `active`), an enum's `name`/`ordinal`, a field only a subclass has (now a warning), and calls on user classes whose name ends with `S2Validator`.
 
 ## [2.2.0] - 2026-11-21
 

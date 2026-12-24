@@ -190,6 +190,16 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
     @Internal
     public abstract ListProperty<File> getSourceRoots();
 
+    /** DTO 를 찾을 소스 루트. 모듈마다 전체 이름이 같은 클래스가 있으면 실행 시처럼 검사 대상 모듈의 것을 쓰도록 맨 앞에 둔다 */
+    private List<File> ownSourcesFirst() {
+        List<File> roots = new java.util.ArrayList<>(getSourceRoots().get());
+        File own = getProjectDirectory().dir("src/main/java").get().getAsFile();
+        if (roots.remove(own)) {
+            roots.add(0, own);
+        }
+        return roots;
+    }
+
     /**
      * Entry point for the Gradle Task execution.
      * <p>
@@ -236,7 +246,7 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
 
                 totalFiles = javaFiles.size();
 
-                SourceAnalyzer analyzer = new SourceAnalyzer(getSourceRoots().get(), getLogger());
+                SourceAnalyzer analyzer = new SourceAnalyzer(ownSourcesFirst(), getLogger());
                 for (Path javaFile : javaFiles) {
                     SourceAnalyzer.FileAnalysisResult result = analyzer.analyze(javaFile);
                     if (!result.fieldErrors.isEmpty()) {

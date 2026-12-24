@@ -46,6 +46,7 @@ import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
+import com.github.javaparser.ast.body.EnumDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.Parameter;
@@ -71,11 +72,14 @@ import com.github.javaparser.ast.stmt.CatchClause;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ForEachStmt;
 import com.github.javaparser.ast.stmt.ForStmt;
+import com.github.javaparser.ast.stmt.LocalClassDeclarationStmt;
+import com.github.javaparser.ast.stmt.LocalRecordDeclarationStmt;
 import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.stmt.SwitchEntry;
 import com.github.javaparser.ast.stmt.TryStmt;
 import com.github.javaparser.ast.type.ArrayType;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
+import com.github.javaparser.ast.type.PrimitiveType;
 import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.ast.type.UnknownType;
 import com.github.javaparser.ast.type.VarType;
@@ -139,8 +143,8 @@ final class SourceModel {
     /** Fields (name to declared type) per analyzed DTO class | 분석한 DTO 클래스별 필드 (이름 → 선언 타입) 캐시 */
     private final Map<String, Map<String, FieldRef>> fieldCache = new LinkedHashMap<>();
 
-    /** A field's declared type and the file it is declared in (to resolve the type name) | 필드의 선언 타입과 선언 파일 */
-    record FieldRef(Type type, CompilationUnit cu) {
+    /** A field's declared type; null when it leads to no checkable type | 필드의 선언 타입. 더 따라갈 타입이 없으면 null */
+    record FieldRef(Type type) {
     }
 
     /** List of DTOs for which analysis results have already been logged to prevent log overflow | 로그 오버플로우 방지를 위해 이미 분석 결과를 출력한 DTO 목록 */
@@ -148,6 +152,9 @@ final class SourceModel {
 
     /** 스캔 소스에서 다른 타입의 필드(또는 그 컬렉션·배열 요소) 타입으로 쓰인 클래스들, 처음 필요할 때 만든다 */
     private Set<String> nestableClasses;
+
+    /** 스캔 소스의 상위 타입 → 바로 아래 하위 타입들({@link #nestableClasses} 와 함께 만든다) */
+    private final Map<String, Set<String>> subclasses = new HashMap<>();
 
     /** java.lang types usable without an import; never DTOs in the scanned sources | import 없이 쓰는 java.lang 타입. 스캔 소스의 DTO 가 아님 */
     private static final Set<String> JAVA_LANG_TYPES = Set.of(
@@ -180,15 +187,14 @@ final class SourceModel {
         while (current != null) {
             String name = current.getNameAsString();
             if ("builder".equals(name) || "of".equals(name)) {
-                if (current.getScope().isPresent() && current.getScope().get().toString().endsWith("S2Validator")) {
-                    CompilationUnit cu = getCU(fieldCall);
+                if (current.getScope().filter(scope -> isTypeName(scope, "S2Validator")).isPresent()) {
                     Optional<NodeList<Type>> typeArgs = current.getTypeArguments();
                     if (typeArgs.isPresent() && !typeArgs.get().isEmpty()) {
-                        return toCheckableClassName(cu, typeArgs.get().get(0));
+                        return toCheckableClassName(typeArgs.get().get(0));
                     }
                     // No type argument: of(dto) infers T from its argument. | 타입 인자 없음: of(dto)는 인자에서 T 를 추론
                     if ("of".equals(name) && !current.getArguments().isEmpty()) {
-                        return toCheckableClassName(cu, inferExpressionType(current.getArguments().get(0), 0));
+                        return toCheckableClassName(inferExpressionType(current.getArguments().get(0), 0));
                     }
                     return null;
                 }
@@ -221,21 +227,21 @@ final class SourceModel {
      * 타입을 검사할 클래스명으로 바꿉니다. 스캔 소스의 DTO 일 수 없는 타입(와일드카드, 기본형, 배열, {@code Object}, JDK 타입)은
      * {@code null}을 반환하며, 타입 인자는 지웁니다({@code Box<Item>} → Box).
      *
-     * @param cu   The file that uses the type | 타입을 사용하는 파일
-     * @param type The type, or null | 타입 (없으면 null)
+     * @param type The type as written in the source, or null | 소스에 적힌 타입 (없으면 null)
      * @return The fully qualified class name, or null | 전체 클래스명, 검사 불가 시 null
      */
-    String toCheckableClassName(CompilationUnit cu, Type type) {
+    String toCheckableClassName(Type type) {
         if (!(type instanceof ClassOrInterfaceType classType)) {
             return null;
         }
         String simpleName = classType.getNameWithScope();
+        CompilationUnit cu = getCU(type);
         boolean imported = cu != null && cu.getImports().stream()
                 .anyMatch(importDecl -> importDecl.getNameAsString().endsWith("." + simpleName));
         if (!imported && JAVA_LANG_TYPES.contains(simpleName)) {
             return null;
         }
-        String fullName = resolveFullClassName(cu, simpleName);
+        String fullName = resolveFullClassName(type, simpleName);
         if (fullName == null || fullName.startsWith("java.") || fullName.startsWith("javax.")) {
             return null;
         }
@@ -529,10 +535,16 @@ final class SourceModel {
             }
         }
         type.getFields().forEach(field -> field.getVariables()
-                .forEach(v -> names.put(v.getNameAsString(), new FieldRef(v.getType(), cu))));
+                .forEach(v -> names.put(v.getNameAsString(), new FieldRef(v.getType()))));
         // Record components are not FieldDeclarations but are accessible fields of the DTO. | 레코드 컴포넌트는 FieldDeclaration 이 아니지만 DTO 의 필드로 접근 가능
         if (type instanceof RecordDeclaration recordDecl) {
-            recordDecl.getParameters().forEach(param -> names.put(param.getNameAsString(), new FieldRef(param.getType(), cu)));
+            recordDecl.getParameters().forEach(param -> names.put(param.getNameAsString(), new FieldRef(param.getType())));
+        }
+
+        // enum 은 name()·ordinal() 을 모든 상수가 물려받는다
+        if (type instanceof EnumDeclaration) {
+            names.putIfAbsent("name", new FieldRef(null));
+            names.putIfAbsent("ordinal", new FieldRef(null));
         }
 
         // getter 만 있는 속성(계산 속성)도 실행 시 S2Util.getValue 가 읽으므로 필드로 인정한다(필드 선언이 우선).
@@ -541,11 +553,19 @@ final class SourceModel {
             if (method.isStatic() || !method.getParameters().isEmpty() || method.getType().isVoidType()) {
                 return;
             }
-            FieldRef ref = new FieldRef(method.getType(), cu);
+            FieldRef ref = new FieldRef(method.getType());
             for (String property : getterProperties(method.getNameAsString())) {
                 names.putIfAbsent(property, ref);
             }
         });
+        // Lombok 은 boolean isActive 필드에 isActive()·setActive() 를 만들어 속성 이름이 active 가 된다(소스에는 메서드가 없음)
+        type.getFields().forEach(field -> field.getVariables().forEach(v -> {
+            String name = v.getNameAsString();
+            if (PrimitiveType.booleanType().equals(v.getType()) && name.startsWith("is") && name.length() > 2
+                    && Character.isUpperCase(name.charAt(2))) {
+                names.putIfAbsent(Character.toLowerCase(name.charAt(2)) + name.substring(3), new FieldRef(v.getType()));
+            }
+        }));
         fieldCache.put(fullClassName, names);
         if (loggedDTOs.add(fullClassName)) {
             logger.lifecycle(CheckS2ValidatorsTask.ANSI_GREEN + "✅ DTO 분석 완료:" + CheckS2ValidatorsTask.ANSI_RESET + " {} (필드: {}개)", fullClassName,
@@ -563,7 +583,7 @@ final class SourceModel {
     /** 상위 타입의 필드를 더하고, 상위 타입의 필드를 다 알 수 없으면 이 클래스도 완전하지 않은 것으로 표시한다. */
     private void addInherited(String className, CompilationUnit cu, ClassOrInterfaceType superType, boolean isInterface,
             Map<String, FieldRef> names) {
-        String superName = resolveFullClassName(cu, superType.getNameWithScope());
+        String superName = resolveFullClassName(superType, superType.getNameWithScope());
         Map<String, FieldRef> superFields = getFields(superName);
         if (superFields != null) {
             names.putAll(superFields);
@@ -651,16 +671,17 @@ final class SourceModel {
 
     /**
      * Resolves a type name as written in a file ({@code Form}, {@code Outer.Form}, {@code com.example.Outer.Form}) to
-     * its canonical name: types declared in the same file (nested ones included) first, then imports, the package, and
-     * wildcard imports ({@code import com.example.dto.*}).
+     * its canonical name in Java's order: the enclosing types and their member types (inherited ones included) from the
+     * inside out, the file's top-level types, imports, the package, and wildcard imports ({@code import com.example.dto.*}).
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 파일에 적힌 타입 이름을 정식 이름으로 바꿉니다. 같은 파일에 선언된 타입(중첩 포함)을 먼저, 그다음 import, 패키지, 별표
-     * import({@code import com.example.dto.*}) 순으로 찾습니다.
+     * 파일에 적힌 타입 이름을 Java 와 같은 순서로 정식 이름으로 바꿉니다. 감싸는 타입과 그 멤버 타입(상속한 것 포함)을 안쪽부터, 그다음 파일의
+     * 최상위 타입, import, 패키지, 별표 import({@code import com.example.dto.*}) 순으로 찾습니다.
      */
-    private String resolveFullClassName(CompilationUnit cu, String name) {
+    private String resolveFullClassName(Node from, String name) {
+        CompilationUnit cu = getCU(from);
         if (name == null || cu == null) {
             return name;
         }
@@ -668,7 +689,21 @@ final class SourceModel {
         String first = dot < 0 ? name : name.substring(0, dot);
         String rest = dot < 0 ? "" : name.substring(dot);
 
-        for (TypeDeclaration<?> type : cu.findAll(TypeDeclaration.class)) {
+        // extends·implements 에 적은 이름은 그 타입의 바깥에서 찾는다(자기 멤버 타입은 아직 보이지 않음)
+        Node start = from.getParentNode().orElse(null) instanceof TypeDeclaration<?> declaring && from instanceof ClassOrInterfaceType
+                ? declaring.getParentNode().orElse(null) : from;
+        for (Node node = start; node != null; node = node.getParentNode().orElse(null)) {
+            if (node instanceof BlockStmt block && block.getStatements().stream().anyMatch(st -> declaresLocalType(st, first))) {
+                return null; // 메서드 안에 선언한 타입은 전체 이름이 없어 검사하지 않는다
+            }
+            if (node instanceof TypeDeclaration<?> type) {
+                TypeDeclaration<?> found = first.equals(type.getNameAsString()) ? type : findMemberType(type, first, new HashSet<>());
+                if (found != null) {
+                    return found.getFullyQualifiedName().map(fullName -> fullName + rest).orElse(null);
+                }
+            }
+        }
+        for (TypeDeclaration<?> type : cu.getTypes()) {
             if (first.equals(type.getNameAsString()) && type.getFullyQualifiedName().isPresent()) {
                 return type.getFullyQualifiedName().get() + rest;
             }
@@ -695,6 +730,49 @@ final class SourceModel {
         return samePackage;
     }
 
+    /** 타입이 선언했거나 상위 타입에서 물려받은 멤버 타입 */
+    private TypeDeclaration<?> findMemberType(TypeDeclaration<?> type, String name, Set<TypeDeclaration<?>> visited) {
+        if (!visited.add(type)) {
+            return null;
+        }
+        for (BodyDeclaration<?> member : type.getMembers()) {
+            if (member instanceof TypeDeclaration<?> memberType && name.equals(memberType.getNameAsString())) {
+                return memberType;
+            }
+        }
+        List<ClassOrInterfaceType> superTypes = new ArrayList<>();
+        if (type instanceof ClassOrInterfaceDeclaration clazz) {
+            superTypes.addAll(clazz.getExtendedTypes());
+        }
+        if (type instanceof NodeWithImplements<?> implementing) {
+            superTypes.addAll(implementing.getImplementedTypes());
+        }
+        for (ClassOrInterfaceType superType : superTypes) {
+            try {
+                String superName = resolveFullClassName(superType, superType.getNameWithScope());
+                TypeDeclaration<?> superDeclaration = superName == null ? null : findTypeDeclaration(superName);
+                TypeDeclaration<?> found = superDeclaration == null ? null : findMemberType(superDeclaration, name, visited);
+                if (found != null) {
+                    return found;
+                }
+            } catch (IOException | RuntimeException e) {
+                logger.debug("상위 타입 조회 실패: {}", superType, e);
+            }
+        }
+        return null;
+    }
+
+    private static boolean declaresLocalType(Statement statement, String name) {
+        return statement instanceof LocalClassDeclarationStmt local && name.equals(local.getClassDeclaration().getNameAsString())
+                || statement instanceof LocalRecordDeclarationStmt record && name.equals(record.getRecordDeclaration().getNameAsString());
+    }
+
+    /** 식이 이 이름의 타입을 가리키는지({@code S2Validator}, {@code io…S2Validator}). 이름이 같은 글자로 끝나는 다른 클래스는 아니다 */
+    static boolean isTypeName(Expression expression, String typeName) {
+        return expression instanceof NameExpr nameExpr && typeName.equals(nameExpr.getNameAsString())
+                || expression instanceof FieldAccessExpr access && typeName.equals(access.getNameAsString());
+    }
+
     private final Map<String, Boolean> inSources = new HashMap<>();
 
     /** 스캔 소스에 선언된 타입인지 */
@@ -714,6 +792,34 @@ final class SourceModel {
 
     /** 다른 DTO 의 필드 타입으로 쓰여 하위 검증기(NESTED/EACH) 대상이 될 수 있는 클래스인지 */
     boolean isNestableClass(String className) {
+        scanAllSources();
+        return nestableClasses.contains(className);
+    }
+
+    /**
+     * 스캔 소스의 하위 클래스 중 이 필드를 가졌거나 필드를 다 알 수 없는 것이 있는지. 선언 타입이 상위 클래스여도 실제 값은 하위 클래스일 수
+     * 있어 실행 시에는 읽힌다.
+     */
+    boolean subclassMayHaveField(String className, String fieldName) {
+        scanAllSources();
+        Set<String> seen = new HashSet<>();
+        List<String> queue = new ArrayList<>(subclasses.getOrDefault(className, Set.of()));
+        while (!queue.isEmpty()) {
+            String subclass = queue.remove(queue.size() - 1);
+            if (!seen.add(subclass)) {
+                continue;
+            }
+            Set<String> names = getAllFieldNames(subclass);
+            if (names == null || names.contains(fieldName) || incompleteClasses.contains(subclass)) {
+                return true;
+            }
+            queue.addAll(subclasses.getOrDefault(subclass, Set.of()));
+        }
+        return false;
+    }
+
+    /** 필드 타입으로 쓰인 클래스와 상속 관계를 모은다. 모든 소스를 해석하므로 못 찾은 필드가 있을 때만 부른다 */
+    private void scanAllSources() {
         if (nestableClasses == null) {
             nestableClasses = new HashSet<>();
             for (File root : sourceRoots) {
@@ -729,7 +835,6 @@ final class SourceModel {
                 }
             }
         }
-        return nestableClasses.contains(className);
     }
 
     private void collectFieldTypes(Path file) {
@@ -737,6 +842,7 @@ final class SourceModel {
             // 모든 소스를 훑으므로 보관하지 않는다(메모리)
             CompilationUnit cu = parsed.containsKey(file) ? parsed.get(file) : parseUncached(file);
             for (TypeDeclaration<?> type : cu.findAll(TypeDeclaration.class)) {
+                collectSuperTypes(type);
                 List<Type> types = new ArrayList<>();
                 type.getFields().forEach(f -> f.getVariables().forEach(v -> types.add(v.getType())));
                 if (type instanceof RecordDeclaration record) {
@@ -745,7 +851,7 @@ final class SourceModel {
                 for (Type t : types) {
                     // List<Item>·Item[]·Map<String, Item> 은 요소 타입까지 내려간다
                     for (Type current = t; current != null; current = elementType(current)) {
-                        String name = toCheckableClassName(cu, current);
+                        String name = toCheckableClassName(current);
                         if (name != null) {
                             nestableClasses.add(name);
                         }
@@ -754,6 +860,23 @@ final class SourceModel {
             }
         } catch (Exception e) {
             logger.debug("필드 타입 수집 실패: {}", file, e);
+        }
+    }
+
+    private void collectSuperTypes(TypeDeclaration<?> type) {
+        List<ClassOrInterfaceType> superTypes = new ArrayList<>();
+        if (type instanceof ClassOrInterfaceDeclaration clazz) {
+            superTypes.addAll(clazz.getExtendedTypes());
+        }
+        if (type instanceof NodeWithImplements<?> implementing) {
+            superTypes.addAll(implementing.getImplementedTypes());
+        }
+        String name = type.getFullyQualifiedName().orElse(null);
+        for (ClassOrInterfaceType superType : superTypes) {
+            String superName = resolveFullClassName(superType, superType.getNameWithScope());
+            if (name != null && superName != null) {
+                subclasses.computeIfAbsent(superName, key -> new HashSet<>()).add(name);
+            }
         }
     }
 

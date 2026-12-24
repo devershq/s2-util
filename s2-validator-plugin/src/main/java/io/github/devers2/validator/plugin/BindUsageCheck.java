@@ -124,7 +124,7 @@ final class BindUsageCheck {
         if (call.getScope().isEmpty()) {
             return false;
         }
-        return "bind".equals(call.getNameAsString()) && call.getScope().get().toString().endsWith("S2BindValidator");
+        return "bind".equals(call.getNameAsString()) && SourceModel.isTypeName(call.getScope().get(), "S2BindValidator");
     }
 
     /**
