@@ -495,6 +495,9 @@ public class S2Field<T> {
         if (label == null) {
             return null;
         }
+        if (label.indexOf("#{") < 0) {
+            return label;
+        }
         java.util.regex.Matcher matcher = LABEL_KEY.matcher(label.trim());
         if (!matcher.matches()) {
             return label;
@@ -620,6 +623,14 @@ public class S2Field<T> {
                 return effective.isSatisfied(target, outerTargets);
             });
         });
+    }
+
+    /** 와일드카드 행의 조건 평가(행 객체에서 바로 읽음 — {@link S2Condition#isSatisfiedInRow}). */
+    boolean shouldValidateRow(String collection, int index, Object item, Object target, List<Object> outerTargets) {
+        if (conditionGroups.isEmpty())
+            return true;
+        return conditionGroups.stream().anyMatch(group -> group.stream()
+                .allMatch(cond -> cond.isSatisfiedInRow(collection, index, item, target, outerTargets)));
     }
 
     /**

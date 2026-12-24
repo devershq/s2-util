@@ -147,6 +147,37 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
         for (int i = 0; actualValue == null && i < outerTargets.size(); i++) {
             actualValue = presentValue(outerTargets.get(i));
         }
+        return evaluate(actualValue);
+    }
+
+    /**
+     * 와일드카드 행의 조건 평가. 같은 컬렉션의 필드({@code items[].type})는 행 객체에서 바로 읽는다 — 인덱스 경로로 다시 찾으면
+     * 인덱스가 없는 컬렉션(Set)에서는 값을 못 찾아 조건이 항상 거짓이 된다.
+     *
+     * @param collection 행이 속한 컬렉션 이름(items)
+     * @param index      행 번호
+     * @param item       행 객체
+     */
+    boolean isSatisfiedInRow(String collection, int index, Object item, Object target, List<Object> outerTargets) {
+        String path = String.valueOf(fieldName);
+        if (!path.startsWith(collection) || !path.startsWith("[]", collection.length())) {
+            return resolveForWildcardIndex(index).isSatisfied(target, outerTargets);
+        }
+        String property = path.substring(collection.length() + 2);
+        if (property.startsWith(".")) {
+            property = property.substring(1);
+        }
+        Object actualValue = property.isEmpty() ? present(item) : presentValue(item, property);
+        if (actualValue == null && !outerTargets.isEmpty()) {
+            Object indexed = resolveForWildcardIndex(index).fieldName();
+            for (int i = 0; actualValue == null && i < outerTargets.size(); i++) {
+                actualValue = presentValue(outerTargets.get(i), indexed);
+            }
+        }
+        return evaluate(actualValue);
+    }
+
+    private boolean evaluate(Object actualValue) {
         return switch (operator) {
             case EQ -> isEqual(actualValue);
             case NE -> !isEqual(actualValue);
@@ -212,11 +243,9 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
 
     /** The actual values: collection/array elements, or the single value. | 실제 값들: 컬렉션/배열 요소 또는 단일 값 */
     private static Collection<?> valuesOf(Object actualValue) {
-        if (actualValue instanceof Collection<?> collection)
-            return collection; // null 요소가 있을 수 있어 List.copyOf 를 쓰지 않는다
-        if (actualValue instanceof Object[] array)
-            return Arrays.asList(array);
-        return List.of(actualValue);
+        // 기본형 배열(long[] 등)도 요소별로 본다. null 요소가 있을 수 있어 List.copyOf 를 쓰지 않는다
+        List<Object> values = S2Rule.multiValues(actualValue);
+        return values != null ? values : List.of(actualValue);
     }
 
     /**
@@ -227,10 +256,16 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      * @return The value, or {@code null} if absent | 값 (없으면 null)
      */
     private Object presentValue(Object source) {
-        if (source == null) {
-            return null;
-        }
-        Object v = S2Util.getValue(source, fieldName);
+        return presentValue(source, fieldName);
+    }
+
+    private static Object presentValue(Object source, Object name) {
+        return source == null ? null : present(S2Util.getValue(source, name));
+    }
+
+    /** 빈 값이면 null, {@code Optional} 이면 안의 값. */
+    private static Object present(Object found) {
+        Object v = S2Rule.unwrapOptional(found);
         // getValue 는 빈 값을 그대로 돌려주므로 빈 값(공백 문자열·빈 컬렉션·맵·배열)을 여기서 없음으로 본다
         if (S2Util.isEmpty(v))
             return null;

@@ -1190,10 +1190,13 @@ public class S2Validator<T> {
         private boolean stopRequested;
 
         /** 오류 하나를 알린다. 불리언 모드(처리기 없음·예외 없음)면 {@link #stopRequested} 를 세운다 */
-        private void report(Pass pass, S2ValidationError error) {
-            if (!reportError(pass.errorHandler(), error, config.failFastWithException)) {
+        private void report(Pass pass, java.util.function.Supplier<S2ValidationError> error) {
+            if (pass.errorHandler() == null && !config.failFastWithException) {
+                // 결과만 묻는 검증은 메시지를 쓰지 않으므로 만들지 않는다
                 stopRequested = true;
+                return;
             }
+            reportError(pass.errorHandler(), error.get(), config.failFastWithException);
         }
 
         /** 와일드카드 그룹 하나를 행별로 검증 */
@@ -1211,22 +1214,26 @@ public class S2Validator<T> {
             boolean isAllValid = true;
             List<Object> rowOuter = withOuter(target);
             int index = -1;
-            for (Object item : rowsOf(S2Util.getValue(target, collectionPrefix))) {
+            for (Row row : rowsOf(S2Util.getValue(target, collectionPrefix))) {
                 index++;
+                Object item = row.item();
                 // A missing element (index gap) is not a row, like the client | 빈 요소(인덱스 빈칸)는 클라이언트와 같이 행으로 보지 않음
                 if (item == null) {
                     continue;
                 }
-                String rowPath = collectionPrefix + "[" + index + "]"; // 에러 경로: items[0].name 형식
+                String rowPath = collectionPrefix + "[" + row.key() + "]"; // 에러 경로: items[0].name 형식
                 for (var entry : groupFields.entrySet()) {
                     S2Field<T> field = entry.getKey();
                     String suffix = entry.getValue();
-                    if (!field.shouldValidate(target, index, outerTargets)) {
+                    if (!field.shouldValidateRow(collectionPrefix, index, item, target, outerTargets)) {
                         continue;
                     }
                     // item에서 실제 값 추출. 요소 자체면 빈 값도 그대로 넘긴다
                     boolean itself = S2Util.isEmpty(suffix);
                     Object rawValue = itself ? item : S2Util.getValue(item, suffix);
+                    if (rawValue == null) {
+                        S2PropertyCheck.warnIfMissing(item, suffix);
+                    }
                     Object value = !itself && S2Util.isEmpty(rawValue) ? null : rawValue;
                     if (!validateValue(field, pathOf(rowPath, suffix), rawValue, value, item, rowOuter, target, pass)) {
                         isAllValid = false;
@@ -1264,7 +1271,6 @@ public class S2Validator<T> {
                 List<Object> ownerOuter, T target, Pass pass) {
             boolean isAllValid = true;
             Locale locale = pass.locale();
-            String label = field.getLabel(locale);
             var rules = field.getRules();
             var customRules = field.getCustomRules();
 
@@ -1273,8 +1279,8 @@ public class S2Validator<T> {
                 var requiredCheck = S2Rule.required();
                 if (requiredCheck.isInvalid(value, owner)) {
                     isAllValid = false;
-                    report(pass, new S2ValidationError(path, requiredCheck.getErrorMessageKey(), new Object[] { label },
-                            field.getErrorMessage(requiredCheck, locale)));
+                    report(pass, () -> new S2ValidationError(path, requiredCheck.getErrorMessageKey(),
+                            new Object[] { field.getLabel(locale) }, field.getErrorMessage(requiredCheck, locale)));
                 }
             }
 
@@ -1286,14 +1292,17 @@ public class S2Validator<T> {
                     if (rule.getCheckValue() instanceof S2Validator<?> sub) {
                         @SuppressWarnings("unchecked")
                         S2Validator<Object> subObj = (S2Validator<Object>) sub;
-                        isAllValid &= runSubValidator(rule, subObj, value, path, label, prepend(owner, ownerOuter), pass);
+                        isAllValid &= runSubValidator(rule, subObj, value, path, field, prepend(owner, ownerOuter), pass);
                     }
                 } else if (!rule.isValidIn(rawValue, owner, ownerOuter)) {
                     isAllValid = false;
-                    Object criterion = field.resolveMessageCriterion(rule, outerValidators);
-                    var args = S2Util.isNotEmpty(criterion) ? new Object[] { label, criterion } : new Object[] { label };
-                    report(pass, new S2ValidationError(path, rule.getErrorMessageKey(), args,
-                            field.getErrorMessage(rule, locale, outerValidators)));
+                    report(pass, () -> {
+                        Object criterion = field.resolveMessageCriterion(rule, outerValidators);
+                        String label = field.getLabel(locale);
+                        var args = S2Util.isNotEmpty(criterion) ? new Object[] { label, criterion } : new Object[] { label };
+                        return new S2ValidationError(path, rule.getErrorMessageKey(), args,
+                                field.getErrorMessage(rule, locale, outerValidators));
+                    });
                 }
             }
 
@@ -1310,7 +1319,7 @@ public class S2Validator<T> {
                 }
                 if (invalid) {
                     isAllValid = false;
-                    report(pass, new S2ValidationError(path, customCheck.getErrorMessageKey(), null,
+                    report(pass, () -> new S2ValidationError(path, customCheck.getErrorMessageKey(), null,
                             field.getErrorMessage(customCheck, locale)));
                 }
             }
@@ -1323,21 +1332,23 @@ public class S2Validator<T> {
          * @param path     오류 경로(items[0].address 등) | error path
          * @param subOuter 하위 검증기가 볼 바깥 객체들(가까운 순서) | outer objects for the sub-validator
          */
-        private boolean runSubValidator(S2Rule rule, S2Validator<Object> subObj, Object value, String path, String label,
-                List<Object> subOuter, Pass pass) {
+        private boolean runSubValidator(S2Rule rule, S2Validator<Object> subObj, Object declaredValue, String path,
+                S2Field<T> field, List<Object> subOuter, Pass pass) {
+            Object value = S2Rule.unwrapOptional(declaredValue);
             if (value == null) {
                 return true;
             }
             // [순환 참조 체크 - Set 기반 객체 인스턴스 추적]
             // 동일한 객체가 이미 검증 경로에 있으면 순환 참조로 판단
             if (pass.visited().contains(value)) {
-                report(pass, circularReferenceError(path, label, pass.locale()));
+                report(pass, () -> circularReferenceError(path, field.getLabel(pass.locale()), pass.locale()));
                 return false;
             }
 
             // Guard against stack overflow on very deep (acyclic) object graphs. | 매우 깊은(순환이 아닌) 객체 그래프에서 스택 오버플로를 막음
             if (pass.depth() >= MAX_NESTED_DEPTH) {
-                report(pass, new S2ValidationError(
+                String label = field.getLabel(pass.locale());
+                report(pass, () -> new S2ValidationError(
                         path,
                         MAX_DEPTH_KEY,
                         new Object[] { label, MAX_NESTED_DEPTH },
@@ -1354,18 +1365,17 @@ public class S2Validator<T> {
 
             // EACH
             boolean valid = true;
-            int index = -1;
-            for (Object item : rowsOf(value)) {
-                index++;
+            for (Row row : rowsOf(value)) {
+                Object item = row.item();
                 if (item == null) {
                     // A missing element (index gap) is not a row, like the client | 빈 요소(인덱스 빈칸)는 클라이언트와 같이 행으로 보지 않음
                     continue;
                 }
-                String itemPath = path + "[" + index + "]";
+                String itemPath = path + "[" + row.key() + "]";
                 // 요소가 검증 경로의 조상과 같은 객체면 순환 참조(하위 실행은 방문한 객체를 그냥 통과시키므로 여기서 보고)
                 if (pass.visited().contains(item)) {
                     valid = false;
-                    report(pass, circularReferenceError(itemPath, label, pass.locale()));
+                    report(pass, () -> circularReferenceError(itemPath, field.getLabel(pass.locale()), pass.locale()));
                     if (stopRequested)
                         return false;
                     continue;
@@ -1395,19 +1405,33 @@ public class S2Validator<T> {
             return S2Util.isEmpty(fieldName) ? parent : parent + "." + fieldName;
         }
 
-        /** 컬렉션·배열의 요소들. 목록이 아니면 행이 없는 것으로 본다 */
-        private static Iterable<?> rowsOf(Object value) {
-            if (value instanceof Iterable<?> iterable) {
-                return iterable;
+        /** 행 하나. key 는 경로의 대괄호 안에 쓰는 값(목록은 번호, Map 은 키) */
+        private record Row(Object key, Object item) {}
+
+        /** 컬렉션·배열·Map 의 요소들. 목록이 아니면 행이 없는 것으로 본다 */
+        private static Iterable<Row> rowsOf(Object declaredValue) {
+            Object value = S2Rule.unwrapOptional(declaredValue);
+            if (value instanceof Map<?, ?> map) {
+                return () -> map.entrySet().stream().map(e -> new Row(e.getKey(), e.getValue())).iterator();
             }
-            if (value instanceof Object[] array) {
-                return Arrays.asList(array);
+            Iterable<?> items = value instanceof Iterable<?> iterable ? iterable : S2Rule.multiValues(value);
+            if (items == null) {
+                return List.of();
             }
-            if (value != null && value.getClass().isArray()) {
-                return java.util.stream.IntStream.range(0, java.lang.reflect.Array.getLength(value))
-                        .mapToObj(i -> java.lang.reflect.Array.get(value, i)).toList();
-            }
-            return List.of();
+            return () -> new java.util.Iterator<>() {
+                private final java.util.Iterator<?> source = items.iterator();
+                private int index;
+
+                @Override
+                public boolean hasNext() {
+                    return source.hasNext();
+                }
+
+                @Override
+                public Row next() {
+                    return new Row(index++, source.next());
+                }
+            };
         }
 
     }

@@ -77,7 +77,9 @@ final class S2PropertyCheck {
             return;
         }
         Class<?> type = target.getClass();
-        if (!CHECKED.get(type).add(fieldName)) {
+        Set<String> checked = CHECKED.get(type);
+        // 이미 본 이름이 대부분이다 — add 는 있는 값이어도 락을 잡을 수 있어 먼저 본다
+        if (checked.contains(fieldName) || !checked.add(fieldName)) {
             return;
         }
         String property = firstSegment(fieldName);

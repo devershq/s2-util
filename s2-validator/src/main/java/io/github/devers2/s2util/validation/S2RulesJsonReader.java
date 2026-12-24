@@ -136,7 +136,11 @@ final class S2RulesJsonReader {
                 Map<String, Object> messages = asMap(rule.get("messages"), rulePath + ".messages");
                 for (Map.Entry<String, Object> entry : messages.entrySet()) {
                     String template = asString(entry.getValue(), rulePath + ".messages." + entry.getKey(), true);
-                    ruleStep = ruleStep.message(template, Locale.forLanguageTag(entry.getKey()));
+                    Locale language = Locale.forLanguageTag(entry.getKey().replace('_', '-')); // ko_KR 표기도 받는다
+                    if (language.getLanguage().isEmpty()) {
+                        throw error(rulePath + ".messages." + entry.getKey(), "unknown language tag");
+                    }
+                    ruleStep = ruleStep.message(template, language);
                 }
             }
             step = ruleStep;

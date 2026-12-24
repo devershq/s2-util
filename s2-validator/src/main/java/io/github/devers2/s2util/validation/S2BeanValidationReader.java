@@ -105,10 +105,13 @@ final class S2BeanValidationReader {
             List<String> serverOnly) {
         visiting.push(type);
         try {
-            for (Annotation a : type.getAnnotations()) {
-                if (isConstraint(a)) {
-                    // 클래스 단위 제약(필드 간 비교 등)
-                    serverOnly.add((path.isEmpty() ? type.getSimpleName() : path) + " @" + a.annotationType().getSimpleName());
+            List<Class<?>> hierarchy = hierarchy(type);
+            for (Class<?> c : hierarchy) {
+                for (Annotation a : c.getDeclaredAnnotations()) {
+                    if (isConstraint(a)) {
+                        // 클래스 단위 제약(필드 간 비교 등)
+                        serverOnly.add((path.isEmpty() ? type.getSimpleName() : path) + " @" + a.annotationType().getSimpleName());
+                    }
                 }
             }
             List<FieldSpec> fields = new ArrayList<>();
@@ -126,7 +129,7 @@ final class S2BeanValidationReader {
                     accessors.add(component.getName());
                 }
             }
-            for (Method method : type.getDeclaredMethods()) {
+            for (Method method : hierarchy.stream().flatMap(c -> java.util.Arrays.stream(c.getDeclaredMethods())).toList()) {
                 if (method.getParameterCount() == 0 && accessors.contains(method.getName())) {
                     continue;
                 }
@@ -144,14 +147,19 @@ final class S2BeanValidationReader {
         }
     }
 
-    /** 상위 클래스부터 선언 순서대로 인스턴스 필드 */
-    private static List<Field> declaredFields(Class<?> type) {
+    /** 상위 클래스부터 {@code type} 까지(JDK 클래스 제외). */
+    private static List<Class<?>> hierarchy(Class<?> type) {
         Deque<Class<?>> hierarchy = new ArrayDeque<>();
         for (Class<?> c = type; c != null && c != Object.class && !c.getName().startsWith("java."); c = c.getSuperclass()) {
             hierarchy.push(c);
         }
+        return new ArrayList<>(hierarchy);
+    }
+
+    /** 상위 클래스부터 선언 순서대로 인스턴스 필드 */
+    private static List<Field> declaredFields(Class<?> type) {
         List<Field> fields = new ArrayList<>();
-        for (Class<?> c : hierarchy) {
+        for (Class<?> c : hierarchy(type)) {
             for (Field field : c.getDeclaredFields()) {
                 if (!Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
                     fields.add(field);
@@ -216,13 +224,14 @@ final class S2BeanValidationReader {
             }
             S2RuleType min = text ? S2RuleType.MIN_LENGTH : S2RuleType.MIN_SIZE;
             S2RuleType max = text ? S2RuleType.MAX_LENGTH : S2RuleType.MAX_SIZE;
+            boolean converted = true;
             if (size.min() > 0) {
-                add(rules, added, min, size.min(), message);
+                converted = add(rules, added, min, size.min(), message);
             }
             if (size.max() < Integer.MAX_VALUE) {
-                add(rules, added, max, size.max(), message);
+                converted &= add(rules, added, max, size.max(), message);
             }
-            return true;
+            return converted;
         }
         if (c instanceof Min min) {
             return add(rules, added, S2RuleType.MIN_VALUE, min.value(), message);
@@ -270,10 +279,12 @@ final class S2BeanValidationReader {
     /** 같은 규칙 타입은 한 번만 (예: @NotBlank 와 @NotNull 이 함께 있을 때) */
     private static boolean add(List<RuleSpec> rules, Set<S2RuleType> added, S2RuleType type, Object criterion,
             String message) {
-        if (added.add(type)) {
+        // 정규식은 @Pattern 을 여러 개 달 수 있으므로 모두 옮긴다. 그 밖의 같은 규칙은 기준값이 다르면 옮기지 못한 것으로 알린다
+        if (added.add(type) || type == S2RuleType.REGEX) {
             rules.add(new RuleSpec(type, criterion, message));
+            return true;
         }
-        return true;
+        return rules.stream().anyMatch(r -> r.type() == type && java.util.Objects.equals(r.criterion(), criterion));
     }
 
     private static void readValid(Field field, String path, boolean practical, Deque<Class<?>> visiting,

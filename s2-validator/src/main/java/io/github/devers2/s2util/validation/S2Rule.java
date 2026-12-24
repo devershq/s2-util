@@ -89,7 +89,15 @@ public class S2Rule implements S2RuleMessageStep {
 
     /** Plain decimal number notation shared with the client validator | 클라이언트 검증기와 공유하는 일반 십진 숫자 표기 */
     private static final Pattern NUMERIC_PATTERN = Pattern
-            .compile("[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?");
+            .compile("[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?");
+
+    /** 숫자로 읽는 문자열의 최대 길이. 자릿수가 많으면 BigDecimal 변환이 제곱 시간이라 그보다 길면 숫자로 보지 않는다(브라우저도 같음). */
+    private static final int MAX_NUMBER_TEXT = 1000;
+
+    /** 이메일의 최대 길이(로컬 64 + @ + 도메인 255). 긴 입력은 정규식에서 스택이 넘친다(브라우저도 같은 상한). */
+    private static final int MAX_EMAIL_TEXT = 320;
+
+    private static final Pattern JUMIN_DIGITS = Pattern.compile("[0-9]{13}");
 
 
 
@@ -97,6 +105,9 @@ public class S2Rule implements S2RuleMessageStep {
     private final S2RuleType ruleType;
     /** The evaluation criterion (e.g., min/max length, regex pattern) */
     private final Object checkValue;
+
+    /** 형식 규칙의 정규식(그 밖의 규칙은 null). */
+    private final Pattern pattern;
     /** Storage key for the language-independent default template ({@code message(String)}) | 언어 구분 없는 기본 템플릿({@code message(String)})의 저장 키 */
     static final String ANY_LANGUAGE = "*";
 
@@ -177,6 +188,7 @@ public class S2Rule implements S2RuleMessageStep {
             throw new IllegalArgumentException("[S2Rule] checkValue cannot be null.");
         }
         validateNumericCriterion(ruleType, checkValue);
+        this.pattern = compilePattern(ruleType, checkValue);
 
         this.ruleType = ruleType;
         this.checkValue = checkValue;
@@ -315,7 +327,8 @@ public class S2Rule implements S2RuleMessageStep {
      */
     boolean isValidIn(Object value, Object target, List<Object> outerTargets) {
         // 앞뒤 공백을 뺀 값으로 판정하되, 상한 규칙(LENGTH·MAX_LENGTH·MAX_BYTE)은 실제로 저장될 원래 값으로 판정 (공백으로 상한 우회 방지)
-        return evaluate(trimIfString(value), value, target, outerTargets);
+        Object rawValue = unwrapOptional(value);
+        return evaluate(trimIfString(rawValue), rawValue, target, outerTargets);
     }
 
     private boolean evaluate(Object value, Object rawValue, Object target, List<Object> outerTargets) {
@@ -391,16 +404,12 @@ public class S2Rule implements S2RuleMessageStep {
             }
             case REGEX, NUMBER, TEXT_INTACT, TEXT_COMBINE, MPHONE_NO, TEL_NO, INTERNATIONAL_TEL_NO, EMAIL, ZIP,
                     LOGIN_ID, PASSWORD, PASSWORD_ANSWR, NWINO -> {
-                var regex = ruleType == S2RuleType.REGEX ? String.valueOf(checkValue) : ruleType.getRegex();
-                yield S2Cache.getPattern(regex)
-                        .map(pattern -> pattern.matcher(String.valueOf(value)).matches())
-                        .orElse(false);
+                String text = String.valueOf(value);
+                yield (ruleType != S2RuleType.EMAIL || text.length() <= MAX_EMAIL_TEXT) && pattern.matcher(text).matches();
             }
             case BIZRNO -> {
                 String text = String.valueOf(value);
-                boolean formatOk = S2Cache.getPattern(ruleType.getRegex())
-                        .map(pattern -> pattern.matcher(text).matches())
-                        .orElse(false);
+                boolean formatOk = pattern.matcher(text).matches();
                 // Check digit only when the rule criterion is true, same as JUMIN. | 검증번호 검사는 JUMIN 과 같이 규칙 기준값이 true 일 때만
                 yield formatOk && (!isChecksumEnabled(checkValue) || isBizrnoChecksumValid(text));
             }
@@ -483,7 +492,7 @@ public class S2Rule implements S2RuleMessageStep {
             case JUMIN -> {
                 var jumin = S2StringUtil.removeChars(String.valueOf(value), '-');
 
-                if (jumin.length() != 13 || !jumin.matches("^[0-9]{13}$")) {
+                if (!JUMIN_DIGITS.matcher(jumin).matches()) {
                     yield false;
                 }
 
@@ -613,7 +622,7 @@ public class S2Rule implements S2RuleMessageStep {
      * @return The resolved target value, or {@code null} | 해석된 기준 값 (없으면 null)
      */
     private Object resolveTargetValue(Object target, Object checkValue, List<Object> outerTargets) {
-        return trimIfString(lookupTargetValue(target, checkValue, outerTargets));
+        return trimIfString(unwrapOptional(lookupTargetValue(target, checkValue, outerTargets)));
     }
 
     private Object lookupTargetValue(Object target, Object checkValue, List<Object> outerTargets) {
@@ -715,7 +724,7 @@ public class S2Rule implements S2RuleMessageStep {
      * @param value The value | 값
      * @return The elements, or null | 요소 목록 (단일 값이면 null)
      */
-    private static List<Object> multiValues(Object value) {
+    static List<Object> multiValues(Object value) {
         if (value instanceof Collection<?> collection) {
             return new java.util.ArrayList<>(collection);
         }
@@ -1037,7 +1046,7 @@ public class S2Rule implements S2RuleMessageStep {
             return Double.isFinite(d) ? BigDecimal.valueOf(d) : null;
         }
         String str = S2Whitespace.trim(obj.toString());
-        if (!NUMERIC_PATTERN.matcher(str).matches()) {
+        if (str.length() > MAX_NUMBER_TEXT || !NUMERIC_PATTERN.matcher(str).matches()) {
             return null;
         }
         try {
@@ -1119,6 +1128,25 @@ public class S2Rule implements S2RuleMessageStep {
      */
     private static int toIntCriterion(Object checkValue) {
         return Integer.parseInt(String.valueOf(checkValue).trim());
+    }
+
+    /** 형식 규칙의 정규식을 미리 만든다. 문법이 틀린 REGEX 는 모든 값을 거부하게 되는 설정 실수이므로 바로 알린다. */
+    private static Pattern compilePattern(S2RuleType ruleType, Object checkValue) {
+        String regex = ruleType == S2RuleType.REGEX ? String.valueOf(checkValue) : ruleType.getRegex();
+        if (regex == null) {
+            return null;
+        }
+        return S2Cache.getPattern(regex).orElseThrow(() -> new IllegalArgumentException(
+                "[S2Rule] REGEX requires a valid regular expression, but was: " + regex));
+    }
+
+    /** {@code Optional} 이면 안의 값(비었으면 null). 이메일이 {@code "Optional[a@b.com]"} 글자로 판정되지 않게 한다. */
+    static Object unwrapOptional(Object value) {
+        Object current = value;
+        while (current instanceof java.util.Optional<?> optional) {
+            current = optional.orElse(null);
+        }
+        return current;
     }
 
     /**
