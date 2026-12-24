@@ -28,6 +28,11 @@ pluginManagement {
     }
 }
 
+plugins {
+    // 툴체인 JDK(21)가 없으면 자동으로 받는다(상위 빌드 settings.gradle.kts 와 같음)
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
 dependencyResolutionManagement {
     repositories {
         mavenCentral()

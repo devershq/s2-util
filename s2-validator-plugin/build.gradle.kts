@@ -130,7 +130,11 @@ repositories {
 
 // 툴체인(javaVersion)과 Javadoc/Sources JAR 설정. 이 프로젝트는 pluginMaven/marker라는 자체
 // Publication 체계를 쓰기 때문에 S2BuildUtils.configureLibraryPublishing()(mavenJava 전용) 대신
-// 필요한 두 조각만 개별 호출한다 (javaVersion/releaseCompatibility는 루트 값으로 fallback됨).
+// 필요한 두 조각만 개별 호출한다.
+// 이 빌드는 독립 빌드라 s2-util 루트의 javaVersion·releaseCompatibility 를 물려받지 못한다. 정하지 않으면 Gradle 을 띄운 JDK 버전으로
+// 컴파일되어(2.3.0 은 Java 25 용) 그보다 낮은 JDK 에서 플러그인을 적용할 수 없으므로, 루트와 같은 값을 여기에도 둔다.
+extra["javaVersion"] = JavaVersion.VERSION_21
+extra["releaseCompatibility"] = JavaVersion.VERSION_17
 S2BuildUtils.configureJavaCompatibility(project)
 S2BuildUtils.configurePublishArtifacts(project)
 S2BuildUtils.configureTestDefaults(project)
