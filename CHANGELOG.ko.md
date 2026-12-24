@@ -103,6 +103,9 @@
 - s2-validator-plugin: 정상 코드(`.build()` 뒤에 이어지거나 람다가 돌려주는 체인, 형제 블록의 같은 이름 변수, `default` getter, 외부 상위 클래스)가 빌드를 막던 문제.
 - 메시지 번들을 요청 로케일 그대로 찾아, 처음 보는 언어·지역(`Accept-Language`)마다 메모리가 회수되지 않고 늘던 문제. 이제 번들 파일이 있는 로케일로 좁혀 찾습니다.
 - 실행 중 JVM 기본 로케일을 바꿔도 메시지 번들 캐시가 이전 기본 로케일로 고른 번들을 돌려주던 문제.
+- `messages.properties` 의 검증 문구에 조사 문법(`{0|은}`)을 쓰면 `th:errors`·`form:errors` 가 있는 화면이 오류(500)로 끝나던 문제. Spring 이 S2 키로 문구를 다시 찾아 `MessageFormat` 으로 읽었기 때문이며, 이제 S2 가 완성한 문구를 그대로 보여 줍니다. 문구의 작은따옴표가 사라지고, 숫자에 쉼표가 붙고, 규칙에 단 문구(`.ko(…)`)가 번들 문구로 바뀌던 문제도 함께 고쳤습니다. 필드까지 적은 Spring 코드(`valid.err.required.member.name`)로는 여전히 바꿀 수 있습니다.
+- 형식 변환에 실패한 칸(`typeMismatch`)에 S2 의 "필수 입력 항목입니다" 오류가 겹치던 문제, Spring 6.1 의 `validateObject(…)` 로 검증할 때 중첩 경로의 오류가 예외가 되던 문제, `pushNestedPath` 로 검증할 때 읽을 수 없는 속성의 오류에 앞 경로가 빠지던 문제.
+- s2-validator-plugin: Gradle 을 Java 17·21 로 돌리면 플러그인을 적용할 수 없던 문제(`UnsupportedClassVersionError`). 배포본이 빌드한 PC 의 JDK 용으로 컴파일되었습니다(2.0.0~2.2.0 은 Java 21). 이제 항상 Java 17 용으로 만듭니다.
 
 ## [2.2.0] - 2026-11-21
 

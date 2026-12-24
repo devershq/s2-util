@@ -20,6 +20,7 @@
  */
 package io.github.devers2.s2util.validation.spring;
 
+import java.util.Arrays;
 import java.util.Locale;
 
 import org.springframework.beans.InvalidPropertyException;
@@ -236,28 +237,84 @@ public final class S2BindValidator {
 
     /**
      * Records an S2 validation error in Spring {@link Errors} as a field error.
+     * <p>
+     * The message S2 has already completed is shown as it is: Spring neither looks the S2 message key up again nor parses
+     * the text as a {@link java.text.MessageFormat}. More specific Spring codes ({@code <key>.<object>.<field>},
+     * {@code <key>.<field>}, {@code <key>.<type>}) can still replace it. A field whose value could not be bound
+     * ({@code typeMismatch}) keeps only that error, as with Spring's Bean Validation adapter.
+     * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * S2 검증 오류를 Spring {@link Errors}에 필드 오류로 기록합니다.
+     * <p>
+     * S2가 완성한 문구를 그대로 보여 줍니다. Spring 이 S2 메시지 키를 다시 찾거나 문구를 {@link java.text.MessageFormat}으로 해석하지
+     * 않습니다. 더 구체적인 Spring 코드({@code <키>.<객체>.<필드>}, {@code <키>.<필드>}, {@code <키>.<타입>})로는 여전히 바꿀 수
+     * 있습니다. 값을 바인딩하지 못한 필드({@code typeMismatch})에는 그 오류만 남깁니다(Spring 의 Bean Validation 어댑터와 같음).
+     * </p>
      *
      * @param errors The Spring errors | Spring 오류 객체
      * @param error  The S2 validation error | S2 검증 오류
      */
     static void reject(Errors errors, S2Validator.S2ValidationError error) {
+        String field = error.fieldName();
+        // 형식 변환에 실패한 칸은 대상 객체에 값이 없어 "필수 항목입니다"처럼 어긋난 오류가 겹치므로 Spring 이 남긴 오류만 둔다
+        FieldError bound = errors.getFieldError(field);
+        if (bound != null && bound.isBindingFailure()) {
+            return;
+        }
         String errorCode = error.errorCode() != null ? error.errorCode() : "";
+        if (errors instanceof BindingResult bindingResult) {
+            bindingResult.addError(new S2FieldError(bindingResult, field, errorCode, error));
+            return;
+        }
         try {
-            errors.rejectValue(error.fieldName(), errorCode, error.errorArgs(), error.defaultMessage());
-        } catch (InvalidPropertyException e) {
-            // 대상 객체에서 읽을 수 없는 경로(없는 속성, null 중간 경로 등)는 rejectValue 가 예외를 던지므로 FieldError 를 직접 추가
-            if (errors instanceof BindingResult bindingResult) {
-                bindingResult.addError(new FieldError(bindingResult.getObjectName(), error.fieldName(), null, false,
-                        bindingResult.resolveMessageCodes(errorCode, error.fieldName()), error.errorArgs(),
-                        error.defaultMessage()));
-            } else {
-                errors.reject(errorCode, error.errorArgs(), error.defaultMessage());
+            errors.rejectValue(field, errorCode, error.errorArgs(), error.defaultMessage());
+        } catch (InvalidPropertyException | IllegalArgumentException e) {
+            // BindingResult 가 아닌 Errors(SimpleErrors 등)는 읽을 수 없는 경로에 필드 오류를 남길 방법이 없어 객체 오류로 남긴다
+            errors.reject(errorCode, error.errorArgs(), error.defaultMessage());
+        }
+    }
+
+    /**
+     * S2 가 완성한 문구를 그대로 내보내는 필드 오류. Spring 은 화면({@code th:errors}·{@code form:errors})에 쓸 문구를 만들 때 코드로
+     * 메시지를 다시 찾고, 없으면 기본 문구를 {@code MessageFormat} 으로 읽는다. S2 템플릿({@code {0|은}})이 그 키로 등록돼 있으면 예외가
+     * 나고, 문구의 작은따옴표도 사라지므로 둘 다 막는다.
+     */
+    private static final class S2FieldError extends FieldError {
+        private static final long serialVersionUID = 1L;
+
+        private final String code;
+
+        S2FieldError(BindingResult result, String field, String code, S2Validator.S2ValidationError error) {
+            super(result.getObjectName(), result.getNestedPath() + field, readValue(result, field), false,
+                    codesWithoutKey(result, code, field), error.errorArgs(), error.defaultMessage());
+            this.code = code;
+        }
+
+        /** 읽을 수 없는 경로(없는 속성, null 중간 경로, 가상 경로 등)는 값 없이 기록한다 */
+        private static Object readValue(BindingResult result, String field) {
+            try {
+                return result.getRawFieldValue(field);
+            } catch (InvalidPropertyException e) {
+                return null;
             }
+        }
+
+        /** S2 키 자체는 S2 가 이미 조회해 문구를 만들었으므로 Spring 이 다시 찾을 코드에서 뺀다 */
+        private static String[] codesWithoutKey(BindingResult result, String code, String field) {
+            return Arrays.stream(result.resolveMessageCodes(code, field)).filter(c -> !c.equals(code)).toArray(String[]::new);
+        }
+
+        @Override
+        public String getCode() {
+            return code;
+        }
+
+        @Override
+        public boolean shouldRenderDefaultMessage() {
+            return false;
         }
     }
 

@@ -104,6 +104,9 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - s2-validator-plugin: correct code failed the build (chains continued after `.build()` or returned from lambdas, same-named variables in sibling blocks, `default` getters, external superclasses).
 - Message bundles were looked up with the requested locale as is, so every new language and region (`Accept-Language`) used memory that was never freed. The lookup is now narrowed to locales that have a bundle file.
 - After the JVM default locale changed at runtime, the message bundle cache kept returning the bundle chosen with the previous default.
+- A page with `th:errors`/`form:errors` failed (500) when a validation message in `messages.properties` used the postposition syntax (`{0|은}`): Spring looked the S2 key up again and parsed it as a `MessageFormat`. The message completed by S2 is now shown as it is. This also fixes apostrophes disappearing from messages, numbers gaining grouping commas, and a rule's own message (`.ko(…)`) being replaced by the bundle text. Field-specific Spring codes (`valid.err.required.member.name`) can still override it.
+- A field that failed type conversion (`typeMismatch`) also got an S2 "required" error; errors on nested paths became an exception with Spring 6.1's `validateObject(…)`; and the parent path was missing from errors on unreadable properties when validating under `pushNestedPath`.
+- s2-validator-plugin: the plugin could not be applied when Gradle ran on an older Java (`UnsupportedClassVersionError`), because it was compiled for the JDK of the publishing machine (Java 21 for 2.0.0–2.2.0). It is now always built for Java 17.
 
 ## [2.2.0] - 2026-11-21
 
