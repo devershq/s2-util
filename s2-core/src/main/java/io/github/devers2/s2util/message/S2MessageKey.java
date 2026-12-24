@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -46,7 +47,7 @@ import io.github.devers2.s2util.core.S2StringUtil;
  * so an application can override any text), then the key's own bundle; in each, {@code _ko_KR}, {@code _ko}, then the
  * base file. Unlike {@link java.util.ResourceBundle#getBundle(String, Locale)}, it never falls back to the server's
  * default locale, so an English request is answered from the base (English) file even on a Korean server. Files are
- * read as UTF-8 and cached per class loader.
+ * read as UTF-8 and cached per class loader (missing files only up to a limit, since locales come from requests).
  * </p>
  * <p>
  * Arguments are kept as strings, so the exception holds no reference to large objects and stays serializable. Do not
@@ -61,7 +62,7 @@ import io.github.devers2.s2util.core.S2StringUtil;
  * {@code ko_KR} 로케일이면 애플리케이션 번들({@link S2ResourceBundle#getDefaultBasename()}, 앱이 문구를 덮어쓸 수 있음), 그다음 키의
  * 번들 순서로 찾고, 각각 {@code _ko_KR}, {@code _ko}, 기본 파일 순서로 봅니다. {@link java.util.ResourceBundle#getBundle(String, Locale)}
  * 과 달리 서버 기본 로케일로 대체하지 않으므로, 한국어 서버에서도 영어 요청은 기본(영어) 파일로 답합니다. 파일은 UTF-8 로 읽고
- * 클래스 로더별로 캐시합니다.
+ * 클래스 로더별로 캐시합니다(로케일은 요청에서 오므로 없는 파일은 상한까지만 기억).
  * </p>
  * <p>
  * 인자는 문자열로 보관하므로 예외가 큰 객체를 붙잡지 않고 직렬화도 됩니다. 사용자에게 보일 메시지의 인자에 서버 경로 등 내부 정보를
@@ -72,9 +73,18 @@ public final class S2MessageKey implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    /* 클래스 로더 → (파일 경로 → 읽은 내용). 로더가 사라지면(재배포) 함께 비워지도록 약한 키로 둔다 */
-    private static final Map<ClassLoader, Map<String, Optional<Properties>>> FILES = Collections
-            .synchronizedMap(new WeakHashMap<>());
+    /* 클래스 로더 → 읽은 파일. 로더가 사라지면(재배포) 함께 비워지도록 약한 키로 둔다 */
+    private static final Map<ClassLoader, LoadedFiles> FILES = Collections.synchronizedMap(new WeakHashMap<>());
+
+    /* 로더마다 기억하는 없는 파일 수의 상한. 로케일은 요청(Accept-Language)에서 오므로 상한이 없으면 끝없이 쌓인다 */
+    private static final int MAX_MISSING_FILES = 1000;
+
+    /* 한 로더에서 찾은 파일(경로 → 내용)과 없다고 확인한 경로 */
+    private record LoadedFiles(Map<String, Properties> found, Set<String> missing) {
+        LoadedFiles() {
+            this(new ConcurrentHashMap<>(), ConcurrentHashMap.newKeySet());
+        }
+    }
 
     private final String basename;
     private final String key;
@@ -198,19 +208,39 @@ public final class S2MessageKey implements Serializable {
     }
 
     private static Optional<Properties> load(ClassLoader loader, String file) {
-        var files = FILES.computeIfAbsent(loader, l -> new ConcurrentHashMap<>());
-        return files.computeIfAbsent(file, name -> {
-            try (var in = loader.getResourceAsStream(name)) {
-                if (in == null) {
-                    return Optional.empty();
-                }
-                var properties = new Properties();
-                properties.load(new InputStreamReader(in, StandardCharsets.UTF_8));
-                return Optional.of(properties);
-            } catch (IOException | IllegalArgumentException e) {
-                return Optional.empty();
+        var files = FILES.computeIfAbsent(loader, l -> new LoadedFiles());
+        var cached = files.found().get(file);
+        if (cached != null) {
+            return Optional.of(cached);
+        }
+        if (files.missing().contains(file)) {
+            return Optional.empty();
+        }
+        // 파일은 락 밖에서 읽는다(같은 파일을 동시에 두 번 읽을 수 있지만 결과는 같음)
+        var properties = read(loader, file);
+        if (properties == null) {
+            if (files.missing().size() >= MAX_MISSING_FILES) {
+                files.missing().clear();
             }
-        });
+            files.missing().add(file);
+            return Optional.empty();
+        }
+        var earlier = files.found().putIfAbsent(file, properties);
+        return Optional.of(earlier != null ? earlier : properties);
+    }
+
+    /* 파일 내용. 없거나 읽을 수 없으면 null */
+    private static Properties read(ClassLoader loader, String file) {
+        try (var in = loader.getResourceAsStream(file)) {
+            if (in == null) {
+                return null;
+            }
+            var properties = new Properties();
+            properties.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+            return properties;
+        } catch (IOException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     @Override

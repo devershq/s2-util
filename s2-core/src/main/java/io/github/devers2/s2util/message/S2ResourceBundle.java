@@ -67,7 +67,7 @@ import io.github.devers2.s2util.log.S2Logger;
  * S2ResourceBundle.setDefaultBasename("messages/myapp");
  *
  * // 사용
- * String msg = S2ResourceBundle.getMessage("valid.err.required", Locale.KOREA, "이름");
+ * String msg = S2ResourceBundle.getMessageOrDefault("valid.err.required", Locale.KOREA, "이름");
  * // → "이름은 필수 입력 항목입니다."
  * }</pre>
  *

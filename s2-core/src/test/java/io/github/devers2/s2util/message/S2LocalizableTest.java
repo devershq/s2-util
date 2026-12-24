@@ -116,4 +116,48 @@ class S2LocalizableTest {
         assertEquals("Something went wrong. Please try again later.", S2Localizable.localizedMessageOrDefault(internal, Locale.ENGLISH));
         assertEquals("a.txt already exists.", S2Localizable.localizedMessageOrDefault(exists("a.txt"), Locale.ENGLISH));
     }
+
+    /** 요청한 파일 이름을 약하게 기억하는 로더 — 캐시가 붙들지 않으면 이름도 사라진다 */
+    private static final class RecordingLoader extends ClassLoader {
+        final java.util.List<java.lang.ref.WeakReference<String>> names = new java.util.ArrayList<>();
+
+        RecordingLoader() {
+            super(S2LocalizableTest.class.getClassLoader());
+        }
+
+        @Override
+        public java.io.InputStream getResourceAsStream(String name) {
+            names.add(new java.lang.ref.WeakReference<>(name));
+            // 없는 파일은 상위 로더에 묻지 않는다(JDK 로더도 찾은 이름을 기억해 측정을 가림)
+            return name.contains("zz") ? null : super.getResourceAsStream(name);
+        }
+    }
+
+    @Test
+    void missingFilesOfRequestLocalesAreNotKeptWithoutLimit() throws Exception {
+        var thread = Thread.currentThread();
+        var saved = thread.getContextClassLoader();
+        var loader = new RecordingLoader();
+        thread.setContextClassLoader(loader);
+        try {
+            var e = exists("a.txt");
+            for (int i = 0; i < 4000; i++) {
+                String language = "x" + (char) ('a' + i / 676 % 26) + (char) ('a' + i / 26 % 26) + (char) ('a' + i % 26) + "zz";
+                assertEquals("a.txt already exists.", e.getLocalizedMessage(Locale.forLanguageTag(language)));
+            }
+            long kept = loader.names.size();
+            for (int i = 0; i < 50 && kept > 1500; i++) {
+                System.gc();
+                Thread.sleep(20);
+                kept = loader.names.stream().filter(name -> name.get() != null).count();
+            }
+            assertTrue(kept <= 1500, "cached names: " + kept);
+            // 있는 파일은 계속 캐시에 남는다
+            int before = loader.names.size();
+            e.getLocalizedMessage(Locale.ROOT);
+            assertEquals(before, loader.names.size());
+        } finally {
+            thread.setContextClassLoader(saved);
+        }
+    }
 }
