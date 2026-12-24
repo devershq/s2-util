@@ -99,7 +99,9 @@ import io.github.devers2.s2util.core.S2Cache;
  * POJO with its no-arg constructor, or else an immutable value object through its constructor by parameter name
  * (requires compiling with {@code -parameters}). A collection interface becomes {@code ArrayList} ({@code List},
  * {@code Collection}), {@code LinkedHashSet} ({@code Set}), {@code TreeSet} ({@code SortedSet}) or {@code ArrayDeque}
- * ({@code Queue}, {@code Deque}; a {@code null} element fails). Unknown JSON properties are ignored when mapping.</li>
+ * ({@code Queue}, {@code Deque}; a {@code null} element fails). Type variables are resolved from the superclass, field
+ * or record component that binds them ({@code class UserPage extends Page<User>}); a value whose type variable is not
+ * bound fails. Unknown JSON properties are ignored when mapping.</li>
  * <li><b>Proxies:</b> Hibernate and Spring AOP proxies are written from their real object (a lazy entity is initialized,
  * so the session must be open); fields added by Hibernate bytecode enhancement are skipped. Other proxies, lambdas and
  * hidden classes fail instead of being written from their empty proxy fields.</li>
@@ -130,7 +132,8 @@ import io.github.devers2.s2util.core.S2Cache;
  * record(컴포넌트), POJO/DTO/VO(상속 포함, static·transient 제외 필드). 매핑할 때 POJO 는 인자 없는 생성자로, 없으면 불변 VO 로 보고 생성자
  * 파라미터 이름으로 만듭니다({@code -parameters} 컴파일 필요). 컬렉션 인터페이스는 {@code ArrayList}({@code List}, {@code Collection}),
  * {@code LinkedHashSet}({@code Set}), {@code TreeSet}({@code SortedSet}), {@code ArrayDeque}({@code Queue}, {@code Deque}. {@code null}
- * 요소는 실패)로 만듭니다. 매핑할 때 모르는 JSON 속성은 무시합니다.</li>
+ * 요소는 실패)로 만듭니다. 타입 변수는 이를 묶은 상위 클래스·필드·record 컴포넌트({@code class UserPage extends Page<User>})로 풀고,
+ * 묶이지 않은 타입 변수에 값이 오면 실패합니다. 매핑할 때 모르는 JSON 속성은 무시합니다.</li>
  * <li><b>프록시:</b> Hibernate·Spring AOP 프록시는 실제 객체로 씁니다(지연 로딩 엔티티는 초기화되므로 세션이 열려 있어야 함). Hibernate
  * 바이트코드 강화로 추가된 필드는 제외합니다. 그 밖의 프록시, 람다, 숨은 클래스는 빈 프록시 필드로 쓰지 않고 예외를 던집니다.</li>
  * <li><b>오류:</b> 잘못된 입력에 {@code null}이나 일부만 만든 결과를 돌려주지 않습니다. 순환 참조, NaN/Infinity
@@ -488,23 +491,36 @@ public final class S2JsonUtil {
                 } else {
                     sb.append("null");
                 }
-            } else if (value instanceof java.sql.Date date) {
-                // 날짜만 담는 타입 — 시각(UTC)으로 쓰면 시간대에 따라 날짜가 밀림
-                writeString(sb, date.toLocalDate().toString());
-            } else if (value instanceof java.sql.Time time) {
-                writeString(sb, time.toLocalTime().toString());
-            } else if (value instanceof java.sql.Timestamp timestamp) {
-                // 나노초까지 보존
-                writeString(sb, timestamp.toInstant().toString());
-            } else if (value instanceof Date date) {
-                writeString(sb, Instant.ofEpochMilli(date.getTime()).toString());
-            } else if (value instanceof Locale locale) {
-                writeString(sb, locale.toLanguageTag());
-            } else if (value instanceof UUID || value instanceof URI || isJavaTime(value.getClass())) {
-                writeString(sb, value.toString());
             } else {
-                writeContainer(sb, value, depth);
+                String text = stringForm(value);
+                if (text != null) {
+                    writeString(sb, text);
+                } else {
+                    writeContainer(sb, value, depth);
+                }
             }
+        }
+
+        /** 문자열로 표현하는 JDK 타입(날짜·시각, Locale, UUID, URI)의 표기. 그 밖의 타입이면 null. 값과 Map 키에 함께 쓴다 */
+        private static String stringForm(Object value) {
+            if (value instanceof java.sql.Date date) {
+                // 날짜만 담는 타입 — 시각(UTC)으로 쓰면 시간대에 따라 날짜가 밀림
+                return date.toLocalDate().toString();
+            }
+            if (value instanceof java.sql.Time time) {
+                return time.toLocalTime().toString();
+            }
+            if (value instanceof java.sql.Timestamp timestamp) {
+                // 나노초까지 보존
+                return timestamp.toInstant().toString();
+            }
+            if (value instanceof Date date) {
+                return Instant.ofEpochMilli(date.getTime()).toString();
+            }
+            if (value instanceof Locale locale) {
+                return locale.toLanguageTag();
+            }
+            return value instanceof UUID || value instanceof URI || isJavaTime(value.getClass()) ? value.toString() : null;
         }
 
         private void writeContainer(StringBuilder sb, Object value, int depth) {
@@ -605,7 +621,7 @@ public final class S2JsonUtil {
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 String key = mapKey(entry.getKey());
                 if (written != null && !written.add(key)) {
-                    throw error("Duplicate map key \"" + key + "\" (keys of different types write the same JSON key)");
+                    throw error("Duplicate map key \"" + brief(key) + "\" (keys of different types write the same JSON key)");
                 }
                 if (!first) {
                     sb.append(',');
@@ -621,12 +637,15 @@ public final class S2JsonUtil {
         }
 
         private String mapKey(Object key) {
-            if (key instanceof CharSequence || key instanceof Character || key instanceof Number || key instanceof Boolean
-                    || key instanceof UUID) {
+            if (key instanceof CharSequence || key instanceof Character || key instanceof Number || key instanceof Boolean) {
                 return key.toString();
             }
             if (key instanceof Enum<?> e) {
                 return e.name();
+            }
+            String text = key != null ? stringForm(key) : null;
+            if (text != null) {
+                return text;
             }
             throw error("Unsupported map key type " + (key == null ? "null" : key.getClass().getName()));
         }
@@ -962,7 +981,19 @@ public final class S2JsonUtil {
 
         private String parseString(char quote) {
             pos++; // opening quote
-            StringBuilder sb = new StringBuilder();
+            // 대부분의 문자열에는 이스케이프가 없으므로 닫는 따옴표까지 한 번에 잘라 낸다. 특별한 문자를 만나면 아래에서 이어서 처리
+            int start = pos;
+            while (pos < json.length()) {
+                char c = json.charAt(pos);
+                if (c == quote) {
+                    return json.substring(start, pos++);
+                }
+                if (c == '\\' || c < 0x20) {
+                    break;
+                }
+                pos++;
+            }
+            StringBuilder sb = new StringBuilder(pos - start + 16).append(json, start, pos);
             while (pos < json.length()) {
                 char c = json.charAt(pos);
                 if (c == quote) {
@@ -1211,9 +1242,14 @@ public final class S2JsonUtil {
         }
 
         private void skipLine() {
-            while (pos < json.length() && json.charAt(pos) != '\n') {
+            while (pos < json.length() && !isLineTerminator(json.charAt(pos))) {
                 pos++;
             }
+        }
+
+        /** 줄 주석을 끝내는 문자. U+2028/U+2029 는 공백으로도 받는 JSON5 에서만 줄바꿈으로 본다 */
+        private boolean isLineTerminator(char c) {
+            return c == '\n' || c == '\r' || ((c == '\u2028' || c == '\u2029') && Feature.JSON5.in(flags));
         }
     }
 
@@ -1271,6 +1307,14 @@ public final class S2JsonUtil {
                         : raw == OptionalLong.class ? OptionalLong.empty()
                                 : raw == OptionalDouble.class ? OptionalDouble.empty() : null;
             }
+            if (type instanceof WildcardType w) {
+                type = w.getUpperBounds()[0]; // ? extends List<User> 의 타입 인자를 잃지 않도록
+            }
+            if (type instanceof TypeVariable<?> v) {
+                // 묶인 타입을 모르는 채로 두면 Map 이 그대로 들어가 나중에 ClassCastException 이 난다
+                throw error("Cannot resolve type variable " + v.getName() + " of " + v.getGenericDeclaration()
+                        + "; map to a class that binds it (e.g. class UserPage extends Page<User>)");
+            }
             if (raw == Object.class) {
                 return node;
             }
@@ -1280,7 +1324,7 @@ public final class S2JsonUtil {
             if (raw == Character.class || raw == char.class) {
                 String s = expect(node, String.class, raw);
                 if (s.length() != 1) {
-                    throw error("Expected a single character but was \"" + s + "\"");
+                    throw error("Expected a single character but was \"" + brief(s) + "\"");
                 }
                 return s.charAt(0);
             }
@@ -1327,18 +1371,19 @@ public final class S2JsonUtil {
                 return array;
             }
             if (Collection.class.isAssignableFrom(raw) || raw == Iterable.class) {
-                return toCollection(expect(node, List.class, raw), raw, typeArgument(type, 0), depth);
+                return toCollection(expect(node, List.class, raw), raw, containerArgument(type, Collection.class, 0), depth);
             }
             if (Map.class.isAssignableFrom(raw)) {
-                return toMap(expect(node, Map.class, raw), raw, typeArgument(type, 0), typeArgument(type, 1), depth);
+                return toMap(expect(node, Map.class, raw), raw, containerArgument(type, Map.class, 0),
+                        containerArgument(type, Map.class, 1), depth);
             }
             if (raw.isRecord()) {
-                return toRecord(expect(node, Map.class, raw), raw, depth);
+                return toRecord(expect(node, Map.class, raw), raw, bindings(type), depth);
             }
             if (isJdkType(raw) || raw.isInterface() || Modifier.isAbstract(raw.getModifiers())) {
                 throw error("Unsupported target type " + raw.getName());
             }
-            return toPojo(expect(node, Map.class, raw), raw, depth);
+            return toPojo(expect(node, Map.class, raw), raw, bindings(type), depth);
         }
 
         private <V> V expect(Object node, Class<V> jsonType, Class<?> target) {
@@ -1353,7 +1398,7 @@ public final class S2JsonUtil {
             try {
                 return parser.apply(text);
             } catch (RuntimeException e) {
-                throw new S2JsonException("Cannot parse \"" + text + "\" as " + target.getSimpleName() + " at " + pathOf(path), e);
+                throw new S2JsonException("Cannot parse \"" + brief(text) + "\" as " + target.getSimpleName() + " at " + pathOf(path), e);
             }
         }
 
@@ -1365,33 +1410,33 @@ public final class S2JsonUtil {
                 double d = number.doubleValue();
                 boolean sourceFinite = !(number instanceof Double || number instanceof Float) || Double.isFinite(d);
                 if (sourceFinite && !Double.isFinite(d)) {
-                    throw error("Number " + number + " is out of double range");
+                    throw error("Number " + brief(number) + " is out of double range");
                 }
                 if (target == Float.class && Double.isFinite(d) && Math.abs(d) > Float.MAX_VALUE) {
-                    throw error("Number " + number + " is out of float range");
+                    throw error("Number " + brief(number) + " is out of float range");
                 }
                 return target == Double.class ? (Object) d : (Object) (float) d;
             }
             BigDecimal decimal;
             if (number instanceof Double || number instanceof Float) {
                 if (!Double.isFinite(number.doubleValue())) {
-                    throw error("Number " + number + " cannot be mapped to " + target.getSimpleName());
+                    throw error("Number " + brief(number) + " cannot be mapped to " + target.getSimpleName());
                 }
                 decimal = BigDecimal.valueOf(number.doubleValue());
             } else {
-                decimal = new BigDecimal(number.toString());
+                decimal = number instanceof BigDecimal big ? big : new BigDecimal(number.toString());
             }
             if (target == BigDecimal.class) {
                 return decimal;
             }
             if (decimal.signum() != 0 && (long) decimal.precision() - decimal.scale() > MAX_NUMBER_LENGTH) {
-                throw error("Number " + number + " has more than " + MAX_NUMBER_LENGTH + " integer digits");
+                throw error("Number " + brief(number) + " has more than " + MAX_NUMBER_LENGTH + " integer digits");
             }
             // 소수부가 남는 값은 여기서 거른다 — toBigIntegerExact() 는 "1e-99999999" 처럼 scale 이 큰 값에서 10^scale 을 계산해 수십 초 걸림
             if (decimal.scale() > 0 && decimal.signum() != 0) {
                 decimal = decimal.stripTrailingZeros();
                 if (decimal.scale() > 0) {
-                    throw error("Number " + number + " does not fit " + target.getSimpleName() + " without loss");
+                    throw error("Number " + brief(number) + " does not fit " + target.getSimpleName() + " without loss");
                 }
             }
             try {
@@ -1411,7 +1456,7 @@ public final class S2JsonUtil {
                     return decimal.byteValueExact();
                 }
             } catch (ArithmeticException e) {
-                throw error("Number " + number + " does not fit " + target.getSimpleName() + " without loss");
+                throw error("Number " + brief(number) + " does not fit " + target.getSimpleName() + " without loss");
             }
             throw error("Unsupported number type " + target.getName());
         }
@@ -1421,7 +1466,7 @@ public final class S2JsonUtil {
             try {
                 return Enum.valueOf((Class<? extends Enum>) enumType, name);
             } catch (IllegalArgumentException e) {
-                throw error("\"" + name + "\" is not a constant of " + enumType.getSimpleName());
+                throw error("\"" + brief(name) + "\" is not a constant of " + enumType.getSimpleName());
             }
         }
 
@@ -1474,35 +1519,49 @@ public final class S2JsonUtil {
             for (Map.Entry<?, ?> entry : node.entrySet()) {
                 String key = String.valueOf(entry.getKey());
                 path.push(key);
-                Object mappedKey = keyClass == Object.class || keyClass == String.class ? key
-                        : keyClass.isEnum() ? toEnum(key, keyClass)
-                                : STRING_TYPES.containsKey(keyClass) ? parseString(key, keyClass, STRING_TYPES.get(keyClass))
-                                        : Number.class.isAssignableFrom(box(keyClass)) ? toNumber(numberKey(key), box(keyClass))
-                                                : null;
-                if (mappedKey == null) {
-                    throw error("Unsupported map key type " + keyClass.getName());
-                }
-                result.put(mappedKey, convert(entry.getValue(), valueType, depth + 1));
+                result.put(mapKey(key, keyType, keyClass), convert(entry.getValue(), valueType, depth + 1));
                 path.pop();
             }
             return result;
         }
 
+        /** 문자열인 JSON 키를 Map 의 키 타입으로 바꾼다(쓰기의 {@code mapKey} 가 받는 타입과 같음) */
+        private Object mapKey(String key, Type keyType, Class<?> keyClass) {
+            if (keyClass == Object.class && !(keyType instanceof TypeVariable) || keyClass == String.class) {
+                return key;
+            }
+            if (Number.class.isAssignableFrom(keyClass)) {
+                return toNumber(numberKey(key), keyClass);
+            }
+            if (keyClass == Boolean.class && (key.equals("true") || key.equals("false"))) {
+                return Boolean.valueOf(key);
+            }
+            if (keyClass.isEnum() || keyClass == Boolean.class || keyClass == Character.class || keyClass == Date.class
+                    || STRING_TYPES.containsKey(keyClass) || keyType instanceof TypeVariable) {
+                return convert(key, keyType, 0); // 문자열 값과 같은 규칙(실패도 같은 메시지)
+            }
+            throw error("Unsupported map key type " + keyClass.getName());
+        }
+
         private Number numberKey(String key) {
+            // 숫자 토큰과 같은 상한 — 없으면 긴 키 하나로 BigDecimal 생성이 제곱 시간을 쓴다
+            if (key.length() > MAX_NUMBER_LENGTH) {
+                throw error("Map key longer than " + MAX_NUMBER_LENGTH + " characters is not a number");
+            }
             try {
                 return new BigDecimal(key);
             } catch (NumberFormatException e) {
-                throw error("Map key \"" + key + "\" is not a number");
+                throw error("Map key \"" + brief(key) + "\" is not a number");
             }
         }
 
-        private Object toRecord(Map<?, ?> node, Class<?> type, int depth) {
+        private Object toRecord(Map<?, ?> node, Class<?> type, Map<TypeVariable<?>, Type> bindings, int depth) {
             RecordInfo info = recordInfo(type, path);
             Object[] args = new Object[info.names().length];
             for (int i = 0; i < args.length; i++) {
                 String name = info.names()[i];
                 path.push(name);
-                args[i] = node.containsKey(name) ? convert(node.get(name), info.types()[i], depth + 1)
+                args[i] = node.containsKey(name) ? convert(node.get(name), resolve(info.types()[i], bindings), depth + 1)
                         : defaultValue(info.accessors()[i].getReturnType());
                 path.pop();
             }
@@ -1514,16 +1573,17 @@ public final class S2JsonUtil {
             }
         }
 
-        private Object toPojo(Map<?, ?> node, Class<?> type, int depth) {
+        private Object toPojo(Map<?, ?> node, Class<?> type, Map<TypeVariable<?>, Type> bindings, int depth) {
             // Without a no-arg constructor it is an immutable value object, created through its constructor | 인자 없는 생성자가 없으면 불변 VO 로 보고 생성자로 생성
             Set<String> assigned = new java.util.HashSet<>();
-            Object instance = NO_ARG_CONSTRUCTOR.get(type).isPresent() ? instantiate(type) : construct(node, type, assigned, depth);
+            Object instance = NO_ARG_CONSTRUCTOR.get(type).isPresent() ? instantiate(type)
+                    : construct(node, type, bindings, assigned, depth);
             for (Field field : propertyFields(type)) {
                 if (!node.containsKey(field.getName()) || assigned.contains(field.getName())) {
                     continue;
                 }
                 path.push(field.getName());
-                Object value = convert(node.get(field.getName()), field.getGenericType(), depth + 1);
+                Object value = convert(node.get(field.getName()), resolve(field.getGenericType(), bindings), depth + 1);
                 try {
                     field.set(instance, value);
                 } catch (ReflectiveOperationException | RuntimeException e) {
@@ -1545,51 +1605,33 @@ public final class S2JsonUtil {
          * 인자 없는 생성자가 없는 객체를 JSON 키와 생성자 파라미터 이름을 맞춰 만듭니다. 생성자가 하나면 그것을, 여럿이면 파라미터가 속성 필드와
          * 정확히 같은 생성자를 씁니다. 파라미터 이름은 {@code -parameters}로 컴파일해야 알 수 있습니다(Spring Boot, s2-build-support 기본값).
          */
-        private Object construct(Map<?, ?> node, Class<?> type, Set<String> assigned, int depth) {
-            Constructor<?> constructor = selectConstructor(type);
-            java.lang.reflect.Parameter[] params = constructor.getParameters();
-            Object[] args = new Object[params.length];
-            for (int i = 0; i < params.length; i++) {
-                if (!params[i].isNamePresent()) {
+        private Object construct(Map<?, ?> node, Class<?> type, Map<TypeVariable<?>, Type> bindings, Set<String> assigned,
+                int depth) {
+            CreatorInfo info = CREATOR.get(type);
+            if (info == null) {
+                throw error(type.getName() + " has no no-arg constructor and several constructors; add a no-arg constructor "
+                        + "or one whose parameters are all fields in declaration order");
+            }
+            Object[] args = new Object[info.names().length];
+            for (int i = 0; i < args.length; i++) {
+                String name = info.names()[i];
+                if (name == null) {
                     throw error(type.getName() + " has no no-arg constructor and its constructor parameter names are not "
                             + "available; compile with -parameters, add a no-arg constructor, or use a record");
                 }
-                String name = params[i].getName();
                 path.push(name);
-                args[i] = node.containsKey(name) ? convert(node.get(name), params[i].getParameterizedType(), depth + 1)
-                        : defaultValue(params[i].getType());
+                args[i] = node.containsKey(name) ? convert(node.get(name), resolve(info.types()[i], bindings), depth + 1)
+                        : defaultValue(info.rawTypes()[i]);
                 path.pop();
                 assigned.add(name);
             }
             try {
-                constructor.setAccessible(true);
-                return constructor.newInstance(args);
+                info.constructor().setAccessible(true);
+                return info.constructor().newInstance(args);
             } catch (ReflectiveOperationException | RuntimeException e) {
                 Throwable cause = e instanceof java.lang.reflect.InvocationTargetException ite ? ite.getCause() : e;
                 throw new S2JsonException("Cannot create " + type.getName() + " at " + pathOf(path), cause);
             }
-        }
-
-        private Constructor<?> selectConstructor(Class<?> type) {
-            List<Constructor<?>> candidates = new ArrayList<>();
-            for (Constructor<?> c : type.getDeclaredConstructors()) {
-                if (!c.isSynthetic()) {
-                    candidates.add(c);
-                }
-            }
-            if (candidates.size() == 1) {
-                return candidates.get(0);
-            }
-            List<String> fieldNames = propertyFields(type).stream().map(Field::getName).toList();
-            for (Constructor<?> c : candidates) {
-                List<String> paramNames = java.util.Arrays.stream(c.getParameters())
-                        .map(p -> p.isNamePresent() ? p.getName() : "").toList();
-                if (paramNames.equals(fieldNames)) {
-                    return c;
-                }
-            }
-            throw error(type.getName() + " has no no-arg constructor and several constructors; add a no-arg constructor "
-                    + "or one whose parameters are all fields in declaration order");
         }
 
         private Object instantiate(Class<?> type) {
@@ -1659,6 +1701,53 @@ public final class S2JsonUtil {
             }
         }
     };
+
+    /** 불변 객체를 만드는 생성자와 그 파라미터. 이름을 알 수 없는 파라미터는 이름이 null */
+    private record CreatorInfo(Constructor<?> constructor, String[] names, Type[] types, Class<?>[] rawTypes) {
+    }
+
+    /** 클래스별로 한 번 고르는 불변 객체용 생성자(고를 수 없으면 null). 객체마다 리플렉션으로 다시 찾지 않는다 */
+    private static final ClassValue<CreatorInfo> CREATOR = new ClassValue<>() {
+        @Override
+        protected CreatorInfo computeValue(Class<?> type) {
+            Constructor<?> constructor = selectConstructor(type);
+            if (constructor == null) {
+                return null;
+            }
+            java.lang.reflect.Parameter[] params = constructor.getParameters();
+            String[] names = new String[params.length];
+            Type[] types = new Type[params.length];
+            Class<?>[] rawTypes = new Class<?>[params.length];
+            for (int i = 0; i < params.length; i++) {
+                names[i] = params[i].isNamePresent() ? params[i].getName() : null;
+                types[i] = params[i].getParameterizedType();
+                rawTypes[i] = params[i].getType();
+            }
+            return new CreatorInfo(constructor, names, types, rawTypes);
+        }
+    };
+
+    /** 생성자가 하나면 그것, 여럿이면 파라미터가 속성 필드와 정확히 같은 것, 없으면 null */
+    private static Constructor<?> selectConstructor(Class<?> type) {
+        List<Constructor<?>> candidates = new ArrayList<>();
+        for (Constructor<?> c : type.getDeclaredConstructors()) {
+            if (!c.isSynthetic()) {
+                candidates.add(c);
+            }
+        }
+        if (candidates.size() == 1) {
+            return candidates.get(0);
+        }
+        List<String> fieldNames = propertyFields(type).stream().map(Field::getName).toList();
+        for (Constructor<?> c : candidates) {
+            List<String> paramNames = java.util.Arrays.stream(c.getParameters())
+                    .map(p -> p.isNamePresent() ? p.getName() : "").toList();
+            if (paramNames.equals(fieldNames)) {
+                return c;
+            }
+        }
+        return null;
+    }
 
     /** Property fields per class; ClassValue does not keep classes from being unloaded | 클래스별 속성 필드. ClassValue 는 클래스 언로드를 막지 않음 */
     private static final ClassValue<List<Field>> PROPERTY_FIELDS = new ClassValue<>() {
@@ -1742,6 +1831,141 @@ public final class S2JsonUtil {
         return Object.class;
     }
 
+    // --- 타입 변수 풀이 ---
+
+    /** 타입 변수를 묶인 타입으로 바꾼 {@code ParameterizedType} */
+    private record BoundType(Class<?> raw, Type[] arguments, Type owner) implements ParameterizedType {
+        @Override
+        public Type[] getActualTypeArguments() {
+            return arguments;
+        }
+
+        @Override
+        public Type getRawType() {
+            return raw;
+        }
+
+        @Override
+        public Type getOwnerType() {
+            return owner;
+        }
+    }
+
+    /** 클래스별 상위 클래스들의 타입 변수 → 타입({@code class UserApi extends Api<User>} 면 {@code T → User}) */
+    private static final ClassValue<Map<TypeVariable<?>, Type>> SUPERCLASS_BINDINGS = new ClassValue<>() {
+        @Override
+        protected Map<TypeVariable<?>, Type> computeValue(Class<?> type) {
+            Map<TypeVariable<?>, Type> bindings = new java.util.HashMap<>();
+            for (Class<?> c = type; c != null && !isJdkType(c); c = c.getSuperclass()) {
+                bindArguments(c.getGenericSuperclass(), bindings);
+            }
+            return bindings.isEmpty() ? Map.of() : bindings;
+        }
+    };
+
+    /** {@code type} 의 필드·생성자에 나오는 타입 변수가 묶인 타입. 상위 클래스의 변수도 포함한다 */
+    private static Map<TypeVariable<?>, Type> bindings(Type type) {
+        Map<TypeVariable<?>, Type> inherited = SUPERCLASS_BINDINGS.get(rawClass(type));
+        if (!(type instanceof ParameterizedType)) {
+            return inherited;
+        }
+        Map<TypeVariable<?>, Type> bindings = new java.util.HashMap<>();
+        bindArguments(type, bindings);
+        inherited.forEach((variable, bound) -> bindings.put(variable, resolve(bound, bindings)));
+        return bindings;
+    }
+
+    /** {@code type} 이 타입 인자를 가지면 인자를 지금까지의 묶음으로 풀어 더한다 */
+    private static void bindArguments(Type type, Map<TypeVariable<?>, Type> bindings) {
+        if (!(type instanceof ParameterizedType p)) {
+            return;
+        }
+        TypeVariable<?>[] variables = ((Class<?>) p.getRawType()).getTypeParameters();
+        Type[] arguments = p.getActualTypeArguments();
+        for (int i = 0; i < variables.length; i++) {
+            Type argument = resolve(arguments[i], bindings);
+            if (argument instanceof WildcardType w) {
+                argument = w.getUpperBounds()[0];
+                if (argument == Object.class) {
+                    // Page<?> 는 변수에 선언된 상한만 안다. 상한이 다른 변수를 쓰면 원시 타입으로 본다
+                    Type bound = variables[i].getBounds()[0];
+                    argument = resolve(bound, bindings);
+                    if (hasTypeVariable(argument)) {
+                        argument = rawClass(bound);
+                    }
+                }
+            }
+            bindings.put(variables[i], argument);
+        }
+    }
+
+    /** 타입 안의 타입 변수를 묶인 타입으로 바꾼다. 묶이지 않은 변수는 그대로 둔다(값을 매핑할 때 예외) */
+    private static Type resolve(Type type, Map<TypeVariable<?>, Type> bindings) {
+        if (type instanceof Class || bindings.isEmpty() || !hasTypeVariable(type)) {
+            return type;
+        }
+        if (type instanceof TypeVariable<?> v) {
+            return bindings.getOrDefault(v, v);
+        }
+        if (type instanceof WildcardType w) {
+            return resolve(w.getUpperBounds()[0], bindings);
+        }
+        if (type instanceof GenericArrayType g) {
+            Type component = resolve(g.getGenericComponentType(), bindings);
+            return component instanceof Class<?> c ? c.arrayType() : (GenericArrayType) () -> component;
+        }
+        ParameterizedType p = (ParameterizedType) type;
+        Type[] arguments = p.getActualTypeArguments();
+        Type[] resolved = new Type[arguments.length];
+        for (int i = 0; i < arguments.length; i++) {
+            resolved[i] = resolve(arguments[i], bindings);
+        }
+        return new BoundType((Class<?>) p.getRawType(), resolved, p.getOwnerType());
+    }
+
+    private static boolean hasTypeVariable(Type type) {
+        if (type instanceof TypeVariable) {
+            return true;
+        }
+        if (type instanceof WildcardType w) {
+            return hasTypeVariable(w.getUpperBounds()[0]);
+        }
+        if (type instanceof GenericArrayType g) {
+            return hasTypeVariable(g.getGenericComponentType());
+        }
+        if (type instanceof ParameterizedType p) {
+            for (Type argument : p.getActualTypeArguments()) {
+                if (hasTypeVariable(argument)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 컬렉션·Map 의 요소 타입. JDK 타입은 자기 타입 인자를 쓰고, 이를 상속한 클래스({@code class Users extends ArrayList<User>})는
+     * 상위 타입을 따라가 {@code container} 의 타입 인자를 찾는다.
+     */
+    private static Type containerArgument(Type type, Class<?> container, int index) {
+        Class<?> raw = rawClass(type);
+        if (raw == container || isJdkType(raw)) {
+            return typeArgument(type, index);
+        }
+        Map<TypeVariable<?>, Type> bindings = new java.util.HashMap<>();
+        bindArguments(type, bindings);
+        Type superclass = raw.getGenericSuperclass();
+        if (superclass != null && container.isAssignableFrom(rawClass(superclass))) {
+            return containerArgument(resolve(superclass, bindings), container, index);
+        }
+        for (Type superInterface : raw.getGenericInterfaces()) {
+            if (container.isAssignableFrom(rawClass(superInterface))) {
+                return containerArgument(resolve(superInterface, bindings), container, index);
+            }
+        }
+        return Object.class;
+    }
+
     private static Class<?> box(Class<?> type) {
         return S2Cache.PRIMITIVE_TO_WRAPPER_MAP.getOrDefault(type, type);
     }
@@ -1768,11 +1992,20 @@ public final class S2JsonUtil {
             if (segment instanceof Integer index) {
                 sb.append('[').append(index).append(']');
             } else {
-                sb.append('.').append(segment);
+                sb.append('.').append(brief(segment));
             }
         }
         return sb.toString();
     }
+
+    /** 오류 메시지에 넣을 값. 외부에서 온 긴 값이 메시지·로그를 채우지 않도록 앞부분만 쓴다 */
+    private static String brief(Object value) {
+        String text = String.valueOf(value);
+        return text.length() <= MAX_TEXT_IN_ERROR ? text
+                : text.substring(0, MAX_TEXT_IN_ERROR) + "... (" + text.length() + " characters)";
+    }
+
+    private static final int MAX_TEXT_IN_ERROR = 200;
 
     private static String describe(Object value) {
         if (value == null) {

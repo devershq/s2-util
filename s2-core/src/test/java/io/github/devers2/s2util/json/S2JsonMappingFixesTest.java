@@ -1,0 +1,218 @@
+package io.github.devers2.s2util.json;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+
+import io.github.devers2.s2util.json.S2JsonUtil.Feature;
+
+/** S2JsonUtil 의 제네릭 타입 풀이, Map 키, 주석, 문자열·생성자 매핑 회귀 시험 */
+class S2JsonMappingFixesTest {
+
+    public static class User {
+        public String name;
+    }
+
+    public static class Api<T> {
+        public String code;
+        public T data;
+        public List<T> items;
+        public Map<String, List<T>> groups;
+        public T[] array;
+        public Optional<T> maybe;
+        public List<? extends T> wild;
+    }
+
+    public static class UserApi extends Api<User> {
+    }
+
+    public static class MiddleApi<A, B> extends Api<B> {
+        public A extra;
+    }
+
+    public static class DeepApi extends MiddleApi<Integer, User> {
+    }
+
+    public record Page<T>(List<T> items, T first) {
+    }
+
+    public record Holder(Page<User> page, Api<List<User>> nested, List<? extends Page<User>> pages) {
+    }
+
+    public static class UserList extends ArrayList<User> {
+        private static final long serialVersionUID = 1L;
+    }
+
+    public static class ByName<V> extends HashMap<String, V> {
+        private static final long serialVersionUID = 1L;
+    }
+
+    public static class Containers {
+        public UserList list;
+        public ByName<User> byName;
+    }
+
+    public static class Bounded<T extends User> {
+        public T value;
+    }
+
+    public static class Loose {
+        public Api<?> any;
+        public Bounded<?> bounded;
+        public Object object;
+        public List<?> list;
+        @SuppressWarnings("rawtypes")
+        public List raw;
+    }
+
+    @Test
+    void typeVariablesAreResolvedFromTheSuperclass() {
+        UserApi api = S2JsonUtil.fromJson("""
+                {"code":"ok","data":{"name":"a"},"items":[{"name":"b"}],"groups":{"g":[{"name":"c"}]},
+                 "array":[{"name":"d"}],"maybe":{"name":"e"},"wild":[{"name":"f"}]}""", UserApi.class);
+        assertEquals("a", api.data.name);
+        assertEquals("b", api.items.get(0).name);
+        assertEquals("c", api.groups.get("g").get(0).name);
+        assertEquals("d", api.array[0].name);
+        assertEquals("e", api.maybe.orElseThrow().name);
+        assertEquals("f", api.wild.get(0).name);
+
+        DeepApi deep = S2JsonUtil.fromJson("{\"extra\":3,\"data\":{\"name\":\"z\"}}", DeepApi.class);
+        assertEquals(3, deep.extra);
+        assertEquals("z", deep.data.name);
+    }
+
+    @Test
+    void typeVariablesAreResolvedFromFieldsAndRecordComponents() {
+        Holder h = S2JsonUtil.fromJson("""
+                {"page":{"items":[{"name":"a"}],"first":{"name":"b"}},"nested":{"data":[{"name":"c"}]},
+                 "pages":[{"items":[{"name":"d"}]}]}""", Holder.class);
+        assertEquals("a", h.page().items().get(0).name);
+        assertEquals("b", h.page().first().name);
+        assertEquals("c", h.nested().data.get(0).name);
+        assertEquals("d", h.pages().get(0).items().get(0).name);
+    }
+
+    @Test
+    void elementTypesOfCollectionSubclassesAreResolved() {
+        Containers c = S2JsonUtil.fromJson("{\"list\":[{\"name\":\"a\"}],\"byName\":{\"k\":{\"name\":\"b\"}}}", Containers.class);
+        assertEquals("a", c.list.get(0).name);
+        assertEquals("b", c.byName.get("k").name);
+    }
+
+    @Test
+    void anUnresolvedTypeVariableFailsInsteadOfLeavingAMap() {
+        S2JsonException e = assertThrows(S2JsonException.class,
+                () -> S2JsonUtil.fromJson("{\"data\":{\"name\":\"a\"}}", Api.class));
+        assertTrue(e.getMessage().contains("type variable T") && e.getMessage().contains("$.data"), e.getMessage());
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson("{\"wild\":[{\"name\":\"a\"}]}", Api.class));
+        // 값이 없거나 null 이면 타입을 몰라도 된다
+        assertNull(S2JsonUtil.fromJson("{\"code\":\"ok\",\"data\":null}", Api.class).data);
+    }
+
+    @Test
+    void wildcardsRawTypesAndObjectKeepParsedValues() {
+        Loose l = S2JsonUtil.fromJson("""
+                {"any":{"data":{"name":"a"}},"bounded":{"value":{"name":"b"}},"object":{"x":1},"list":[{"x":1}],"raw":[{"x":1}]}""",
+                Loose.class);
+        assertEquals(Map.of("name", "a"), l.any.data);
+        assertEquals("b", l.bounded.value.name);
+        assertEquals(Map.of("x", 1L), l.object);
+        assertEquals(List.of(Map.of("x", 1L)), l.list);
+        assertEquals(List.of(Map.of("x", 1L)), l.raw);
+    }
+
+    public static class Keys {
+        public Map<Integer, String> ints;
+        public Map<LocalDate, Integer> days;
+        public Map<Boolean, String> flags;
+        public Map<Character, String> chars;
+        public Map<Date, String> dates;
+        public Map<UUID, String> ids;
+        public Map<Duration, String> durations;
+    }
+
+    @Test
+    void anOverlongNumericMapKeyIsRejectedQuickly() {
+        String json = "{\"ints\":{\"" + "9".repeat(200_000) + "\":\"v\"}}";
+        S2JsonException e = assertTimeoutPreemptively(java.time.Duration.ofSeconds(1),
+                () -> assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson(json, Keys.class)));
+        assertTrue(e.getMessage().length() < 1000, "the message must not repeat the whole key: " + e.getMessage().length());
+        assertEquals("v", S2JsonUtil.fromJson("{\"ints\":{\"12\":\"v\"}}", Keys.class).ints.get(12));
+    }
+
+    @Test
+    void mapKeysAreReadBackAsWritten() {
+        Keys k = new Keys();
+        k.days = Map.of(LocalDate.of(2026, 1, 2), 3);
+        k.flags = Map.of(true, "t");
+        k.chars = Map.of('c', "x");
+        k.dates = Map.of(new Date(1234L), "d");
+        k.ids = Map.of(new UUID(1, 2), "u");
+        k.durations = Map.of(Duration.ofMinutes(5), "m");
+        String json = S2JsonUtil.toJson(k);
+        assertTrue(json.contains("\"2026-01-02\":3"), json);
+        Keys read = S2JsonUtil.fromJson(json, Keys.class);
+        assertEquals(k.days, read.days);
+        assertEquals(k.flags, read.flags);
+        assertEquals(k.chars, read.chars);
+        assertEquals(k.dates, read.dates);
+        assertEquals(k.ids, read.ids);
+        assertEquals(k.durations, read.durations);
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.fromJson("{\"flags\":{\"yes\":\"t\"}}", Keys.class));
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.toJson(Map.of(new Object(), 1)));
+    }
+
+    @Test
+    void lineCommentsEndAtEveryLineTerminator() {
+        Map<String, Object> expected = Map.of("a", 1L, "b", 2L);
+        for (String eol : List.of("\n", "\r", "\r\n", "\u2028", "\u2029")) {
+            assertEquals(expected, S2JsonUtil.parse("{a:1, // c" + eol + " b:2}", Feature.JSON5));
+        }
+        assertEquals(expected, S2JsonUtil.parse("{\"a\":1, // c\r \"b\":2}", Feature.ALLOW_JAVA_COMMENTS));
+    }
+
+    @Test
+    void stringsWithAndWithoutEscapesParseTheSame() {
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("", "");
+        expected.put("plain 한글 😀", "a\"b\\c\n끝");
+        expected.put("esc\t", "\u0041tail");
+        assertEquals(expected, S2JsonUtil.parse(
+                "{\"\":\"\",\"plain 한글 😀\":\"a\\\"b\\\\c\\n끝\",\"esc\\t\":\"\\u0041tail\"}"));
+        assertEquals("it\"s", S2JsonUtil.parse("'it\"s'", Feature.ALLOW_SINGLE_QUOTES));
+        assertEquals("a\tb", S2JsonUtil.parse("\"a\tb\"", Feature.ALLOW_UNESCAPED_CONTROL_CHARS));
+        assertEquals(3, assertThrows(S2JsonException.class, () -> S2JsonUtil.parse("\"ab\tc\"")).getPosition());
+        assertEquals(4, assertThrows(S2JsonException.class, () -> S2JsonUtil.parse("\"abc")).getPosition());
+    }
+
+    public static final class Money {
+        private final long amount;
+        private final List<User> owners;
+
+        public Money(long amount, List<User> owners) {
+            this.amount = amount;
+            this.owners = owners;
+        }
+    }
+
+    @Test
+    void immutableObjectsAreCreatedThroughTheirConstructor() {
+        List<Money> list = S2JsonUtil.fromJsonList("[{\"amount\":1,\"owners\":[{\"name\":\"a\"}]},{\"amount\":2}]", Money.class);
+        assertEquals(1, list.get(0).amount);
+        assertEquals("a", list.get(0).owners.get(0).name);
+        assertEquals(2, list.get(1).amount);
+        assertNull(list.get(1).owners);
+    }
+}
