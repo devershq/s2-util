@@ -447,15 +447,15 @@ public interface Executor<T> {
     /**
      * Parses the sort condition string and dynamically adds an ORDER BY clause.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
-     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
-     * The field is used as written, so include the alias ({@code m.name}).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored,
+     * and so is a field that already appeared. The field is used as written, so include the alias ({@code m.name}).
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 정렬 조건 문자열을 파싱하여 동적으로 ORDER BY 절을 추가합니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
-     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시하고, 같은 필드가 또 나오면 처음 것만 씁니다.
      * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      *
      * @param key            Template key to be replaced (e.g., "order_clause") | 치환 대상 템플릿 키 (예: "order_clause")
@@ -470,8 +470,8 @@ public interface Executor<T> {
      * <p>
      * When {@code condition} is {@code true}, it executes the {@code sortExpressionSupplier} to get the sort string.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
-     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
-     * The field is used as written, so include the alias ({@code m.name}).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored,
+     * and so is a field that already appeared. The field is used as written, so include the alias ({@code m.name}).
      * This lazy evaluation prevents NullPointerExceptions when deriving sort strings from potentially null objects.
      * </p>
      *
@@ -482,14 +482,14 @@ public interface Executor<T> {
      * <p>
      * {@code condition}이 {@code true}일 때만 {@code sortExpressionSupplier.get()}을 호출하여 정렬 문자열을 가져옵니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
-     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시하고, 같은 필드가 또 나오면 처음 것만 씁니다.
      * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      * 지연 평가 방식을 통해 Pageable 등 정렬 정보를 가진 객체가 null인 상황에서도 안전하게 동작합니다.
      * </p>
      *
      * @param key                    Template key to be replaced (e.g., "order_clause") | 치환 대상 템플릿 키 (예: "order_clause")
      * @param condition              Whether to apply the sort condition | 정렬 조건 적용 여부
-     * @param sortExpressionSupplier Supplier providing the sort string (e.g., "m.name: DESC") | 정렬 문자열을 제공하는 함수
+     * @param sortExpressionSupplier Supplier providing the sort string (e.g., "m.name DESC") | 정렬 문자열을 제공하는 함수
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      * @apiNote
      *          The supplier is executed only when the condition is met, avoiding early access to potentially null references.
@@ -507,15 +507,15 @@ public interface Executor<T> {
     /**
      * Parses the sort condition string and dynamically adds an ORDER BY clause.
      * Supports multiple sorts separated by commas (,), and validates the sort direction (ASC/DESC).
-     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored.
-     * The field is used as written, so include the alias ({@code m.name}).
+     * Each item is {@code field}, {@code field ASC|DESC} or {@code -field} (descending); anything else is ignored,
+     * and so is a field that already appeared. The field is used as written, so include the alias ({@code m.name}).
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 정렬 조건 문자열을 파싱하여 동적으로 ORDER BY 절을 추가합니다.
      * 콤마(,)로 구분된 다중 정렬을 지원하며, 정렬 방향(ASC/DESC)의 유효성을 검사합니다.
-     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시합니다.
+     * 항목은 {@code 필드}, {@code 필드 ASC|DESC}, {@code -필드}(내림차순)만 받고 그 밖은 무시하고, 같은 필드가 또 나오면 처음 것만 씁니다.
      * 필드는 적은 그대로 쓰므로 별칭까지 적으십시오({@code m.name}).
      *
      * @param key            Template key to be replaced (e.g., "order_clause") | 치환 대상 템플릿 키 (예: "order_clause")
@@ -602,7 +602,7 @@ public interface Executor<T> {
      *
      * @param condition      Whether to apply pagination | 페이지네이션 적용 여부
      * @param offsetSupplier Supplier for the number of rows to skip | 건너뛸 행의 개수를 제공하는 함수
-     * @param limitSupplier  Supplier for the maximum number of rows to return; null means no limit | 반환할 최대 행 수. null 이면 제한 없음를 제공하는 함수
+     * @param limitSupplier  Supplier for the maximum number of rows to return; null means no limit | 반환할 최대 행 수를 제공하는 함수 (null 이면 제한 없음)
      * @return Current object for method chaining | 메서드 체이닝을 위한 현재 객체
      * @throws IllegalArgumentException If the limit is negative; to read every row, leave out {@code limit} or pass a false {@code condition} | limit 이 음수인 경우. 모든 행을 읽으려면 {@code limit} 을 부르지 않거나 {@code condition} 을 false 로 줌
      * @apiNote

@@ -95,6 +95,13 @@ public class S2JpqlHibernateTest {
     }
 
     @Test
+    void aRepeatedSortFieldIsUsedOnce() {
+        assertEquals("p.price DESC, p.name", S2Jpql.parseSort("-price,price,name,price ASC",
+                Map.of("price", "p.price", "name", "p.name")::get));
+        assertEquals(List.of("100% 면", "100원 면", "a_b", "axb"), names(query().bindOrderBy("sort", "-p.price, p.price")));
+    }
+
+    @Test
     void escapedKeywordMatchesLiterally() {
         Supplier<Executor<String>> like = () -> query().bindClause("cond", true, "AND p.name LIKE :name ESCAPE '\\'")
                 .bindOrderBy("sort", "p.id");
