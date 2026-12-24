@@ -16,11 +16,8 @@ const open = async (page) => {
       const form = box.querySelector('form');
       if (rules) form.dataset.s2Rules = JSON.stringify(rules);
       document.body.prepend(box);
-      window.sent = 0;
-      window.addEventListener('submit', (e) => {
-        if (!e.defaultPrevented) window.sent++;
-        e.preventDefault();
-      });
+      // 막히지 않은 제출은 demo.js 가 취소하고 data-submitted 에 센다
+      Object.defineProperty(window, 'sent', { configurable: true, get: () => Number(form.dataset.submitted || 0) });
       return form;
     };
   });
