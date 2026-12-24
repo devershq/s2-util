@@ -605,6 +605,8 @@ export const S2Validator = {
   /**
    * Creates a renderer that marks invalid fields with a CSS class and writes the first message into
    * <code>[data-s2-error-for="fieldName"]</code> elements (Bootstrap-style <code>is-invalid</code> by default).
+   * Invalid fields also get <code>aria-invalid="true"</code> for assistive technology; the original value is restored
+   * when the error is cleared. <code>invalidClass</code> may hold several classes separated by spaces.
    * <p>
    * On <code>show</code> it also focuses the first invalid field; <code>showField</code> (live validation) marks one field
    * without moving focus. <code>clear</code> removes the class and empties the message elements; <code>clearField</code>
@@ -615,7 +617,8 @@ export const S2Validator = {
    * <b>[한국어 설명]</b>
    * </p>
    * 오류 필드에 CSS 클래스를 붙이고 <code>[data-s2-error-for="필드명"]</code> 요소에 첫 메시지를 넣는 렌더러를 만듭니다
-   * (기본값은 Bootstrap 방식의 <code>is-invalid</code>).
+   * (기본값은 Bootstrap 방식의 <code>is-invalid</code>). 보조기술을 위해 오류 필드에 <code>aria-invalid="true"</code>도 붙이고, 오류를
+   * 지울 때 원래 값으로 되돌립니다. <code>invalidClass</code>에는 공백으로 구분한 여러 클래스를 쓸 수 있습니다.
    * <p>
    * <code>show</code> 시 첫 오류 필드로 초점을 옮기고, <code>showField</code>(실시간 검증)는 초점을 옮기지 않고 필드 하나를 표시합니다.
    * <code>clear</code>는 클래스를 제거하고 메시지 요소를 비우며,
@@ -629,24 +632,51 @@ export const S2Validator = {
    * S2Validator.setRenderer(S2Validator.classRenderer({ invalidClass: 'is-invalid' }));
    */
   classRenderer({ invalidClass = 'is-invalid', messageAttribute = 'data-s2-error-for', focus = true } = {}) {
+    const classes = String(invalidClass).split(/\s+/).filter(Boolean); // 'border-red ring' 처럼 여러 클래스도 받는다
+    const classSelector = classes.map((name) => `.${cssAttr(name)}`).join('');
+    const markedByForm = new WeakMap(); // 폼 → 표시한 요소들(form 속성으로 연결된 폼 밖 요소 포함)
+    const originalAria = new WeakMap(); // 요소 → 표시하기 전의 aria-invalid 값(없었으면 null)
+
+    const mark = (form, el) => {
+      classes.forEach((name) => el.classList?.add(name));
+      if (!originalAria.has(el)) originalAria.set(el, el.getAttribute('aria-invalid'));
+      el.setAttribute('aria-invalid', 'true');
+      if (!markedByForm.has(form)) markedByForm.set(form, new Set());
+      markedByForm.get(form).add(el);
+    };
+    const unmark = (form, el) => {
+      const saved = originalAria.has(el);
+      // 표시한 적 없는 요소의 aria-invalid 는 건드리지 않는다. 표시된 행을 복제한 요소는 기록이 없으므로 클래스로 알아본다
+      if (!saved && !(classes.length > 0 && classes.every((name) => el.classList?.contains(name)))) return;
+      classes.forEach((name) => el.classList?.remove(name));
+      const original = saved ? originalAria.get(el) : null;
+      if (original === null) el.removeAttribute('aria-invalid');
+      else el.setAttribute('aria-invalid', original);
+      originalAria.delete(el);
+      markedByForm.get(form)?.delete(el);
+    };
     const messageElements = (form, name) => form.querySelectorAll(`[${messageAttribute}="${cssAttr(name)}"]`);
     const clearField = (form, name) => {
-      form.querySelectorAll(`[name="${cssAttr(name)}"]`).forEach((el) => el.classList?.remove(invalidClass));
+      (elementsByName(form).get(name) || []).forEach((el) => unmark(form, el));
       messageElements(form, name).forEach((el) => {
         el.textContent = '';
       });
     };
-    const showField = (form, name, messages) => {
-      const fields = form.querySelectorAll(`[name="${cssAttr(name)}"]`);
-      fields.forEach((el) => el.classList?.add(invalidClass));
-      messageElements(form, name).forEach((el) => {
-        el.textContent = messages[0];
+    const display = (form, fields, targets, message) => {
+      fields.forEach((el) => mark(form, el));
+      targets.forEach((el) => {
+        el.textContent = message;
       });
+    };
+    const showField = (form, name, messages) => {
+      const fields = elementsByName(form).get(name) || [];
+      display(form, fields, messageElements(form, name), messages[0]);
       return fields;
     };
     return {
       clear(form) {
-        form.querySelectorAll(`.${invalidClass}`).forEach((el) => el.classList?.remove(invalidClass));
+        Array.from(markedByForm.get(form) || []).forEach((el) => unmark(form, el));
+        if (classSelector) form.querySelectorAll(classSelector).forEach((el) => unmark(form, el));
         form.querySelectorAll(`[${messageAttribute}]`).forEach((el) => {
           el.textContent = '';
         });
@@ -654,9 +684,14 @@ export const S2Validator = {
       clearField,
       showField,
       show(form, errors) {
+        // 오류마다 폼을 다시 훑지 않도록 필드와 메시지 요소의 색인을 한 번만 만든다(오류 수 × 요소 수로 늘던 비용 제거)
+        const fieldsByName = elementsByName(form);
+        const targetsByName = new Map();
+        form.querySelectorAll(`[${messageAttribute}]`).forEach((el) => pushTo(targetsByName, el.getAttribute(messageAttribute), el));
         let first = null;
         Object.entries(errors).forEach(([name, messages]) => {
-          const fields = showField(form, name, messages);
+          const fields = fieldsByName.get(name) || [];
+          display(form, fields, targetsByName.get(name) || [], messages[0]);
           if (!first && fields.length > 0) first = fields[0];
         });
         if (focus && first && typeof first.focus === 'function') first.focus();
@@ -712,15 +747,23 @@ export const S2Validator = {
       });
     });
 
+    const renamed = (value) => value.replace(pattern, (whole, index) => (mapping.has(index) ? `${collection}[${mapping.get(index)}]` : whole));
+    const changes = [];
     elements.forEach((el) => {
       attributes.forEach((attr) => {
         const value = el.getAttribute(attr);
-        const match = value?.match(pattern);
-        if (match) {
-          el.setAttribute(attr, value.replace(pattern, `${collection}[${mapping.get(match[1])}]`));
-        }
+        if (value && renamed(value) !== value) changes.push({ el, attr, value: renamed(value) });
       });
     });
+    // 행 순서가 바뀐 경우 이름을 하나씩 바꾸면 도중에 다른 행의 라디오와 같은 그룹이 되어 선택이 풀린다.
+    // 라디오는 겹치지 않는 임시 이름을 거쳐 바꾼다
+    changes.forEach(({ el, attr, value }) => {
+      if (attr === 'name' && el.type === 'radio') el.setAttribute(attr, `__s2_reindex__${value}`);
+    });
+    changes.forEach(({ el, attr, value }) => el.setAttribute(attr, value));
+    if (form.__s2_live_invalid__) {
+      form.__s2_live_invalid__ = new Set(Array.from(form.__s2_live_invalid__, renamed));
+    }
     return mapping.size;
   }
 };

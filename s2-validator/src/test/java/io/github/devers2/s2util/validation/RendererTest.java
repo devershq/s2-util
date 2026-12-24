@@ -50,6 +50,8 @@ public class RendererTest {
                         setCustomValidity(m) { this.validity = m; },
                         addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
                         setAttribute(k, v) { this.attrs[k] = v; },
+                        getAttribute(k) { return k === 'name' ? this.name ?? null : this.attrs[k] ?? null; },
+                        removeAttribute(k) { delete this.attrs[k]; },
                         getClientRects() { return this.type === 'hidden' ? [] : [{}]; },
                         insertAdjacentElement(pos, node) { globalThis.__inserted.push(node); return node; },
                         focus() { this.focused = true; },

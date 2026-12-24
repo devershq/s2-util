@@ -155,4 +155,31 @@ public class ReindexTest {
         Assertions.assertEquals(0, js.eval("js", "__S2Validator.reindex(null, 'items')").asInt());
         Assertions.assertEquals(0, js.eval("js", "__S2Validator.reindex(new HTMLFormElement([makeEl({ name: 'a' })]), 'items')").asInt());
     }
+
+    @Test
+    void radiosAreRenamedThroughATemporaryNameSoGroupsNeverMerge() {
+        Value r = js.eval("js", """
+                (() => {
+                  const steps = [];
+                  const radio = (name, id) => makeEl({ name }, { isControl: true, type: 'radio', setAttribute(k, v) { this.attrs[k] = v; steps.push(id + '=' + v); } });
+                  const form = new HTMLFormElement([ radio('r[1].k', 'b'), radio('r[0].k', 'a') ]);
+                  __S2Validator.reindex(form, 'r');
+                  return steps.join(' ');
+                })()
+                """);
+        Assertions.assertEquals("b=__s2_reindex__r[0].k a=__s2_reindex__r[1].k b=r[0].k a=r[1].k", r.asString());
+    }
+
+    @Test
+    void dollarInTheCollectionNameAndTrackedLiveErrorsAreRenamed() {
+        Value r = js.eval("js", """
+                (() => {
+                  const form = new HTMLFormElement([ makeEl({ name: 'a$&b[4].v' }) ]);
+                  form.__s2_live_invalid__ = new Set(['a$&b[4].v', 'other']);
+                  __S2Validator.reindex(form, 'a$&b');
+                  return __names(form) + ' ' + Array.from(form.__s2_live_invalid__).join();
+                })()
+                """);
+        Assertions.assertEquals("a$&b[0].v a$&b[0].v,other", r.asString());
+    }
 }
