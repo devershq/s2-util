@@ -106,6 +106,9 @@
 - `messages.properties` 의 검증 문구에 조사 문법(`{0|은}`)을 쓰면 `th:errors`·`form:errors` 가 있는 화면이 오류(500)로 끝나던 문제. Spring 이 S2 키로 문구를 다시 찾아 `MessageFormat` 으로 읽었기 때문이며, 이제 S2 가 완성한 문구를 그대로 보여 줍니다. 문구의 작은따옴표가 사라지고, 숫자에 쉼표가 붙고, 규칙에 단 문구(`.ko(…)`)가 번들 문구로 바뀌던 문제도 함께 고쳤습니다. 필드까지 적은 Spring 코드(`valid.err.required.member.name`)로는 여전히 바꿀 수 있습니다.
 - 형식 변환에 실패한 칸(`typeMismatch`)에 S2 의 "필수 입력 항목입니다" 오류가 겹치던 문제, Spring 6.1 의 `validateObject(…)` 로 검증할 때 중첩 경로의 오류가 예외가 되던 문제, `pushNestedPath` 로 검증할 때 읽을 수 없는 속성의 오류에 앞 경로가 빠지던 문제.
 - s2-validator-plugin: Gradle 을 Java 17·21 로 돌리면 플러그인을 적용할 수 없던 문제(`UnsupportedClassVersionError`). 배포본이 빌드한 PC 의 JDK 용으로 컴파일되었습니다(2.0.0~2.2.0 은 Java 21). 이제 항상 Java 17 용으로 만듭니다.
+- `S2Copier.deep()` 으로 부모와 자식이 서로 가리키는 객체를 복사하면 부모의 `Set` 이 깨지던 문제. `HashSet` 은 `contains`·`remove` 가 자식을 찾지 못했고, `TreeSet` 은 비어 있었습니다. id 같은 단순 값을 먼저 채운 뒤 객체와 컬렉션을 넣습니다.
+- `S2Copier.deep()` 이 `final` 컬렉션·Map 필드(`private final List<Item> items = new ArrayList<>()`)의 내용을 잃던 문제. 같은 타입으로 복사할 때 복사본이 이미 가진 컬렉션에 채웁니다.
+- `S2Copier` 로 `Map` 을 `Map` 에 복사할 때 점이나 대괄호가 든 키(`server.port`, `items[0]`)의 값이 `null` 이나 다른 값으로 바뀌던 문제. 문자열이 아닌 키가 많은 Map 의 복사 시간도 크기의 제곱으로 늘지 않습니다.
 
 ## [2.2.0] - 2026-11-21
 

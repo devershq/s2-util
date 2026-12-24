@@ -107,6 +107,9 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - A page with `th:errors`/`form:errors` failed (500) when a validation message in `messages.properties` used the postposition syntax (`{0|은}`): Spring looked the S2 key up again and parsed it as a `MessageFormat`. The message completed by S2 is now shown as it is. This also fixes apostrophes disappearing from messages, numbers gaining grouping commas, and a rule's own message (`.ko(…)`) being replaced by the bundle text. Field-specific Spring codes (`valid.err.required.member.name`) can still override it.
 - A field that failed type conversion (`typeMismatch`) also got an S2 "required" error; errors on nested paths became an exception with Spring 6.1's `validateObject(…)`; and the parent path was missing from errors on unreadable properties when validating under `pushNestedPath`.
 - s2-validator-plugin: the plugin could not be applied when Gradle ran on an older Java (`UnsupportedClassVersionError`), because it was compiled for the JDK of the publishing machine (Java 21 for 2.0.0–2.2.0). It is now always built for Java 17.
+- `S2Copier.deep()` broke the parent's `Set` when copying objects that point at each other: a `HashSet` could not find the child with `contains`/`remove`, and a `TreeSet` came out empty. Plain values such as the id are now filled before objects and collections.
+- `S2Copier.deep()` lost the content of `final` collection/map fields (`private final List<Item> items = new ArrayList<>()`). When copying to the same type, the copy's own collection is now filled.
+- Copying a `Map` to a `Map` with `S2Copier` changed the values of keys containing dots or brackets (`server.port`, `items[0]`) to `null` or another value. Copying a map with many non-string keys no longer takes quadratic time.
 
 ## [2.2.0] - 2026-11-21
 
