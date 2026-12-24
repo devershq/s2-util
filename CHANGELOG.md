@@ -31,6 +31,9 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2Validator.fromJson` reads decimal numbers as `BigDecimal`. Previously it read them as `double`, so `1.50` became `1.5` in messages and values with more than 15-16 significant digits changed.
 - `S2Cache.WRAPPER_TO_PRIMITIVE_MAP` and `PRIMITIVE_TO_WRAPPER_MAP` are read-only (`put` throws `UnsupportedOperationException`). Previously any code could change them and with them every type conversion of the library.
 - `S2JsonUtil.toJson` throws `S2JsonException` for a map whose keys of different types write the same JSON key (`1` and `"1"`). Previously it wrote the key twice.
+- **A `REGEX` rule with invalid syntax is rejected when it is created** (`IllegalArgumentException`). Previously it logged one warning and rejected every input.
+- Server validation of list rows with conditions is about 2.5 times faster and `S2Util.getValueAll` about 3 times. Validation that only asks for the result no longer builds error messages.
+- `S2Util.createInstance` failure messages list argument types instead of values, so passwords and the like do not reach the logs. `S2OptimisticCache` rejects a negative size.
 
 ### Deprecated
 
@@ -69,6 +72,16 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2Jpql.bindOrderBy` silently ignored `-field` (descending), which the guide documents. The guide no longer says the alias is added for you; write `p.name`.
 - Passing a variable such as `Supplier<String>` to `S2Jpql.bindParameter` or `S2Template.bindWhen` used the `Supplier` object itself as the value. An `Optional` is now unwrapped as well.
 - `S2JsonUtil.fromJsonList` threw exceptions other than `S2JsonException` when mapping failed, unlike `fromJson`.
+- **Security: `S2Util.setValue`, `setValueAll` and `getValue` followed paths such as `class.module.classLoader…`.** An application passing request keys through could have class loader internals changed. The `class` property and any `ClassLoader`, `Module` or `ProtectionDomain` are now treated as missing.
+- **Security: long input could tie up a server thread.** 50,000 digits followed by a letter took over 30 seconds in `MIN_VALUE`/`MAX_VALUE`, and about 4,000 characters of `a.a.a…` caused a `StackOverflowError` in `EMAIL`. Numeric strings over 1,000 characters and emails over 320 characters are now invalid.
+- `S2Util.getValue` and `cast` threw `ClassCastException` when the default was `List.of()`, `new ArrayList<>()` or an enum constant with a body. Values of the same kind are returned, and unconvertible values give the default as documented.
+- `S2Util.getValue` could not read `"1"` from a `TreeMap<Integer, …>`, `1` from a string-keyed Map, extra record getters (`getFullName()`), or non-public JDK implementations (`Map.Entry`, `Path`). Conversion to `char` is supported too.
+- `when("items[].type", …)` was always false when the rows were a `Set`, so validation was skipped; primitive array condition values such as `long[]` were not compared by element.
+- `Optional` properties were judged by the text `"Optional[…]"`, rejecting valid emails.
+- `EACH` passed a `Map` without validating it. Each value is now validated, with paths like `items[key].name`.
+- A missing property (typo) in `items[].x` is now warned about once, like plain fields.
+- `S2BeanValidation` silently dropped the second `@Pattern` on a field. Constraints on superclass getters and superclasses are now listed in `serverOnly()`.
+- Cache names beyond the cap (`s2.cache.dynamic.max_caches`) kept piling up in the registry. Message bundles were not found from threads whose context loader cannot see the application (e.g. the common pool in a Spring Boot executable jar).
 
 ## [2.2.0] - 2026-11-21
 

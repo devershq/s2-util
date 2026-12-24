@@ -30,6 +30,9 @@
 - `S2Validator.fromJson` 이 소수를 `BigDecimal` 로 읽습니다. 이전에는 `double` 로 읽어 메시지의 `1.50` 이 `1.5` 가 되고, 유효숫자 15~16자리를 넘는 값은 다른 값이 되었습니다.
 - `S2Cache.WRAPPER_TO_PRIMITIVE_MAP`·`PRIMITIVE_TO_WRAPPER_MAP` 은 읽기 전용입니다(`put` 은 `UnsupportedOperationException`). 이전에는 어떤 코드든 바꿀 수 있었고, 그러면 라이브러리의 형변환 전체가 바뀌었습니다.
 - `S2JsonUtil.toJson` 은 다른 타입의 키가 같은 JSON 키가 되는 Map(`1` 과 `"1"`)에 `S2JsonException` 을 던집니다. 이전에는 같은 키를 두 번 썼습니다.
+- **문법이 틀린 `REGEX` 규칙은 만들 때 거부합니다**(`IllegalArgumentException`). 이전에는 경고 한 번만 남기고 모든 입력을 거부했습니다.
+- 조건이 있는 목록 행의 서버 검증이 약 2.5배, `S2Util.getValueAll` 이 약 3배 빨라졌습니다. 결과만 묻는 검증은 오류 메시지를 만들지 않습니다.
+- `S2Util.createInstance` 의 실패 메시지는 인자 값 대신 타입을 적습니다(비밀번호 등이 로그에 남지 않도록). `S2OptimisticCache` 는 음수 크기를 거부합니다.
 
 ### 지원 종료 예정
 
@@ -68,6 +71,16 @@
 - `S2Jpql.bindOrderBy` 가 안내서에 적힌 `-필드`(내림차순)를 조용히 무시하던 문제. 별칭이 자동으로 붙는다던 안내서 설명도 실제 동작대로 고쳤습니다(`p.name` 처럼 적음).
 - `S2Jpql.bindParameter`·`S2Template.bindWhen` 에 `Supplier<String>` 같은 변수를 넘기면 안의 값이 아니라 `Supplier` 객체가 값으로 쓰이던 문제. `Optional` 도 이제 안의 값을 씁니다.
 - `S2JsonUtil.fromJsonList` 의 매핑 실패가 `fromJson` 과 달리 `S2JsonException` 이 아닌 예외로 나오던 문제.
+- **보안: `S2Util.setValue`·`setValueAll`·`getValue` 가 `class.module.classLoader…` 경로를 따라가던 문제.** 요청에서 받은 키를 그대로 넘기는 앱에서 클래스 로더 내부 값이 바뀔 수 있었습니다. 이제 `class` 속성과 `ClassLoader`·`Module`·`ProtectionDomain` 은 없는 것으로 봅니다.
+- **보안: 긴 입력이 서버 스레드를 붙잡던 문제.** 숫자 5만 자 뒤에 글자 하나를 붙이면 `MIN_VALUE`·`MAX_VALUE` 판정에 30초 넘게 걸렸고, 약 4천 자의 `a.a.a…` 는 `EMAIL` 에서 `StackOverflowError` 가 났습니다. 이제 1,000자를 넘는 숫자 문자열과 320자를 넘는 이메일은 형식 오류입니다.
+- 기본값을 주는 `S2Util.getValue`·`cast` 가 `List.of()`·`new ArrayList<>()`·본문 있는 열거형 상수를 기본값으로 받으면 `ClassCastException` 을 내던 문제. 같은 종류의 값은 그대로 돌려주고, 바꿀 수 없으면 문서대로 기본값을 돌려줍니다.
+- `S2Util.getValue` 가 `TreeMap<Integer, …>` 의 `"1"`, 문자열 키 Map 의 `1`, 레코드에 추가한 getter(`getFullName()`), JDK 비공개 구현체(`Map.Entry`·`Path`)를 읽지 못하던 문제. `char` 타입 변환도 지원합니다.
+- 행이 `Set` 이면 `when("items[].type", …)` 조건이 항상 거짓이라 검증을 건너뛰던 문제, `long[]` 같은 기본형 배열 조건 값을 요소로 비교하지 않던 문제.
+- `Optional` 속성을 `"Optional[…]"` 글자로 판정하던 문제(정상 이메일을 거부).
+- `EACH` 가 `Map` 을 검증 없이 통과시키던 문제. 이제 값마다 검증하고 경로는 `items[키].name` 입니다.
+- `items[].x` 의 없는 속성(오타)도 일반 필드처럼 한 번 경고합니다.
+- `S2BeanValidation` 이 같은 필드의 둘째 `@Pattern` 을 알리지 않고 빠뜨리던 문제. 상위 클래스의 getter·클래스 단위 제약도 `serverOnly()` 에 나옵니다.
+- 상한(`s2.cache.dynamic.max_caches`)을 넘은 캐시 이름이 등록부에 계속 쌓이던 문제. 컨텍스트 로더가 앱을 못 보는 스레드(Spring Boot 실행 jar 의 공용 풀 등)에서 메시지 번들을 찾지 못하던 문제.
 
 ## [2.2.0] - 2026-11-21
 
