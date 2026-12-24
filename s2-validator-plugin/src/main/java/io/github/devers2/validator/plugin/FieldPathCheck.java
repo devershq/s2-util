@@ -82,7 +82,12 @@ final class FieldPathCheck {
             ValidationError error = checkPath(fieldName, targetClassName, fieldCall.getNameAsString(),
                     fieldCall.getName().getBegin().map(pos -> pos.line).orElse(0));
             if (error != null) {
-                if ("field".equals(fieldCall.getNameAsString()) || !model.isNestableClass(targetClassName)) {
+                if (model.mayHaveMoreFields(error.targetClass)) {
+                    // 소스에 보이지 않는 필드가 실행 시에는 있을 수 있으므로 빌드를 막지 않고 경고만 한다
+                    warnings.add(new CriterionCheck.CriterionIssue(error.lineNumber, error.methodName + "(\"" + error.fieldName
+                            + "\"): '" + error.missingField + "' 필드를 " + error.targetClass
+                            + "에서 찾지 못했습니다 (상위 타입의 소스가 없거나 추상 타입이라, 외부 상위 클래스나 구현 클래스의 필드라면 무시해도 됩니다)"));
+                } else if ("field".equals(fieldCall.getNameAsString()) || !model.isNestableClass(targetClassName)) {
                     errors.add(error);
                 } else {
                     // when/and 조건 필드는 실행 시 바깥 객체까지 찾는다. 다른 DTO 의 필드 타입이라 NESTED/EACH 하위 검증기 대상이

@@ -30,7 +30,6 @@ import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.NameExpr;
-import com.github.javaparser.ast.stmt.ExpressionStmt;
 
 /** {@code S2BindValidator.bind(...)} 의 결과가 검증에 쓰이지 않는 것으로 보이는 곳을 찾는다. */
 final class BindUsageCheck {
@@ -102,7 +101,7 @@ final class BindUsageCheck {
                 continue;
             }
 
-            if (parent instanceof ExpressionStmt) {
+            if (SourceModel.isDiscarded(acquisitionCall)) {
                 // 체이닝도, 변수 할당도 아닌 단독 구문 -> 반환값이 그냥 버려짐 (항상 의도치 않은 실수)
                 warnings.add(
                         new BindValidatorWarning(

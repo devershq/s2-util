@@ -26,7 +26,9 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
 2. **Compile-Time Field Validation**
    - Verifies that specified field names actually exist in target DTO classes
    - Identifies typos in field names before they cause runtime errors
-   - Supports inheritance: Validates fields from parent classes as well
+   - Supports inheritance: Validates fields from parent classes and `default` getters of interfaces as well
+   - Only a warning when the sources cannot show every field: a superclass without source, or a path through an interface or
+     abstract class whose implementation may have the field
    - Properties with only a getter (`getFullName()`, `isAdult()`, `code()`) count as fields, as at runtime
    - Reads the newest Java syntax its bundled JavaParser supports (Java 25 in 2.2.0); warns when a file that uses S2Validator cannot be parsed
    - Paths: `address.city`, `items[0].name` and `products[].price` are checked part by part, following the declared
@@ -77,6 +79,8 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
    - `S2Validator.of()` chains **must** end with `.validate()` — missing it creates silent dead code where validation is **never executed**
    - `S2Validator.builder()` chains **must** end with `.build()` — missing it creates silent dead code where the validator is **never created**
    - `S2Validator.check()` chains **must** end with `.validate()` — missing it creates silent dead code where the check is **never performed**
+   - A chain that calls its terminal method and goes on (`.build().validate(dto)`), is returned from a lambda or a `switch`
+     expression, or is stored in a field is not reported
    - Reports offending file, line number, starter method, and expected terminal method
    - Build fails immediately: Prevents dead code from reaching production
 

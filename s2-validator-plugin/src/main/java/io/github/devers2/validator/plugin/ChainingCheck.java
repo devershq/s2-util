@@ -25,11 +25,11 @@ import java.util.List;
 
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.NameExpr;
-import com.github.javaparser.ast.stmt.ExpressionStmt;
 
 /** {@code S2Validator} 체인이 종단 메서드 없이 끝나는 곳을 찾는다. */
 final class ChainingCheck {
@@ -49,7 +49,7 @@ final class ChainingCheck {
      *     {@code S2Validator.check(...)} 호출을 찾는다.</li>
      * <li>각 시작 호출의 "최상위 체이닝 호출"을 찾는다.
      *     (예: {@code S2Validator.of(x).field("a").validate()} 에서 {@code validate()} 가 최상위)</li>
-     * <li>최상위 호출이 이미 종단 메서드인 경우 정상으로 판정한다.</li>
+     * <li>체인 안에 종단 메서드 호출이 있으면 정상으로 판정한다.</li>
      * <li>최상위 호출이 문장(ExpressionStmt)에 직접 포함되어 있고 종단 메서드가 아니면 불완전 체이닝으로 간주한다.</li>
      * <li>체인이 변수에 저장된 경우, 같은 스코프 안에서 해당 변수에 대해 종단 메서드 호출이 있는지 확인한다.</li>
      * </ol>
@@ -70,14 +70,14 @@ final class ChainingCheck {
             // 이 시작 호출의 최상위(Outermost) 체이닝 호출을 찾는다
             MethodCallExpr outermost = findOutermostChainedCall(starterCall);
 
-            // 최상위 호출이 이미 종단 메서드인 경우 → 정상
-            if (expectedTerminal.equals(outermost.getNameAsString())) {
+            // 체인 안에서 종단 메서드를 호출한 경우 → 정상 (builder()….build().validate(dto) 처럼 뒤에 더 이어져도 완결된 체인)
+            if (reachesTerminal(outermost, expectedTerminal)) {
                 continue;
             }
 
             // 최상위 호출이 ExpressionStmt (독립 구문)에 직접 속하는지 확인
             Node parent = outermost.getParentNode().orElse(null);
-            if (parent instanceof ExpressionStmt) {
+            if (SourceModel.isDiscarded(outermost)) {
                 int line = starterCall.getBegin().map(pos -> pos.line).orElse(0);
                 errors.add(new ChainingError(starterName, expectedTerminal, line));
                 continue;
@@ -85,10 +85,12 @@ final class ChainingCheck {
 
             // 체인이 변수에 저장된 경우 (VariableDeclarator 또는 AssignExpr)
             String variableName = null;
-            if (parent instanceof VariableDeclarator declarator) {
+            if (parent instanceof VariableDeclarator declarator && !(declarator.getParentNode().orElse(null) instanceof FieldDeclaration)) {
                 variableName = declarator.getNameAsString();
             } else if (parent instanceof AssignExpr assignExpr
-                    && assignExpr.getTarget() instanceof NameExpr targetExpr) {
+                    && assignExpr.getTarget() instanceof NameExpr targetExpr
+                    && SourceModel.isDiscarded(assignExpr) && isLocalVariable(targetExpr)) {
+                // 필드에 담은 체인은 다른 메서드에서 끝낼 수 있으므로 지역 변수만 본다
                 variableName = targetExpr.getNameAsString();
             }
 
@@ -140,6 +142,23 @@ final class ChainingCheck {
         return current;
     }
 
+    /** 최상위 호출에서 체인을 거슬러 올라가며 종단 메서드 호출이 있는지 확인합니다. */
+    private static boolean reachesTerminal(MethodCallExpr outermost, String expectedTerminal) {
+        MethodCallExpr current = outermost;
+        while (current != null) {
+            if (expectedTerminal.equals(current.getNameAsString())) {
+                return true;
+            }
+            current = current.getScope().orElse(null) instanceof MethodCallExpr scope ? scope : null;
+        }
+        return false;
+    }
+
+    private static boolean isLocalVariable(NameExpr variable) {
+        return SourceModel.findVariable(variable, variable.getNameAsString()) instanceof VariableDeclarator declarator
+                && !(declarator.getParentNode().orElse(null) instanceof FieldDeclaration);
+    }
+
     /**
      * 지정된 스코프 노드 안에서 변수의 체인이 종단 메서드로 끝나거나({@code b.field(..).build()}) 변수가 다른 곳으로
      * 넘겨지는지({@code return b}, 인자 전달 등) 확인합니다.
@@ -161,8 +180,7 @@ final class ChainingCheck {
                 return true;
             }
             MethodCallExpr outermost = findOutermostChainedCall(call);
-            if (expectedTerminal.equals(outermost.getNameAsString())
-                    || !(outermost.getParentNode().orElse(null) instanceof ExpressionStmt)) {
+            if (reachesTerminal(outermost, expectedTerminal) || !SourceModel.isDiscarded(outermost)) {
                 return true;
             }
         }
