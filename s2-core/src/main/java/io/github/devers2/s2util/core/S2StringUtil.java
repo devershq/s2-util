@@ -329,6 +329,11 @@ public class S2StringUtil {
         return result.toString();
     }
 
+    // 정규식 설명: {숫자} 또는 {숫자|조사패턴} 추출
+    // Group 1: 숫자(인덱스), Group 2: 파이프(|) 뒤의 문자열 전체
+    // Group 2 에서 '{' 도 제외한다 — 닫히지 않은 "{0|" 가 이어질 때 시작점마다 끝까지 훑어 제곱 시간이 걸리지 않도록
+    private static final Pattern MESSAGE_PLACEHOLDER = Pattern.compile("\\{(\\d+)(?:\\|([^{}]+))?\\}");
+
     /**
      * Formats a message template by substituting indexed placeholders and automatically completing Korean postpositions.
      * <p>
@@ -366,13 +371,7 @@ public class S2StringUtil {
             return template;
         }
 
-        // 정규식 설명: {숫자} 또는 {숫자|조사패턴} 추출
-        // Group 1: 숫자(인덱스), Group 2: 파이프(|) 뒤의 문자열 전체
-        var optionalPattern = S2Cache.getPattern("\\{(\\d+)(?:\\|([^}]+))?\\}");
-        if (optionalPattern.isEmpty())
-            return template;
-
-        Matcher matcher = optionalPattern.get().matcher(template);
+        Matcher matcher = MESSAGE_PLACEHOLDER.matcher(template);
 
         // 초기 용량 최적화: 템플릿 길이 + (인자 개수 * 12)
         // 비트 연산 (args.length << 3) + (args.length << 2) 은 args.length * 12와 동일하며 미세하게 빠름
@@ -522,6 +521,7 @@ public class S2StringUtil {
      *           (e.g. {@code "[공지사항]이"}, {@code "[안내]가"})</li>
      *     </ul>
      *   </li>
+     *   <li>Nested or repeated marks are unwrapped one layer at a time ({@code 수임인(이승수(대표))을}).</li>
      *   <li>Otherwise the last character of the trimmed word is used.</li>
      * </ol>
      *
@@ -547,104 +547,127 @@ public class S2StringUtil {
      *       <li>예외: 괄호 앞 단어가 없는 경우 (예: "[공지사항]", "(안내)") 안쪽 글자 기준</li>
      *     </ul>
      *   </li>
+     *   <li>부호가 겹치거나 이어지면 한 겹씩 벗깁니다 (예: {@code 수임인(이승수(대표))을})</li>
      *   <li>일반 단어인 경우 마지막 글자 기준</li>
      * </ol>
      */
     private static TargetCharResult resolveTargetChar(String text) {
-        if (text == null || text.isBlank()) {
+        String trimmed = text == null ? "" : text.trim();
+        if (trimmed.isBlank()) {
             return null;
         }
-        String trimmed = text.trim();
-        char lastCh = trimmed.charAt(trimmed.length() - 1);
 
+        // 부호를 한 겹씩 벗겨 기준 글자가 든 부분으로 좁힌다("계약서(초안)" → 계약서(초안) → 계약서).
+        // 입력이 괄호로만 길게 이어져도 겹마다 전체를 훑느라 오래 걸리지 않도록 겹 수를 제한한다
+        String word = trimmed;
+        for (int i = 0; i < MAX_MARK_DEPTH; i++) {
+            String inner = unwrapClosingMark(word);
+            if (inner == null) {
+                break;
+            }
+            word = inner;
+        }
+        char ch = word.charAt(word.length() - 1);
+        return new TargetCharResult(ch, isKorean(ch), isNumber(ch), trimmed);
+    }
+
+    /** 조사 기준 글자를 찾을 때 벗기는 인용부호·괄호의 최대 겹 수 */
+    private static final int MAX_MARK_DEPTH = 8;
+
+    /**
+     * 닫는 인용부호나 괄호로 끝나는 단어에서 조사의 기준이 되는 부분을 돌려준다: 인용부호는 안쪽(비었으면 앞말), 괄호는 앞말(없으면 안쪽).
+     * 닫는 부호로 끝나지 않거나 짝·내용이 없으면 null.
+     */
+    private static String unwrapClosingMark(String word) {
         boolean isQuote = false;
         int openIdx = -1;
 
-        switch (lastCh) {
+        switch (word.charAt(word.length() - 1)) {
             // === Quotation marks (인용부호) ===
             case '"':
             case '\u201D': // ”
                 isQuote = true;
-                openIdx = Math.max(trimmed.lastIndexOf('"', trimmed.length() - 2), trimmed.lastIndexOf('\u201C'));
+                openIdx = Math.max(word.lastIndexOf('"', word.length() - 2), word.lastIndexOf('\u201C'));
                 break;
             case '\'':
             case '\u2019': // ’
                 isQuote = true;
-                openIdx = Math.max(trimmed.lastIndexOf('\'', trimmed.length() - 2), trimmed.lastIndexOf('\u2018'));
+                openIdx = Math.max(word.lastIndexOf('\'', word.length() - 2), word.lastIndexOf('\u2018'));
                 break;
             case '\u300D': // 」
                 isQuote = true;
-                openIdx = trimmed.lastIndexOf('\u300C'); // 「
+                openIdx = matchingOpen(word, "\u300C", "\u300D"); // 「
                 break;
             case '\u300F': // 』
                 isQuote = true;
-                openIdx = trimmed.lastIndexOf('\u300E'); // 『
+                openIdx = matchingOpen(word, "\u300E", "\u300F"); // 『
                 break;
             case '\u3009': // 〉
                 isQuote = true;
-                openIdx = trimmed.lastIndexOf('\u3008'); // 〈
+                openIdx = matchingOpen(word, "\u3008", "\u3009"); // 〈
                 break;
             case '>':
                 isQuote = true;
-                openIdx = trimmed.lastIndexOf('<');
+                openIdx = matchingOpen(word, "<", ">");
                 break;
             case '\u300B': // 》
                 isQuote = true;
-                openIdx = trimmed.lastIndexOf('\u300A'); // 《
+                openIdx = matchingOpen(word, "\u300A", "\u300B"); // 《
                 break;
 
             // === Parentheses / Brackets (괄호부호) ===
             case ')':
             case '\uFF09': // ）
-                openIdx = Math.max(trimmed.lastIndexOf('('), trimmed.lastIndexOf('\uFF08'));
+                openIdx = matchingOpen(word, "(\uFF08", ")\uFF09");
                 break;
             case ']':
             case '\uFF3D': // ］
-                openIdx = Math.max(trimmed.lastIndexOf('['), trimmed.lastIndexOf('\uFF3B'));
+                openIdx = matchingOpen(word, "[\uFF3B", "]\uFF3D");
                 break;
             case '}':
             case '\uFF5D': // ｝
-                openIdx = Math.max(trimmed.lastIndexOf('{'), trimmed.lastIndexOf('\uFF5B'));
+                openIdx = matchingOpen(word, "{\uFF5B", "}\uFF5D");
                 break;
             case '\u3011': // 】
-                openIdx = trimmed.lastIndexOf('\u3010'); // 【
+                openIdx = matchingOpen(word, "\u3010", "\u3011"); // 【
                 break;
             case '\u3015': // 〕
-                openIdx = trimmed.lastIndexOf('\u3014'); // 〔
+                openIdx = matchingOpen(word, "\u3014", "\u3015"); // 〔
                 break;
             default:
                 break;
         }
+        if (openIdx == -1) {
+            return null;
+        }
 
-        if (openIdx != -1 && openIdx < trimmed.length() - 1) {
-            String inside = trimmed.substring(openIdx + 1, trimmed.length() - 1).trim();
-            String before = trimmed.substring(0, openIdx).trim();
+        String inside = word.substring(openIdx + 1, word.length() - 1).trim();
+        String before = word.substring(0, openIdx).trim();
+        // Quotation: inside-first | 인용부호: 부호 안쪽 우선
+        // Brackets: before-first, inside-fallback | 괄호: 앞말 우선, 없을 때만 안쪽
+        String first = isQuote ? inside : before;
+        String second = isQuote ? before : inside;
+        return !first.isBlank() ? first : !second.isBlank() ? second : null;
+    }
 
-            if (isQuote) {
-                // Quotation: inside-first | 인용부호: 부호 안쪽 우선
-                if (!inside.isBlank()) {
-                    char insideLastCh = inside.charAt(inside.length() - 1);
-                    return new TargetCharResult(insideLastCh, isKorean(insideLastCh), isNumber(insideLastCh), trimmed);
+    /** 마지막 글자인 닫는 부호와 짝이 맞는 여는 부호의 위치. 짝이 맞지 않으면 마지막 여는 부호, 없으면 -1 */
+    private static int matchingOpen(String word, String opens, String closes) {
+        int depth = 0;
+        int lastOpen = -1;
+        for (int i = word.length() - 1; i >= 0; i--) {
+            char c = word.charAt(i);
+            if (closes.indexOf(c) >= 0) {
+                depth++;
+            } else if (opens.indexOf(c) >= 0) {
+                if (--depth == 0) {
+                    return i;
                 }
-                if (!before.isBlank()) {
-                    char beforeLastCh = before.charAt(before.length() - 1);
-                    return new TargetCharResult(beforeLastCh, isKorean(beforeLastCh), isNumber(beforeLastCh), trimmed);
-                }
-            } else {
-                // Brackets: before-first, inside-fallback | 괄호: 앞말 우선, 없을 때만 안쪽
-                if (!before.isBlank()) {
-                    char beforeLastCh = before.charAt(before.length() - 1);
-                    return new TargetCharResult(beforeLastCh, isKorean(beforeLastCh), isNumber(beforeLastCh), trimmed);
-                } else if (!inside.isBlank()) {
-                    char insideLastCh = inside.charAt(inside.length() - 1);
-                    return new TargetCharResult(insideLastCh, isKorean(insideLastCh), isNumber(insideLastCh), trimmed);
+                if (lastOpen == -1) {
+                    lastOpen = i;
                 }
             }
         }
-
-        // Plain word | 일반 단어
-        char ch = trimmed.charAt(trimmed.length() - 1);
-        return new TargetCharResult(ch, isKorean(ch), isNumber(ch), trimmed);
+        return lastOpen;
     }
 
     /**
@@ -704,10 +727,13 @@ public class S2StringUtil {
         }
 
         TargetCharResult target = resolveTargetChar(word);
-        String trimmed = target != null ? target.trimmedWord : word.trim();
+        if (target == null) {
+            return word; // 제어 문자뿐이라 붙일 단어가 없음
+        }
+        String trimmed = target.trimmedWord;
         JosaRule rule = JOSA_RULES.get(josa);
 
-        if (target != null && (target.isKorean || target.isNumber)) {
+        if (target.isKorean || target.isNumber) {
             boolean wordHasBatchim = hasBatchim(target.ch);
 
             if (rule != null) {
@@ -1024,15 +1050,17 @@ public class S2StringUtil {
      * @return 숫자 여부
      */
     public static boolean isNaN(String number) {
-        boolean result = false;
+        String trimmed = number == null ? "" : number.trim();
+        if (trimmed.isEmpty()) {
+            return true;
+        }
         try {
             // "NaN" 과 자바 숫자 리터럴 접미사("10d"·"10f")도 parseDouble 은 받아들이지만 숫자 문자열이 아니다
-            char last = Character.toLowerCase(number.isBlank() ? ' ' : number.trim().charAt(number.trim().length() - 1));
-            result = Double.isNaN(Double.parseDouble(number)) || last == 'd' || last == 'f';
-        } catch (NullPointerException | NumberFormatException e) {
-            result = true;
+            char last = Character.toLowerCase(trimmed.charAt(trimmed.length() - 1));
+            return Double.isNaN(Double.parseDouble(trimmed)) || last == 'd' || last == 'f';
+        } catch (NumberFormatException e) {
+            return true;
         }
-        return result;
     }
 
 }

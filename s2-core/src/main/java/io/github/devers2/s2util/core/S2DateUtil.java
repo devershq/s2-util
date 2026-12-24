@@ -72,8 +72,7 @@ import io.github.devers2.s2util.log.S2Logger;
  * including conversion between different geographical zones.</li>
  * <li><b>Reliable Validation:</b> Provides fail-safe parsing with optional exception throwing and
  * "validated or maximum date" fallback logic.</li>
- * <li><b>Domain Specific Logic:</b> Includes Korean-specific processing such as birthdate extraction
- * from resident registration numbers.</li>
+ * <li><b>Relative Time:</b> Formats a time as "3시간 전" or "3 hours ago".</li>
  * </ul>
  *
  * @author devers2
@@ -148,6 +147,19 @@ public class S2DateUtil {
             }
             return Optional.of(List.copyOf(formatters));
         }).orElseThrow();
+    }
+
+    /** 두 일시 문자열의 비교용 값. 패턴에 시간대·오프셋이 있으면 시점({@code instant})도 담는다(없으면 null) */
+    private record ComparableDateTime(LocalDateTime local, java.time.Instant instant) {
+        static ComparableDateTime from(java.time.temporal.TemporalAccessor parsed) {
+            return new ComparableDateTime(toComparableDateTime(parsed),
+                    parsed.isSupported(ChronoField.INSTANT_SECONDS) ? java.time.Instant.from(parsed) : null);
+        }
+
+        int compareTo(ComparableDateTime other) {
+            // 오프셋이 다르면 지역 시각만으로는 선후를 알 수 없다
+            return instant != null && other.instant != null ? instant.compareTo(other.instant) : local.compareTo(other.local);
+        }
     }
 
     /** 비교용: 시간이 있으면 그대로, 날짜만 있으면 그날 00:00 (날짜만 있는 패턴도 비교할 수 있도록) */
@@ -348,12 +360,14 @@ public class S2DateUtil {
     }
 
     /**
-     * Compares two datetime strings based on the given pattern.
+     * Compares two datetime strings based on the given pattern. When the pattern has a zone or an offset
+     * ({@code XXX}, {@code VV}, ...), the instants are compared; otherwise the local date and time.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 두 일시 문자열을 비교하여 선후 관계를 확인합니다.
+     * 두 일시 문자열을 비교하여 선후 관계를 확인합니다. 패턴에 시간대·오프셋({@code XXX}, {@code VV} 등)이 있으면 시점으로,
+     * 없으면 적힌 일시 그대로 비교합니다.
      *
      * @param dateTimeString          The datetime string to compare
      * @param referenceDateTimeString The reference datetime string
@@ -368,19 +382,19 @@ public class S2DateUtil {
             throw new S2RuntimeException("Date-time string, reference and pattern must not be blank");
         }
 
-        // 기준 일시 문자열을 LocalDate 객체로 파싱
-        var referenceDate = parseStrict(referenceDateTimeString, pattern, S2DateUtil::toComparableDateTime);
-
-        return compareDates(dateTimeString, pattern, referenceDate);
+        var reference = parseStrict(referenceDateTimeString, pattern, ComparableDateTime::from);
+        return parseStrict(dateTimeString, pattern, ComparableDateTime::from).compareTo(reference);
     }
 
     /**
-     * Compares a datetime string against a {@link LocalDateTime} object.
+     * Compares a datetime string against a {@link LocalDateTime} object. The reference has no zone, so a zone or an
+     * offset in the string is ignored and the local date and time are compared.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 일시 문자열을 {@link LocalDateTime} 객체와 비교합니다.
+     * 일시 문자열을 {@link LocalDateTime} 객체와 비교합니다. 기준에 시간대가 없으므로 문자열의 시간대·오프셋은 무시하고 적힌 일시로
+     * 비교합니다.
      *
      * @param dateTimeString The datetime string to compare
      * @param pattern        The format pattern
@@ -671,11 +685,13 @@ public class S2DateUtil {
 
     /**
      * Validates and returns the parsed date string, or the {@code maximumDate} if invalid or exceeded.
+     * Only the date is kept, so time fields in the pattern are written as 00:00.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 주어진 날짜 문자열을 파싱/검증하여, 유효한 날짜 또는 최대 허용 날짜({@code maximumDate})를 패턴 형식으로 반환합니다.
+     * 날짜만 다루므로 패턴에 시각이 있으면 00:00 으로 씁니다.
      *
      * @param dateString  The date string to validate
      * @param pattern     The format pattern
@@ -684,7 +700,7 @@ public class S2DateUtil {
      */
     public static String getValidatedOrMaximumDateString(String dateString, String pattern, LocalDate maximumDate) {
         var date = getValidatedOrMaximumDate(dateString, pattern, maximumDate);
-        return date.format(formatter(pattern));
+        return date.atStartOfDay().format(formatter(pattern));
     }
 
     /**
@@ -903,6 +919,11 @@ public class S2DateUtil {
      * If the input is a string, it attempts to infer the date components based on its length
      * (e.g., 14 chars for yyyyMMddHHmmss).
      * </p>
+     * <p>
+     * A time-only value ({@link java.time.LocalTime}, {@link java.sql.Time}) can only fill time fields. When the value
+     * lacks a field of the pattern (a date in a time, an offset in a {@link LocalDateTime}), the original string
+     * representation is returned.
+     * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
@@ -912,11 +933,16 @@ public class S2DateUtil {
      * 레거시 Date 클래스와 최신 Time API를 모두 지원하며, 문자열 입력 시 길이를 분석하여
      * 날짜 성분을 추론(Inference)하는 지능형 기능을 포함합니다.
      * </p>
+     * <p>
+     * 시각만 있는 값({@link java.time.LocalTime}, {@link java.sql.Time})은 시각 필드만 채울 수 있습니다. 값에 없는 필드를 패턴이 요구하면
+     * (시각 값에 날짜, {@link LocalDateTime} 에 오프셋) 원래 값의 문자열을 돌려줍니다.
+     * </p>
      *
      * @param <T>      Type of the input object
      * @param pValue   The date/time object to format
      * @param pPattern The target format pattern (DateTimeFormatter pattern, yyyy 년 MM 월 dd 일 HH 시 mm 분 ss 초 E 요일)
-     * @return The formatted date string, or the original string representation if formatting fails
+     * @return The formatted date string, or the original string representation if the value cannot be formatted
+     * @throws IllegalArgumentException If the pattern is invalid | 패턴이 잘못된 경우
      */
     public static <T> String dateFormat(T pValue, String pPattern) {
         var result = "";
@@ -926,24 +952,14 @@ public class S2DateUtil {
 
             if (pPattern != null && !pPattern.isBlank()) {
                 DateTimeFormatter formatter = formatter(pPattern);
-                if (pValue instanceof java.time.Instant instant) {
-                    // 시각(Instant)은 시스템 시간대의 일시로 보여 준다(이전에는 UTC 문자열의 숫자를 그대로 읽어 9시간 어긋남)
-                    result = instant.atZone(java.time.ZoneId.systemDefault()).format(formatter);
-                } else if (pValue instanceof java.time.ZonedDateTime || pValue instanceof java.time.OffsetDateTime) {
-                    // 자기 시간대·오프셋 그대로
-                    result = formatter.format((java.time.temporal.TemporalAccessor) pValue);
-                } else if (pValue instanceof java.time.LocalDateTime ldt) {
-                    result = ldt.format(formatter);
-                } else if (pValue instanceof java.time.LocalDate ld) {
-                    result = ld.atStartOfDay().format(formatter); // 시각 패턴이 있으면 00:00 (java.sql.Date 와 같음)
-                } else if (pValue instanceof java.sql.Date sqlDate) {
-                    result = sqlDate.toLocalDate().atStartOfDay().format(formatter);
-                } else if (pValue instanceof java.util.Date date) {
-                    // Date를 LocalDateTime으로 변환하여 처리함
-                    result = date.toInstant()
-                            .atZone(java.time.ZoneId.systemDefault())
-                            .toLocalDateTime()
-                            .format(formatter);
+                java.time.temporal.TemporalAccessor temporal = toFormattable(pValue);
+                if (temporal != null) {
+                    try {
+                        result = formatter.format(temporal);
+                    } catch (DateTimeException e) {
+                        // 값에 없는 필드를 패턴이 요구함 — 아래에서 원래 값을 돌려줌
+                        logNotFormatted(oriValue, e);
+                    }
                 } else {
                     var value = dateDigits(oriValue);
                     LocalDateTime ldtParsed = null;
@@ -991,13 +1007,7 @@ public class S2DateUtil {
                         }
                     } catch (Exception e) {
                         // The original value is returned below | 아래에서 원래 값을 돌려줌
-                        if (logger.isDebugEnabled()) {
-                            if (S2Util.isKorean()) {
-                                logger.debug("날짜로 해석하지 못해 원래 값을 돌려줍니다: {} ({})", oriValue, e.getMessage());
-                            } else {
-                                logger.debug("Not a date; returning the original value: {} ({})", oriValue, e.getMessage());
-                            }
-                        }
+                        logNotFormatted(oriValue, e);
                     }
                 }
             }
@@ -1008,6 +1018,47 @@ public class S2DateUtil {
         }
 
         return result;
+    }
+
+    /** 날짜·시각 객체를 포맷터에 줄 값으로 바꾼다. 문자열·숫자 등 날짜 타입이 아니면 null */
+    private static java.time.temporal.TemporalAccessor toFormattable(Object value) {
+        if (value instanceof java.time.Instant instant) {
+            // 시각(Instant)은 시스템 시간대의 일시로 보여 준다(이전에는 UTC 문자열의 숫자를 그대로 읽어 9시간 어긋남)
+            return instant.atZone(ZoneId.systemDefault());
+        }
+        if (value instanceof LocalDate ld) {
+            return ld.atStartOfDay(); // 시각 패턴이 있으면 00:00 (java.sql.Date 와 같음)
+        }
+        if (value instanceof java.time.YearMonth ym) {
+            return ym.atDay(1).atStartOfDay(); // 문자열 "2024-05" 와 같이 1일
+        }
+        if (value instanceof java.time.temporal.TemporalAccessor temporal) {
+            return temporal; // ZonedDateTime·OffsetDateTime 은 자기 시간대·오프셋 그대로
+        }
+        // java.sql.Date·Time 은 toInstant() 가 UnsupportedOperationException 이라 먼저 처리
+        if (value instanceof java.sql.Date sqlDate) {
+            return sqlDate.toLocalDate().atStartOfDay();
+        }
+        if (value instanceof java.sql.Time sqlTime) {
+            return sqlTime.toLocalTime();
+        }
+        if (value instanceof java.util.Date date) {
+            return date.toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime();
+        }
+        if (value instanceof java.util.Calendar calendar) {
+            return calendar.toInstant().atZone(calendar.getTimeZone().toZoneId());
+        }
+        return null;
+    }
+
+    private static void logNotFormatted(String value, Exception e) {
+        if (logger.isDebugEnabled()) {
+            if (S2Util.isKorean()) {
+                logger.debug("날짜로 해석하지 못해 원래 값을 돌려줍니다: {} ({})", value, e.getMessage());
+            } else {
+                logger.debug("Not a date; returning the original value: {} ({})", value, e.getMessage());
+            }
+        }
     }
 
     /**

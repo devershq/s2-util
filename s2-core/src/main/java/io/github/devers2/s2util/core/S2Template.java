@@ -106,6 +106,7 @@ public class S2Template {
      * [Value-based binding] Replaces with 'prefix + value' format only when value is valid.
      * <p>
      * Used when you want to directly include actual data values in queries or messages.
+     * {@code false} counts as "no value"; to print it, pass {@code String.valueOf(flag)}.
      * </p>
      *
      * <p>
@@ -114,6 +115,7 @@ public class S2Template {
      * [Value 기반 바인딩] 값이 유효할 때만 'prefix + value' 형태로 치환합니다.
      * <p>
      * 실제 데이터 값을 쿼리나 메시지에 직접 포함하고 싶을 때 사용합니다.
+     * {@code false} 는 값이 없는 것으로 보므로, 글자로 넣으려면 {@code String.valueOf(flag)} 를 넘기십시오.
      * </p>
      *
      * @param key    Template key to be replaced (e.g., "name" -> {{=name}}) | 템플릿 내의 치환 대상 키 (예: "name" -> {{=name}})
@@ -139,6 +141,7 @@ public class S2Template {
      * [Value-based binding] Replaces with 'prefix + value' format only when value is valid.
      * <p>
      * Used when you want to directly include actual data values in queries or messages.
+     * {@code false} counts as "no value"; to print it, pass {@code String.valueOf(flag)}.
      * </p>
      *
      * <p>
@@ -147,6 +150,7 @@ public class S2Template {
      * [Value 기반 바인딩] 값이 유효할 때만 'prefix + value' 형태로 치환합니다.
      * <p>
      * 실제 데이터 값을 쿼리나 메시지에 직접 포함하고 싶을 때 사용합니다.
+     * {@code false} 는 값이 없는 것으로 보므로, 글자로 넣으려면 {@code String.valueOf(flag)} 를 넘기십시오.
      * </p>
      *
      * @param key    Template key to be replaced (e.g., "name" -> {{=name}}) | 템플릿 내의 치환 대상 키 (예: "name" -> {{=name}})
@@ -169,11 +173,13 @@ public class S2Template {
 
     /**
      * [Value-based binding] Replaces with value itself only when value is valid, without prefix.
+     * {@code false} counts as "no value"; to print it, pass {@code String.valueOf(flag)}.
      *
      * <p>
      * [한국어 설명]
      * </p>
      * [Value 기반 바인딩] 접두사 없이 값 자체만 치환합니다.
+     * {@code false} 는 값이 없는 것으로 보므로, 글자로 넣으려면 {@code String.valueOf(flag)} 를 넘기십시오.
      *
      * @param key   Template key to be replaced | 템플릿 내의 치환 대상 키
      * @param value Actual data value to be replaced | 치환될 실제 데이터 값
@@ -196,8 +202,8 @@ public class S2Template {
      * [Value 기반 바인딩] 값이 유효할 때만 'prefix + value' 형태로 치환합니다.
      */
     private S2Template doBind(String key, Object value, String prefix, String suffix) {
-        String p = (prefix != null && !prefix.isBlank()) ? prefix : "";
-        String s = (suffix != null && !suffix.isBlank()) ? suffix : "";
+        String p = prefix != null ? prefix : "";
+        String s = suffix != null ? suffix : "";
         String bindValue = isValid(value) ? p + unwrapOptional(value) + s : "";
         putBinding(key, bindValue);
         return this;
@@ -664,8 +670,8 @@ public class S2Template {
      * @return 메서드 체이닝을 위한 S2Template 인스턴스
      */
     private S2Template doBindWhen(String key, Object condition, Object content, String prefix, String suffix) {
-        String p = (prefix != null && !prefix.isBlank()) ? prefix : "";
-        String s = (suffix != null && !suffix.isBlank()) ? suffix : "";
+        String p = prefix != null ? prefix : "";
+        String s = suffix != null ? suffix : "";
         String bindValue = isValid(condition) && S2Util.isNotEmpty(content) ? p + unwrapOptional(content) + s : "";
         putBinding(key, bindValue);
         return this;
@@ -818,11 +824,11 @@ public class S2Template {
     }
 
     /**
-     * Stores the binding value if it's not null or blank.
+     * Stores the binding value if it's not null or blank. The key is stripped like the keys in the template.
      */
     private void putBinding(String key, String bindValue) {
         if (bindValue != null && !bindValue.isBlank()) {
-            bindings.put(key, bindValue);
+            bindings.put(key != null ? key.strip() : null, bindValue); // render() 도 키를 strip 해서 찾는다
         }
     }
 
