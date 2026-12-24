@@ -1022,8 +1022,11 @@ A missing property or a `null` along the path yields `null` (or the default valu
 - **Expiry**: `expiryMs` counts from when the value was stored. Reading does not extend it, so a change of the source shows
   up after that time at the latest (with Caffeine, 0 to 2 seconds are added per cache). `0` means no expiry.
 - **Concurrent misses**: when several threads miss the same key, one runs the loader and the others share its result. A
-  waiting thread loads by itself if that loader throws or takes longer than `s2.cache.dynamic.max_wait_ms` (system
-  property, 2000 by default).
+  waiting thread loads by itself if that loader throws. If it takes longer than `s2.cache.dynamic.max_wait_ms` (system
+  property, 2000 by default), a warning is logged once, one thread loads again and the others wait once more for
+  whichever finishes first. Raise the value when a lookup is normally that slow.
+- **Circular loaders**: loaders that keep asking for each other's keys (A → B → A) fail with `IllegalStateException`.
+- **Size**: the limit is a number of entries, not bytes. Give caches of large objects a small maximum.
 
 ### 9-3. Version-Adaptive Threading (`S2ThreadUtil`)
 
@@ -1047,7 +1050,7 @@ A missing property or a `null` along the path yields `null` (or the default valu
 
 **Redeploying without restarting the JVM (a WAR on Tomcat, etc.)**
 
-- Call `S2ThreadUtil.shutdownCommonExecutor()` as the application stops (`@PreDestroy`, `contextDestroyed`). Otherwise the JVM shutdown hook keeps the old application in memory. Deployments that restart the process (a Spring Boot jar) do not need it.
+- Call `S2ThreadUtil.shutdownCommonExecutor()` as the application stops (`@PreDestroy`, `contextDestroyed`). Otherwise the JVM shutdown hook keeps the old application in memory. Deployments that restart the process (a Spring Boot jar) do not need it, and the Spring Boot auto-configuration of s2-validator calls it when the last context closes.
 
 **Virtual thread pinning (Java 21-23)**
 

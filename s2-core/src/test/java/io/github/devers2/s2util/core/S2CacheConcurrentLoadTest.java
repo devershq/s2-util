@@ -102,6 +102,54 @@ class S2CacheConcurrentLoadTest {
         assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(1));
     }
 
+    /** 생성 함수가 대기 한도보다 느려도 기다리던 스레드가 한꺼번에 읽지 않는다(처음 1번 + 이어받은 1번). */
+    @Test
+    void slow_loader_does_not_send_every_waiting_thread_to_the_source() throws Exception {
+        AtomicInteger loads = new AtomicInteger();
+        List<Optional<String>> values = together(() -> resolve("test-once-slow-many", "k", k -> {
+            loads.incrementAndGet();
+            sleep(3000);
+            return Optional.of("v");
+        }));
+        assertTrue(values.stream().allMatch(Optional.of("v")::equals), values + " loads=" + loads.get());
+        assertTrue(loads.get() <= 2, "loads=" + loads.get());
+    }
+
+    /** 먼저 읽던 쪽이 느리게 실패해도 이어받은 쪽의 결과를 같이 쓴다. */
+    @Test
+    void slow_failure_does_not_wake_the_threads_waiting_for_the_successor() throws Exception {
+        AtomicInteger loads = new AtomicInteger();
+        CountDownLatch loading = new CountDownLatch(1);
+        Future<Optional<String>> first = pool.submit(() -> resolve("test-once-slow-fail", "k", k -> {
+            loading.countDown();
+            sleep(2500);
+            throw new IllegalStateException("timeout");
+        }));
+        await(loading);
+        List<Optional<String>> values = together(() -> resolve("test-once-slow-fail", "k", k -> {
+            loads.incrementAndGet();
+            sleep(1200);
+            return Optional.of("v");
+        }));
+        assertTrue(values.stream().allMatch(Optional.of("v")::equals));
+        assertEquals("timeout", failure(first).getMessage());
+        assertEquals(1, loads.get());
+    }
+
+    /** A → B → A 처럼 서로를 부르는 생성 함수는 스택이 넘치는 대신 원인을 알리는 예외로 끝나고, 캐시는 계속 쓸 수 있다. */
+    @Test
+    void circular_loaders_fail_with_a_clear_message() {
+        for (int i = 0; i < 2; i++) {
+            var e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> circular("a"));
+            assertTrue(e.getMessage().contains("Circular loader") && e.getMessage().contains("test-once-cycle"), e.getMessage());
+        }
+        assertEquals(Optional.of("ok"), resolve("test-once-cycle", "a", k -> Optional.of("ok")));
+    }
+
+    private static Optional<String> circular(String key) {
+        return resolve("test-once-cycle", key, k -> circular(k.equals("a") ? "b" : "a"));
+    }
+
     @Test
     void waiting_is_bounded_when_the_loading_thread_hangs() throws Exception {
         CountDownLatch loading = new CountDownLatch(1);

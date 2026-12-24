@@ -243,6 +243,9 @@ public class S2Cache {
      */
     private static final long MAX_LOAD_WAIT_MS = Long.getLong("s2.cache.dynamic.max_wait_ms", 2000);
 
+    /** 생성 함수가 같은 키를 다시 찾아도 되는 깊이. 넘으면 서로를 부르는 순환으로 보고 스택이 넘치기 전에 알린다 */
+    private static final int MAX_LOADER_REENTRIES = 8;
+
     private static final String RESOURCE_BUNDLE_CACHE_NAME = "s2.cache.resource_bundle";
 
     /**
@@ -463,6 +466,8 @@ public class S2Cache {
         final ConcurrentHashMap<Object, InFlightLoad<?>> loads = new ConcurrentHashMap<>();
         /** 키를 버린 횟수({@link #invalidate(String, Object)}) — 읽는 사이에 버려졌는지 견주는 데 쓴다 */
         final AtomicLong invalidations = new AtomicLong();
+        /** 느린 생성 함수 경고를 캐시마다 한 번만 남기기 위한 표시 */
+        final AtomicBoolean slowWarned = new AtomicBoolean(false);
 
         DynamicCacheEntry(CacheAdapter<?, ?> adapter, int maxSize, long expiryMs) {
             this.adapter = adapter;
@@ -475,15 +480,21 @@ public class S2Cache {
     private static final class InFlightLoad<V> {
         final Thread owner = Thread.currentThread();
         /** 맵의 락이 아니라 이것으로 기다린다 — 같은 버킷의 다른 키를 막지 않고, 가상 스레드도 묶이지 않는다 */
-        final CountDownLatch done = new CountDownLatch(1);
+        final CountDownLatch done;
         /** 읽기 시작할 때의 {@link DynamicCacheEntry#invalidations} */
         final long startedAt;
-        /** 아래 둘은 {@link #done} 을 열기 전에 쓴다. 생성 함수가 예외를 던졌으면 {@code loaded} 가 false */
-        boolean loaded;
+        /**
+         * 아래 둘은 {@link #done} 을 열기 전에 {@code value} 부터 쓴다. 생성 함수가 예외를 던졌거나 아직 읽는 중이면 {@code loaded} 가
+         * false. 이어받은 쪽과 {@link #done} 을 같이 쓰므로 열렸어도 아직 읽는 중일 수 있어 volatile 로 둔다
+         */
+        volatile boolean loaded;
         V value;
+        /** 생성 함수 안에서 같은 키를 다시 찾은 깊이({@link #owner} 만 읽고 쓴다) */
+        int reentries;
 
-        InFlightLoad(long startedAt) {
+        InFlightLoad(long startedAt, CountDownLatch done) {
             this.startedAt = startedAt;
+            this.done = done;
         }
     }
 
@@ -491,14 +502,24 @@ public class S2Cache {
      * 캐시에 없는 값을 읽는다 — 같은 키를 여러 스레드가 동시에 찾으면 하나만 읽고 나머지는 그 결과를 쓴다.
      * 먼저 읽던 스레드가 실패하면 저마다 읽는다(남의 예외를 넘겨받지 않게).
      */
-    private static <K, V> V loadOnce(DynamicCacheEntry entry, CacheAdapter<K, V> cache, K key, Function<K, V> loader) {
-        InFlightLoad<V> mine = new InFlightLoad<>(entry.invalidations.get());
+    private static <K, V> V loadOnce(String cacheName, DynamicCacheEntry entry, CacheAdapter<K, V> cache, K key,
+            Function<K, V> loader) {
+        InFlightLoad<V> mine = new InFlightLoad<>(entry.invalidations.get(), new CountDownLatch(1));
         @SuppressWarnings("unchecked")
         InFlightLoad<V> running = (InFlightLoad<V>) entry.loads.putIfAbsent(key, mine);
         if (running != null) {
             if (running.owner == Thread.currentThread()) {
                 // 생성 함수 안에서 같은 키를 다시 찾음 — 기다리면 자기 자신을 기다리게 된다
-                return loader.apply(key);
+                if (running.reentries >= MAX_LOADER_REENTRIES) {
+                    throw new IllegalStateException("[S2Cache] Circular loader: loading a key (" + key.getClass().getName()
+                            + ") of cache '" + cacheName + "' keeps asking for the same key");
+                }
+                running.reentries++;
+                try {
+                    return loader.apply(key);
+                } finally {
+                    running.reentries--;
+                }
             }
             try {
                 if (running.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS)) {
@@ -508,9 +529,12 @@ public class S2Cache {
                 Thread.currentThread().interrupt();
                 return loader.apply(key);
             }
-            // 너무 오래 걸림 — 한 스레드가 이어받아 뒤에 오는 스레드는 그쪽을 기다리고, 함께 기다리던 나머지는 저마다 읽는다
+            warnSlowLoader(cacheName, entry);
+            // 너무 오래 걸림 — 한 스레드만 이어받아 읽고 나머지는 둘 중 먼저 끝나는 쪽을 한 번 더 기다린다. 모두 한꺼번에 읽으면
+            // 느려진 DB 에 같은 조회가 몰린다. done 을 같이 써서 어느 쪽이 끝나도 깨어난다
+            mine = new InFlightLoad<>(entry.invalidations.get(), running.done);
             if (!entry.loads.replace(key, running, mine)) {
-                return loader.apply(key);
+                return awaitTakenOver(entry, running, key, loader);
             }
         }
         try {
@@ -522,10 +546,45 @@ public class S2Cache {
         } finally {
             // 자리를 잃었으면(그 키가 버려졌거나 오래 걸려 다른 스레드가 이어받음) 그사이 버린 키가 있는지 본다 — 바뀌기 전 값일 수 있어
             // 남기지 않는다. 이어받힌 뒤에는 어느 키가 버려졌는지 알 수 없어 다른 키를 버린 것이어도 지운다(한 번 더 읽을 뿐이다)
-            if (!entry.loads.remove(key, mine) && entry.invalidations.get() != mine.startedAt) {
+            boolean displaced = !entry.loads.remove(key, mine);
+            if (displaced && entry.invalidations.get() != mine.startedAt) {
                 cache.invalidate(key);
             }
-            mine.done.countDown();
+            // 이어받은 스레드가 아직 읽는 중인데 내가 실패했으면 깨우지 않는다 — 기다리던 스레드가 한꺼번에 읽지 않고 그 결과를 쓰게
+            InFlightLoad<?> successor = displaced && !mine.loaded ? entry.loads.get(key) : null;
+            if (successor == null || successor.done != mine.done) {
+                mine.done.countDown();
+            }
+        }
+    }
+
+    /** 이어받은 스레드가 있을 때 한 번 더 기다린다. 그래도 끝나지 않거나 실패하면 직접 읽는다(무한정 기다리지 않게). */
+    private static <K, V> V awaitTakenOver(DynamicCacheEntry entry, InFlightLoad<V> running, K key, Function<K, V> loader) {
+        @SuppressWarnings("unchecked")
+        InFlightLoad<V> next = (InFlightLoad<V>) entry.loads.get(key);
+        if (next != null && next.done == running.done) {
+            try {
+                running.done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (running.loaded) {
+            return running.value;
+        }
+        return next != null && next.loaded ? next.value : loader.apply(key);
+    }
+
+    private static void warnSlowLoader(String cacheName, DynamicCacheEntry entry) {
+        if (!entry.slowWarned.compareAndSet(false, true)) {
+            return;
+        }
+        if (S2Util.isKorean()) {
+            logger.warn("[S2Cache] 캐시 '{}'의 생성 함수가 {}ms 넘게 걸려 다른 스레드가 같은 키를 다시 읽습니다. 원래 오래 걸리는 조회면 "
+                    + "-Ds2.cache.dynamic.max_wait_ms 를 늘리세요.", cacheName, MAX_LOAD_WAIT_MS);
+        } else {
+            logger.warn("[S2Cache] The loader of cache '{}' took longer than {}ms, so another thread loads the same key again. "
+                    + "If it is normally slow, raise -Ds2.cache.dynamic.max_wait_ms.", cacheName, MAX_LOAD_WAIT_MS);
         }
     }
 
@@ -645,8 +704,9 @@ public class S2Cache {
      * <p>
      * When several threads miss the same key at once, one runs the loader and the others wait for its result, so an
      * expired entry does not send every request to the database. A waiting thread loads by itself if that loader
-     * throws or takes longer than {@code s2.cache.dynamic.max_wait_ms} (2 seconds by default). Different keys never
-     * wait for each other.
+     * throws. When it takes longer than {@code s2.cache.dynamic.max_wait_ms} (2 seconds by default), one waiting thread
+     * loads again and the others wait once more for whichever finishes first. Different keys never wait for each other.
+     * Loaders that keep asking for each other's keys fail with {@link IllegalStateException}.
      * </p>
      *
      * <p>
@@ -658,8 +718,9 @@ public class S2Cache {
      * </p>
      * <p>
      * 여러 스레드가 같은 키를 동시에 찾았는데 값이 없으면 하나만 생성 함수를 실행하고 나머지는 그 결과를 기다려 같이 씁니다. 값이 만료된 순간
-     * 모든 요청이 DB 로 몰리지 않습니다. 그 생성 함수가 예외를 던지거나 {@code s2.cache.dynamic.max_wait_ms}(기본 2초)보다 오래 걸리면
-     * 기다리던 스레드가 직접 읽습니다. 서로 다른 키끼리는 기다리지 않습니다.
+     * 모든 요청이 DB 로 몰리지 않습니다. 그 생성 함수가 예외를 던지면 기다리던 스레드가 직접 읽습니다.
+     * {@code s2.cache.dynamic.max_wait_ms}(기본 2초)보다 오래 걸리면 기다리던 스레드 하나만 다시 읽고, 나머지는 먼저 끝나는 쪽을 한 번 더
+     * 기다립니다. 서로 다른 키끼리는 기다리지 않습니다. 생성 함수들이 서로의 키를 계속 부르면 {@link IllegalStateException} 이 납니다.
      * </p>
      *
      * @param <K>       The type of the cache key | 캐시 키의 타입
@@ -761,7 +822,7 @@ public class S2Cache {
         Optional<V> value = cache.getIfPresent(key);
         if (value == null) {
             // loader 가 null 을 돌려주면 Optional.empty() 로 저장한다 — Caffeine 은 null 을 저장하지 못해 매번 다시 읽는다
-            value = loadOnce(entry, cache, key, k -> {
+            value = loadOnce(cacheName, entry, cache, key, k -> {
                 Optional<V> result = loader.apply(k);
                 return result != null ? result : Optional.empty();
             });

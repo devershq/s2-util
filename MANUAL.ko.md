@@ -1019,8 +1019,11 @@ S2Util.setValue(user, "address.city", "대전");
   다시 시작한 뒤(Spring Boot DevTools, 재배포) 값 타입이 `List` 같은 JDK 클래스인 캐시가 이전 클래스 로더의 객체를 새 코드에 넘기는 일을 막습니다.
 - **만료**: 만료 ms 는 값을 저장한 때부터 셉니다. 자주 읽어도 미뤄지지 않으므로, 원본이 바뀌면 늦어도 그 시간 뒤에는 새 값이 나옵니다
   (Caffeine 을 쓰면 캐시마다 0~2초가 더해집니다). 0 이면 만료되지 않습니다.
-- **동시에 찾을 때**: 값이 없을 때 여러 스레드가 같은 키를 찾으면 하나만 로더를 실행하고 나머지는 그 결과를 같이 씁니다. 로더가 예외를 던지거나
-  `s2.cache.dynamic.max_wait_ms`(시스템 속성, 기본 2000)보다 오래 걸리면 기다리던 스레드가 직접 읽습니다.
+- **동시에 찾을 때**: 값이 없을 때 여러 스레드가 같은 키를 찾으면 하나만 로더를 실행하고 나머지는 그 결과를 같이 씁니다. 로더가 예외를 던지면
+  기다리던 스레드가 직접 읽습니다. `s2.cache.dynamic.max_wait_ms`(시스템 속성, 기본 2000)보다 오래 걸리면 경고를 한 번 남기고, 한 스레드만 다시
+  읽으며 나머지는 먼저 끝나는 쪽을 한 번 더 기다립니다. 원래 오래 걸리는 조회면 이 값을 늘리세요.
+- **순환**: 로더들이 서로의 키를 계속 부르면(A → B → A) `IllegalStateException` 으로 끝납니다.
+- **크기**: 상한은 개수입니다(용량이 아님). 큰 객체를 담는 캐시는 최대 개수를 작게 주세요.
 
 ### 9-3. 버전 적응형 스레드 풀 (`S2ThreadUtil`)
 
@@ -1044,7 +1047,7 @@ S2Util.setValue(user, "address.city", "대전");
 
 **JVM 을 끄지 않는 재배포 (톰캣의 WAR 등)**
 
-- 앱이 멈출 때(`@PreDestroy`·`contextDestroyed`) `S2ThreadUtil.shutdownCommonExecutor()` 를 부르십시오. 부르지 않으면 JVM 종료 훅이 옛 앱을 메모리에 붙듭니다. 프로세스를 다시 띄우는 배포(Spring Boot jar 등)에서는 필요 없습니다.
+- 앱이 멈출 때(`@PreDestroy`·`contextDestroyed`) `S2ThreadUtil.shutdownCommonExecutor()` 를 부르십시오. 부르지 않으면 JVM 종료 훅이 옛 앱을 메모리에 붙듭니다. 프로세스를 다시 띄우는 배포(Spring Boot jar 등)에서는 필요 없고, s2-validator 의 Spring Boot 자동 설정을 쓰면 마지막 컨텍스트가 닫힐 때 자동으로 부릅니다.
 
 **가상 스레드 pinning (Java 21~23)**
 

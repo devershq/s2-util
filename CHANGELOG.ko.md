@@ -40,6 +40,8 @@
 - **`s2.validator.js` 가 브라우저가 실제로 보내는 값으로 검증합니다.** 비활성(`disabled`) 입력칸은 `REQUIRED` 를 포함해 건너뛰고, 같은 이름 여러 칸과 여러 파일은 목록으로 보며, `form="id"` 로 연결된 입력칸을 넣고, 버튼은 누른 것만 봅니다(`validate(form, rules, data, submitter)`). 비활성일 수 있는 필드는 서버 규칙에 `when` 조건을 두십시오.
 - `classRenderer` 가 오류마다 폼을 다시 훑지 않아 빨라졌고, 여러 클래스를 받으며, `aria-invalid` 를 붙였다가 원래 값으로 되돌립니다.
 - s2-validator-plugin: 별표 import 로 가져온 DTO 도 검사합니다(숨어 있던 오타가 새로 빌드 오류로 나올 수 있음). 추상 타입이나 상위 타입의 소스가 없는 DTO 에서 못 찾은 필드는 오류 대신 경고입니다.
+- `S2Cache.resolve` 의 로더가 대기 한도(2초)보다 느리면 기다리던 스레드가 모두 다시 읽던 것을 한 스레드만 다시 읽게 하고 경고를 한 번 남깁니다. 로더들이 서로의 키를 계속 부르면 `StackOverflowError` 대신 원인을 적은 `IllegalStateException` 이 납니다.
+- s2-validator 의 Spring Boot 자동 설정이 마지막 컨텍스트가 닫힐 때 `S2ThreadUtil.shutdownCommonExecutor()` 를 부릅니다. JVM 을 끄지 않는 재배포에서 옛 앱이 메모리에 남지 않습니다.
 
 ### 지원 종료 예정
 

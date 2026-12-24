@@ -34,6 +34,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 
+import io.github.devers2.s2util.core.S2ThreadUtil;
 import io.github.devers2.s2util.core.S2Util;
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
@@ -166,10 +167,18 @@ public class S2ValidatorAutoConfiguration {
 
         @Override
         public void destroy() {
+            boolean last;
             synchronized (LIVE) {
-                if (LIVE.remove(this)) {
+                boolean removed = LIVE.remove(this);
+                if (removed) {
                     apply(this);
                 }
+                last = removed && LIVE.isEmpty();
+            }
+            if (last) {
+                // 마지막 컨텍스트가 닫히면 공용 실행기와 그 JVM 종료 훅을 정리한다 — JVM 을 끄지 않는 재배포에서 옛 앱이 메모리에 남지 않게.
+                // 쓰지 않았으면 아무 일도 없고, 다시 쓰면 새로 만들어진다. 작업이 끝나기를 기다리므로 락 밖에서 부른다
+                S2ThreadUtil.shutdownCommonExecutor();
             }
         }
 

@@ -14,6 +14,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.core.env.MapPropertySource;
 
+import io.github.devers2.s2util.core.S2ThreadUtil;
 import io.github.devers2.s2util.validation.spring.S2ValidatorAutoConfiguration;
 
 /**
@@ -65,6 +66,21 @@ public class SpringBootAutoConfigurationTest {
             Assertions.assertEquals(List.of("이름 is required."), messages(Locale.ENGLISH));
         }
         Assertions.assertEquals(List.of("이름은 필수 입력 항목입니다."), messages(Locale.KOREAN), "reset after close");
+    }
+
+    /** 마지막 컨텍스트가 닫힐 때만 공용 실행기를 정리한다. 다시 쓰면 새로 만들어진다. */
+    @Test
+    void closingTheLastContextShutsDownTheCommonExecutor() {
+        AnnotationConfigApplicationContext first = context(Map.of(), null);
+        AnnotationConfigApplicationContext second = context(Map.of(), null);
+        var executor = S2ThreadUtil.getCommonExecutor();
+        first.close();
+        Assertions.assertFalse(executor.isShutdown(), "another context is alive");
+        second.close();
+        Assertions.assertTrue(executor.isShutdown());
+        var renewed = S2ThreadUtil.getCommonExecutor();
+        Assertions.assertFalse(renewed.isShutdown());
+        S2ThreadUtil.shutdownCommonExecutor();
     }
 
     @Test
