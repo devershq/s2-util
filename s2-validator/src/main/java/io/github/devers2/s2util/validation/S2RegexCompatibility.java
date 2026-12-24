@@ -72,6 +72,7 @@ final class S2RegexCompatibility {
         }
         int groupCount = countCapturingGroups(pattern);
         boolean inClass = false;
+        int quantifierEnd = -1; // 바로 앞 수량자가 끝난 위치(그 다음 글자의 인덱스)
         int length = pattern.length();
         for (int i = 0; i < length; i++) {
             char c = pattern.charAt(i);
@@ -146,8 +147,39 @@ final class S2RegexCompatibility {
             if ((c == '*' || c == '+' || c == '?' || c == '}') && next == '+') {
                 return "possessive quantifier '" + c + "+'";
             }
+
+            // Java 는 수량자 뒤의 {n} 을 받아들이지만(a{2}{3}, a+{2}) JS 는 문법 오류로 보아 모든 값이 실패한다
+            int end = endOfQuantifier(pattern, i);
+            if (end > 0) {
+                if (c == '{' && quantifierEnd == i) {
+                    return "quantifier after a quantifier '" + pattern.substring(i, end) + "'";
+                }
+                if (end < length && pattern.charAt(end) == '+') {
+                    return "possessive quantifier '" + pattern.charAt(end - 1) + "+'";
+                }
+                quantifierEnd = end;
+                i = end - 1;
+            }
         }
         return null;
+    }
+
+    /** 이 위치에서 시작하는 수량자(뒤의 '?' 포함)가 끝나는 위치, 수량자가 아니면 -1 */
+    private static int endOfQuantifier(String pattern, int start) {
+        char c = pattern.charAt(start);
+        int end = start + 1;
+        if (c == '{') {
+            while (end < pattern.length() && (Character.isDigit(pattern.charAt(end)) || pattern.charAt(end) == ',')) {
+                end++;
+            }
+            if (end == start + 1 || end >= pattern.length() || pattern.charAt(end) != '}') {
+                return -1;
+            }
+            end++;
+        } else if (c != '*' && c != '+' && c != '?') {
+            return -1;
+        }
+        return end < pattern.length() && pattern.charAt(end) == '?' ? end + 1 : end;
     }
 
     /**

@@ -819,8 +819,12 @@ const formFieldReader = (form, additionalData, byName = elementsByName(form)) =>
   return elements.length === 0 ? { present: false } : { present: true, value: getFieldValue(elements) };
 };
 
-const isPlainObject = (value) =>
-  value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+// 프로토타입이 없는 객체(Object.create(null), 쿼리 문자열 파서의 결과 등)도 일반 데이터로 본다
+const isPlainObject = (value) => {
+  if (value === null || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
 
 /**
  * Path of the object or row that contains a field: <code>items[0].qty</code> → <code>items[0]</code>,
@@ -839,12 +843,14 @@ const parentPath = (name) => {
  * Flattens nested data into form-style paths: <code>{ a: { b: 1 }, items: [{ qty: 2 }], tags: ['x'] }</code> →
  * <code>{ a, 'a.b': 1, items, 'items[0]', 'items[0].qty': 2, tags, 'tags[0]': 'x' }</code>. Arrays of objects are
  * rows (null rows are skipped, like the server); arrays of other values stay a value (a checkbox group) and are also
- * indexed for <code>tags[]</code> rules. Flat keys pass through.
+ * indexed for <code>tags[]</code> rules. Flat keys pass through. Only plain objects are expanded; convert class instances
+ * to plain data first.
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
  * 중첩 데이터를 폼 방식 경로로 펼칩니다. 객체 배열은 행이며(null 행은 서버처럼 건너뜀), 그 밖의 배열은 값(체크박스 그룹)으로 두면서
- * <code>tags[]</code> 규칙을 위해 요소별로도 펼칩니다. 이미 펼친 키는 그대로 둡니다.
+ * <code>tags[]</code> 규칙을 위해 요소별로도 펼칩니다. 이미 펼친 키는 그대로 둡니다. 일반 객체만 펼치므로 클래스 인스턴스는 먼저 일반
+ * 데이터로 바꿔 넘기십시오.
  *
  * @function flattenData
  * @param {Object} data - Data | 데이터
@@ -1676,6 +1682,9 @@ const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
       return compareExactDecimal(value, rule.value) >= 0;
     case 'MAX_VALUE':
       return compareExactDecimal(value, rule.value) <= 0;
+    case 'EMAIL':
+      if (String(value).length > EMAIL_MAX_LENGTH) return false;
+    // 형식은 아래에서 정규식으로 검사
     case 'REGEX':
     case 'NUMBER':
     case 'TEXT_INTACT':
@@ -1683,7 +1692,6 @@ const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
     case 'MPHONE_NO':
     case 'TEL_NO':
     case 'INTERNATIONAL_TEL_NO':
-    case 'EMAIL':
     case 'ZIP':
     case 'LOGIN_ID':
     case 'PASSWORD':
@@ -1734,9 +1742,8 @@ const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
       const eqValue = getTargetFieldValue(rule.value, formData, prefix, fieldName);
       return (
         value === eqValue ||
-        (Array.isArray(value) &&
-          Array.isArray(eqValue) &&
-          value.slice().sort().join(',') === eqValue.slice().sort().join(','))
+        (Array.isArray(value) && Array.isArray(eqValue) && hasSameValues(value, eqValue)) ||
+        (value instanceof Date && eqValue instanceof Date && value.getTime() === eqValue.getTime())
       );
     }
     default:
@@ -1752,6 +1759,17 @@ const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
       );
       return false;
   }
+};
+
+// 이메일 최대 길이 (서버 S2Rule 과 같음). 로컬 64 + '@' + 도메인 255
+const EMAIL_MAX_LENGTH = 320;
+
+// 여러 값이 순서와 관계없이 같은지: 앞뒤 공백을 뺀 글자로 비교 (서버 S2Rule.sortedTexts 와 같음)
+const hasSameValues = (a, b) => {
+  const texts = (values) => values.map((v) => (v === null || v === undefined ? '' : String(v).trim())).sort();
+  const x = texts(a);
+  const y = texts(b);
+  return x.length === y.length && x.every((v, i) => v === y[i]);
 };
 
 // CSS 속성 선택자 값(따옴표 안)으로 쓸 수 있게 이스케이프 — name 에 따옴표·역슬래시가 있으면 선택자 오류로 submit 처리가 중단되던 문제
@@ -1782,6 +1800,7 @@ const javaWhitespace = (pattern) => {
       const next = pattern[i + 1];
       if (next === 's') out += inClass ? JAVA_SPACE : `[${JAVA_SPACE}]`;
       else if (next === 'S' && !inClass) out += `[^${JAVA_SPACE}]`;
+      else if (!/[A-Za-z0-9^$\\.*+?()[\]{}|/]/.test(next) && !(inClass && next === '-')) out += next; // \- 처럼 뜻이 같은 이스케이프는 u 플래그에서 문법 오류라 뺀다
       else out += c + next;
       i++;
       continue;
@@ -1814,7 +1833,7 @@ const fullMatchRegExp = (rawRegex) => {
       // u 플래그: Java 처럼 코드 포인트 단위로 본다('.' 이 이모지 한 글자와 일치, [\uD83D\uDE00] 이 한 문자)
       regExp = new RegExp(source, 'u');
     } catch (e) {
-      // u 에서만 문법 오류인 패턴(\- 같은 Java 가 허용하는 이스케이프)은 플래그 없이 평가한다
+      // u 에서만 문법 오류인 패턴(이스케이프하지 않은 '}' 등 Java 가 허용하는 것)은 플래그 없이 평가한다
       regExp = new RegExp(source);
     }
     if (FULL_MATCH_CACHE.size >= FULL_MATCH_CACHE_LIMIT) FULL_MATCH_CACHE.clear();
@@ -1922,10 +1941,7 @@ const validateJumin = (jumin, checksumEnabled = false) => {
 
   // 달력 날짜 유효성 검증 (윤년 포함)
   if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return false;
-  const date = new Date(year, mm - 1, dd);
-  if (date.getFullYear() !== year || date.getMonth() !== mm - 1 || date.getDate() !== dd) {
-    return false;
-  }
+  if (!utcDate(year, mm, dd)) return false;
 
   // Checksum is opt-in: numbers issued or changed from Oct 2020 carry random digits regardless of birth date. | 검증번호 검사는 선택: 2020-10 이후 부여·변경된 번호는 출생일과 무관하게 임의번호
   if (!checksumEnabled) {
@@ -1966,6 +1982,25 @@ const validateJumin = (jumin, checksumEnabled = false) => {
 };
 
 /**
+ * Date from calendar parts, or null when that date does not exist. Calculated in UTC so the result does not depend on the
+ * browser's time zone: in local time an hour skipped by daylight saving moves forward and compares wrongly with the server.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 달력 값으로 날짜를 만들고, 없는 날짜면 null 을 반환합니다. 브라우저 시간대의 영향을 받지 않도록 UTC 로 계산합니다. 현지 시간으로 만들면
+ * 서머타임으로 건너뛴 시각이 뒤로 밀려 서버와 비교 결과가 달라집니다.
+ *
+ * @function utcDate
+ */
+const utcDate = (year, month, day, hour = 0, minute = 0, second = 0, millisecond = 0) => {
+  // setUTCFullYear 는 0~99년을 그대로 둠 (Date.UTC(50, 0, 1)은 1950년). 굴러간(rolled-over) 날짜는 되짚어 걸러냄
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, millisecond);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date : null;
+};
+
+/**
  * DATE validation (string yyyyMMdd or yyyy-MM-dd, or Date object).
  * <p>
  * Validates the date format and that the date exists on the calendar (leap years included).
@@ -1998,12 +2033,7 @@ const validateDate = (value) => {
     // 되짚어 입력값과 일치하는지 확인해야 서버(LocalDate.of)와 동일하게 걸러낼 수 있다 | JS Date silently
     // rolls invalid dates over (e.g. Feb 30 -> Mar 2) instead of throwing, so the constructed Date must
     // be checked back against the input to reject them the same way the server's LocalDate.of() does.
-    // setFullYear keeps years 0-99 as-is; new Date(50, 0, 1) would map to 1950. | setFullYear 는 0~99년을 그대로 둠 (new Date(50, 0, 1)은 1950년이 됨)
-    const parsed = new Date(2000, 0, 1);
-    parsed.setFullYear(year, month - 1, day);
-    return (
-      parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
-    );
+    return utcDate(year, month, day) !== null;
   } else if (value instanceof Date) {
     return !isNaN(value.getTime());
   }
@@ -2039,16 +2069,12 @@ const parseDate = (value) => {
     const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
     const [hour, minute, second] = [Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)];
     if (hour > 23 || minute > 59 || second > 59) return null;
-    // setFullYear 는 0~99년을 그대로 둠 (new Date(50, 0, 1)은 1950년). 굴러간(rolled-over) 날짜는 되짚어 걸러냄
-    const parsed = new Date(2000, 0, 1);
-    parsed.setFullYear(year, month - 1, day);
-    parsed.setHours(hour, minute, second, 0);
-    if (parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) {
-      return null;
-    }
-    return parsed;
+    return utcDate(year, month, day, hour, minute, second);
   } else if (value instanceof Date) {
-    return isNaN(value.getTime()) ? null : value;
+    // 서버(시스템 시간대의 LocalDateTime)처럼 현지 달력·시계 값으로 비교
+    return isNaN(value.getTime())
+      ? null
+      : utcDate(value.getFullYear(), value.getMonth() + 1, value.getDate(), value.getHours(), value.getMinutes(), value.getSeconds(), value.getMilliseconds());
   }
   return null;
 };
@@ -2193,7 +2219,10 @@ const systemMessage = (ko, en) => {
 /**
  * Plain decimal number notation shared with the server validator (S2Rule.NUMERIC_PATTERN).
  */
-const NUMERIC_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NUMERIC_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+// 이보다 긴 문자열은 숫자로 읽지 않는다 (서버 S2Rule 과 같음)
+const NUMERIC_TEXT_MAX_LENGTH = 1000;
 
 /**
  * Parses a plain decimal number exactly as { sign, digits, exp } (value = sign × digits × 10^exp, digits without
@@ -2213,6 +2242,7 @@ const toExactDecimal = (value) => {
   } else {
     if (value === null || value === undefined) return null;
     str = String(value).trim();
+    if (str.length > NUMERIC_TEXT_MAX_LENGTH) return null;
   }
   if (!NUMERIC_PATTERN.test(str)) return null;
   const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(str);
