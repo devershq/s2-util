@@ -1064,6 +1064,8 @@ On Java 21+, even `newExecutor(1)` does not promise to run tasks in the order th
   A task that submits subtasks to the same executor and waits for them can deadlock when it is full, so submit subtasks to a different executor.
 - For work bound by a limited resource (database pool, external API), use `newExecutor(n[, maxPending])` instead of `getCommonExecutor()` to match its concurrency.
 - The common executor is shared by the whole application. Do not close it yourself (try-with-resources included).
+- A task running in the common executor **must not wait for another task submitted to it** (`join()`, `get()`). On Java 17 it has only as many threads as cores until its queue fills, so once every thread is waiting, nothing ever runs again. Java 21+ behaves the same when a concurrency cap is set.
+  Submit the subtasks you wait for to a separate executor from `newExecutor(n)`. Passing the common executor to an `HttpClient` (`executor(...)`) and calling `send()` from a common-executor task is the same case: the responses are handled in that executor.
 - The Java 17 common executor runs tasks on the submitting thread when its queue is full. Memory stays safe but the submitter slows down, and tasks submitted after shutdown are silently discarded.
 
 **Redeploying without restarting the JVM (a WAR on Tomcat, etc.)**

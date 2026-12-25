@@ -329,6 +329,12 @@ public class S2ThreadUtil {
      * The whole application shares it, so do not close it yourself (try-with-resources included). If it was closed, the
      * next call creates a new one.
      * </p>
+     * <p>
+     * A task running in it must not wait for another task submitted to it. On Java 17 it has only as many threads as
+     * cores until its queue fills, so once every thread is waiting, nothing ever runs again. Submit the subtasks you wait
+     * for to a separate {@link #newExecutor(int)}, and do not pass this executor to an {@code HttpClient} whose
+     * {@code send()} is called from it.
+     * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
@@ -340,6 +346,11 @@ public class S2ThreadUtil {
      * </p>
      * <p>
      * 애플리케이션 전체가 같이 쓰므로 직접 닫지 마세요(try-with-resources 포함). 닫으면 다음 호출이 새 실행기를 만듭니다.
+     * </p>
+     * <p>
+     * 이 실행기에서 도는 작업 안에서 이 실행기에 넣은 다른 작업을 기다리지 마세요. Java 17 에서는 대기열이 차기 전까지 스레드가 코어 수뿐이라,
+     * 스레드가 모두 기다리기만 하면 영구히 멈춥니다. 기다릴 하위 작업은 {@link #newExecutor(int)} 로 따로 만든 실행기에 넣고, 이 실행기에서
+     * {@code send()} 를 부를 {@code HttpClient} 에도 넘기지 마세요.
      * </p>
      *
      * @return Virtual or sized Platform Executor service | 가상 혹은 제한된 크기의 플랫폼 실행기
