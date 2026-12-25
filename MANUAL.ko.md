@@ -182,7 +182,7 @@ s2:
   ```
 - **요청 언어:** `S2BindValidator`가 `LocaleContextHolder`를 읽으므로 Spring MVC 의 `LocaleResolver`(Accept-Language, 쿠키, 세션)를 그대로 따릅니다.
 - 조회 순서: 명시 키(`.rule(type, value, key)`)를 `MessageSource` → `bundle` 에서 → 규칙에 지정한 메시지 → 내장 키(`valid.err.*`)를 `MessageSource` → `bundle` 에서 → 내장 메시지. 그래서 `valid.err.*` 는 규칙에 메시지를 달지 않은 규칙의 기본 문구만 바꿉니다.
-- 설정은 검증기의 전역 설정이며, 컨텍스트가 시작될 때 적용되고 닫힐 때 초기화됩니다.
+- 설정은 검증기의 전역 설정이며, 컨텍스트가 시작될 때 적용되고 닫힐 때 초기화됩니다. `@WebMvcTest` 시험에도 적용됩니다.
 - Spring Boot 없이 다른 출처(DB 등)를 쓰려면 `S2Validator.setMessageResolver((key, locale) -> …)`로 직접 연결합니다.
 
 ---
@@ -452,7 +452,7 @@ S2Validator.<PaymentDTO>builder()
 | `NE` | 같지 않음 (`EQ`의 반대이므로 빈 값도 충족) |
 | `GT` `GTE` `LT` `LTE` | 숫자 비교. `MIN_VALUE`와 같이 일반 숫자만 인정하며, 비었거나 `"1,000"`처럼 숫자가 아니면 불충족 |
 | `IN` / `NOT_IN` | 목록(컬렉션 또는 배열) 중 하나와 같음 / 어느 것과도 같지 않음. 체크박스 그룹은 하나라도 포함하면 `IN` |
-| `EMPTY` / `NOT_EMPTY` | 비었음 / 값 있음. 공백 문자열과 체크하지 않은 그룹도 빈 값 |
+| `EMPTY` / `NOT_EMPTY` | 비었음 / 값 있음. 공백 문자열과 체크하지 않은 그룹도 빈 값. 불리언의 `false`는 빈 값이 아니므로 `when(field, false)`로 씀 |
 
 - 비교 값이 연산자에 맞지 않으면(`GT`에 `"abc"`, `IN`에 목록이 아닌 값, `EQ`에 목록) 검증기를 만들 때 `IllegalArgumentException`이 납니다.
   목록 밖 필드의 `when("items[].type", …)`처럼 어느 행인지 정할 수 없는 조건도 같습니다.
@@ -850,6 +850,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   - 비활성(`disabled`) 입력칸(비활성 `fieldset` 안 포함)은 전송되지 않습니다. 같은 이름의 입력칸이 모두 비활성이면 화면에 없는 필드로 보아 `REQUIRED` 를 포함한 규칙을 건너뛰고, 조건과 교차 필드 규칙에서는 값이 없는 것으로 봅니다. 서버는 입력칸이 비활성이었는지 알 수 없어 그대로 검증하므로, 규칙에 같은 뜻의 `when(...)` 조건을 붙이십시오.
   - 같은 이름의 입력칸 여러 개(히든 `ids`, 반복되는 텍스트 입력칸)와 `<input type="file" multiple>`(파일 이름)은 서버의 `List` 필드처럼 목록입니다.
   - `form="폼id"` 로 연결된 폼 밖의 입력칸도 포함합니다.
+  - 체크하지 않은 체크박스는 전송되지 않으므로 빈 값입니다. Spring 의 `th:field`·`<form:checkbox>` 가 함께 만드는 표시자(`_필드`)가 있으면 서버의 `boolean` 필드처럼 `false` 로 봅니다. 표시자가 없는 폼에서는 `when("agree", false)` 대신 `when("agree", S2Operator.NE, true)` 를 쓰십시오(빈 값도 충족).
   - 제출 버튼은 누른 것만 값이 있으므로 조건에서 참조할 수 있습니다(`when("action", "publish")`). `validate` 를 직접 호출할 때는 버튼을 네 번째 인자로 넘기십시오: `S2Validator.validate(form, rules, data, event.submitter)`. 실시간 검증에는 누른 버튼이 없습니다.
 - **히든 필드 및 커스텀 위젯 에러 프록시 (`{fieldName}_error`)**:
   숨김 입력 필드(`<input type="hidden">`)나 커스텀 드롭다운 등 브라우저 네이티브 툴팁을 띄울 수 없는 요소는 `name` 속성이 `{fieldName}_error`인 태그(`span`, `div` 등. `id`로는 찾지 않음)를 선언해두면 `s2.validator.js`가 해당 위치에 오류 메시지를 자동으로 렌더링합니다:
@@ -866,6 +867,13 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
       // 검증 실패: 비동기 전송 중단
       return;
   }
+  ```
+  폼의 `submit` 이벤트에서 직접 보내는 코드(jQuery `$(form).on('submit', …)`, htmx `hx-post`)는 자동 검증보다 먼저 실행되어 잘못된 입력도 보냅니다. 그 처리기 첫머리에서 위처럼 검증하고, htmx 는 요청 직전 이벤트에서 막으십시오:
+  ```javascript
+  document.body.addEventListener('htmx:beforeRequest', (e) => {
+      const form = e.detail.elt;
+      if (form.matches('form[data-s2-rules]') && Object.keys(S2Validator.validate(form)).length > 0) e.preventDefault();
+  });
   ```
 - **히든 필드 자동 Fallback**:
   `{fieldName}_error` 프록시가 없고 필드의 어떤 요소도 툴팁을 띄울 수 없는 경우(`type="hidden"`, `readonly`, `visibility:hidden`, 또는 닫힌 탭·아코디언 같은 `display:none` 컨테이너나 닫힌 `<details>` 안), S2Validator가 1px 투명 앵커 하나를 임시로 만들어 브라우저 네이티브 툴팁이 표시되도록 합니다 (폼 먹통 방지). 앵커는 히든 필드 바로 뒤, 또는 앵커 자신이 그려지도록 렌더링되지 않는 가장 바깥 컨테이너 바로 뒤에 둡니다. 라디오·체크박스 그룹은 필드당 앵커 하나입니다. 앵커는 메시지를 `aria-label`로 제공하고 `name`이 없어 전송되지 않으며, 다음 검증 시 또는 사용자 입력 시 자동으로 제거됩니다. 와일드카드 행 필드(`items[].x`)에도 적용됩니다.

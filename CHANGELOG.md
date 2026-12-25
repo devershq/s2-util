@@ -43,6 +43,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - s2-validator-plugin: DTOs from wildcard imports are checked (a hidden typo may now fail the build). A field not found in an abstract type, or in a DTO whose supertype source is missing, is a warning instead of an error.
 - When a `S2Cache.resolve` loader is slower than the wait limit (2 seconds), only one waiting thread loads again instead of all of them, and a warning is logged once. Loaders that keep asking for each other's keys fail with an `IllegalStateException` naming the cache instead of a `StackOverflowError`.
 - The Spring Boot auto-configuration of s2-validator calls `S2ThreadUtil.shutdownCommonExecutor()` when the last context closes, so a redeploy without a JVM restart does not keep the old application in memory.
+- Spring Boot: the auto-configuration now applies in `@WebMvcTest` tests too (Boot 3 and 4). Validation messages changed in `messages.properties` used to come out as the built-in ones only in these tests.
 
 ### Deprecated
 

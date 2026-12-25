@@ -182,7 +182,7 @@ s2:
   ```
 - **Request language:** `S2BindValidator` reads `LocaleContextHolder`, so it follows Spring MVC's `LocaleResolver` (Accept-Language, cookie, session).
 - Lookup order: an explicit key (`.rule(type, value, key)`) in `MessageSource` → `bundle`, then the message set on the rule, then the built-in key (`valid.err.*`) in `MessageSource` → `bundle`, then the built-in message. So `valid.err.*` only changes the default text of rules without their own message.
-- The settings are the validator's global settings; they apply when the context starts and are reset when it closes.
+- The settings are the validator's global settings; they apply when the context starts and are reset when it closes. `@WebMvcTest` tests get them too.
 - To use another source (a database, for example) without Spring Boot, plug it in with `S2Validator.setMessageResolver((key, locale) -> …)`.
 
 ---
@@ -452,7 +452,7 @@ S2Validator.<PaymentDTO>builder()
 | `NE` | Not equal (the negation of `EQ`, so an empty value also satisfies it) |
 | `GT` `GTE` `LT` `LTE` | Numeric comparison. Only plain numbers count, as with `MIN_VALUE`; empty or non-numeric values such as `"1,000"` do not satisfy it |
 | `IN` / `NOT_IN` | Equal to one of the listed values (collection or array) / to none of them. A checkbox group satisfies `IN` if it contains any |
-| `EMPTY` / `NOT_EMPTY` | Empty / present. Blank strings and unchecked groups are empty |
+| `EMPTY` / `NOT_EMPTY` | Empty / present. Blank strings and unchecked groups are empty. A boolean `false` is not, so write `when(field, false)` |
 
 - A value that does not fit the operator (`"abc"` for `GT`, a non-list for `IN`, a list for `EQ`) throws `IllegalArgumentException` when the validator is built.
   So does a condition that cannot tell which row is meant, such as `when("items[].type", …)` on a field outside the list.
@@ -851,6 +851,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   - Disabled inputs (also inside a disabled `fieldset`) are not submitted. If every input of a name is disabled, the field is treated like one that is not on the page: its rules, `REQUIRED` included, are skipped, and conditions and cross-field rules see no value. The server cannot know that the input was disabled and still validates the field, so give the rule a matching `when(...)` condition.
   - Several inputs with the same name (hidden `ids`, repeated text inputs) and `<input type="file" multiple>` (file names) are lists, as in the server's `List` field.
   - Inputs outside the form linked with `form="formId"` are included.
+  - An unchecked checkbox is not submitted, so it is empty. With the marker that Spring's `th:field` and `<form:checkbox>` add (`_field`), it counts as `false`, like a `boolean` field on the server. In a form without the marker write `when("agree", S2Operator.NE, true)`, which an empty value also satisfies, instead of `when("agree", false)`.
   - Of the submit buttons, only the clicked one has a value, so a condition can refer to it (`when("action", "publish")`). When you call `validate` yourself, pass the button as the fourth argument: `S2Validator.validate(form, rules, data, event.submitter)`. Live validation runs without a clicked button.
 - **Hidden Input & Custom Widget Error Proxy (`{fieldName}_error`)**:
   Hidden inputs (`<input type="hidden">`) or custom UI elements cannot display native browser tooltips. Adding a proxy element whose `name` attribute is `{fieldName}_error` (e.g., `<span name="termsAgreed_error" class="error"></span>`; an `id` is not looked up) enables `s2.validator.js` to automatically inject the error message text into it:
@@ -867,6 +868,13 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
       // Abort submission and handle errors
       return;
   }
+  ```
+  Code that sends the form from its own `submit` event (jQuery `$(form).on('submit', …)`, htmx `hx-post`) runs before the automatic validation, so it sends invalid input too. Validate as above at the top of that handler; for htmx, stop the request in the event fired just before it:
+  ```javascript
+  document.body.addEventListener('htmx:beforeRequest', (e) => {
+      const form = e.detail.elt;
+      if (form.matches('form[data-s2-rules]') && Object.keys(S2Validator.validate(form)).length > 0) e.preventDefault();
+  });
   ```
 - **Auto-Fallback for Hidden Fields**:
   If no `{fieldName}_error` proxy is found and no element of the field can show a tooltip (`type="hidden"`, `readonly`, `visibility:hidden`, or inside a `display:none` container or a closed `<details>`, such as a closed tab or accordion), S2Validator creates one temporary 1px transparent anchor so the browser can display a native tooltip instead of failing silently. The anchor is placed right after the hidden field, or after the outermost non-rendered container so that it is itself rendered. Radio/checkbox groups get one anchor per field. The anchor carries the message as `aria-label`, has no `name` (never submitted), and is removed on the next validation or user interaction. This applies to wildcard row fields (`items[].x`) as well.

@@ -1,5 +1,8 @@
 package io.github.devers2.s2util.validation;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -212,5 +215,18 @@ public class SpringBootAutoConfigurationTest {
         List<String> candidates = new ArrayList<>();
         ImportCandidates.load(AutoConfiguration.class, getClass().getClassLoader()).forEach(candidates::add);
         Assertions.assertTrue(candidates.contains(S2ValidatorAutoConfiguration.class.getName()), candidates.toString());
+    }
+
+    /** {@code @WebMvcTest} 는 이 목록에 적힌 자동 설정만 불러온다. 없으면 시험의 문구가 운영과 다르다(messages.properties 를 안 봄) */
+    @Test
+    void autoConfigurationIsRegisteredForTheWebMvcTestSlice() throws IOException {
+        for (String annotation : List.of(
+                "org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureWebMvc", // Boot 3
+                "org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureWebMvc")) { // Boot 4
+            try (InputStream list = getClass().getResourceAsStream("/META-INF/spring/" + annotation + ".imports")) {
+                Assertions.assertEquals(S2ValidatorAutoConfiguration.class.getName(),
+                        new String(list.readAllBytes(), StandardCharsets.UTF_8).trim(), annotation);
+            }
+        }
     }
 }

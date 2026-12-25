@@ -42,6 +42,7 @@
 - s2-validator-plugin: 별표 import 로 가져온 DTO 도 검사합니다(숨어 있던 오타가 새로 빌드 오류로 나올 수 있음). 추상 타입이나 상위 타입의 소스가 없는 DTO 에서 못 찾은 필드는 오류 대신 경고입니다.
 - `S2Cache.resolve` 의 로더가 대기 한도(2초)보다 느리면 기다리던 스레드가 모두 다시 읽던 것을 한 스레드만 다시 읽게 하고 경고를 한 번 남깁니다. 로더들이 서로의 키를 계속 부르면 `StackOverflowError` 대신 원인을 적은 `IllegalStateException` 이 납니다.
 - s2-validator 의 Spring Boot 자동 설정이 마지막 컨텍스트가 닫힐 때 `S2ThreadUtil.shutdownCommonExecutor()` 를 부릅니다. JVM 을 끄지 않는 재배포에서 옛 앱이 메모리에 남지 않습니다.
+- Spring Boot: `@WebMvcTest` 시험에도 자동 설정이 적용됩니다(Boot 3·4). 이전에는 `messages.properties` 로 바꾼 검증 문구가 이 시험에서만 내장 문구로 나왔습니다.
 
 ### 지원 종료 예정
 
