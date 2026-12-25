@@ -38,6 +38,7 @@ import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.devers2.s2util.exception.S2PropertyAccessException;
 import io.github.devers2.s2util.log.S2LogManager;
@@ -141,7 +142,7 @@ public class S2Copier<S> {
      * 같은 이름의 원본 필드를 자동으로 탐색합니다.
      * </p>
      *
-     * @param sourceFieldName The field name in the source object | 원본 객체의 필드명
+     * @param sourceFieldName The field name in the source object, a path ({@code address.city}) or the name of a no-arg method ({@code fullName}) | 원본 객체의 필드명, 경로({@code address.city}) 또는 인자 없는 메서드 이름({@code fullName})
      * @param targetFieldName The field name in the target object | 대상 객체의 필드명
      * @return This S2Copier instance for method chaining | 메서드 체이닝을 위한 이 인스턴스
      */
@@ -268,9 +269,11 @@ public class S2Copier<S> {
      * This method respects all previously configured rules (field mappings, exclusions, and null-handling).
      * Fields are accessed using {@link S2Util#getValue(Object, Object)} and {@link S2Util#setValue(Object, Object, Class, Object)},
      * ensuring optimal performance through MethodHandle caching. A target field is copied only when the source has that
-     * property; a value of a different type is converted with {@link S2Util#cast(Object, Class)} when possible. Other
-     * field-level copy errors (no setter, unconvertible value) skip the field and are logged at DEBUG, while getter/setter
-     * failures and an exceeded deep-copy depth are thrown.
+     * property: a field, a {@code get}/{@code is} getter, or any no-arg method of a record or annotation. Another method of
+     * the same name ({@code cancel()}) might change the source, so it is called only when named with
+     * {@link #map(String, String)}. A value of a different type is converted with {@link S2Util#cast(Object, Class)} when
+     * possible. Other field-level copy errors (no setter, unconvertible value) skip the field and are logged at DEBUG, while
+     * getter/setter failures and an exceeded deep-copy depth are thrown.
      * </p>
      *
      * <p>
@@ -288,9 +291,11 @@ public class S2Copier<S> {
      * </p>
      * 원본에서 지정된 대상 객체로 데이터를 복사합니다.
      * <p>
-     * 이전에 설정한 모든 규칙(필드 매핑, 제외 목록, null 처리)을 준수합니다. 대상 필드는 원본에 그 속성이 있을 때만 복사하며,
-     * 타입이 다르면 가능할 때 {@link S2Util#cast(Object, Class)} 로 변환합니다. 그 밖의 필드 단위 오류(쓸 곳이 없음, 변환 불가)는
-     * 그 필드를 건너뛰고 DEBUG 로그를 남기며, getter·setter 자체의 실패와 깊은 복사 깊이 초과는 예외로 알립니다.
+     * 이전에 설정한 모든 규칙(필드 매핑, 제외 목록, null 처리)을 준수합니다. 대상 필드는 원본에 그 속성이 있을 때만 복사합니다.
+     * 필드, {@code get}/{@code is} getter, 레코드·애너테이션의 인자 없는 메서드가 속성입니다. 이름만 같은 그 밖의 메서드({@code cancel()})는
+     * 원본을 바꿀 수 있어 {@link #map(String, String)} 으로 이름을 적은 경우에만 부릅니다. 타입이 다르면 가능할 때
+     * {@link S2Util#cast(Object, Class)} 로 변환합니다. 그 밖의 필드 단위 오류(쓸 곳이 없음, 변환 불가)는 그 필드를 건너뛰고
+     * DEBUG 로그를 남기며, getter·setter 자체의 실패와 깊은 복사 깊이 초과는 예외로 알립니다.
      * </p>
      * <p>
      * <b>대상 타입별 동작:</b>
@@ -349,7 +354,7 @@ public class S2Copier<S> {
             var sourceFieldName = fieldMapping.getOrDefault(targetFieldName, targetFieldName);
 
             // 2-1. 원본에 없는 속성은 대상 값을 그대로 둔다(일부 필드만 가진 DTO 로 엔티티를 갱신할 때 id 등이 null 로 지워지지 않도록)
-            if (!sourceHasProperty(sourceFieldName)) {
+            if (!sourceHasProperty(sourceFieldName, fieldMapping.containsKey(targetFieldName))) {
                 continue;
             }
 
@@ -432,9 +437,10 @@ public class S2Copier<S> {
         }
     }
 
-    /** 깊은 복사에서도 원본과 함께 쓰는 불변 값(문자열·숫자·날짜·enum 등)인지 */
+    /** 깊은 복사에서도 원본과 함께 쓰는 불변 값(문자열·숫자·날짜·enum·예외 등)인지 */
     private static boolean isSharedValue(Object value) {
-        return value instanceof Enum || (value.getClass().getClassLoader() == null && !value.getClass().isArray()
+        return value instanceof Enum || value instanceof Throwable
+                || (value.getClass().getClassLoader() == null && !value.getClass().isArray()
                 && !(value instanceof java.util.Collection) && !(value instanceof Map) && !(value instanceof java.util.Date));
     }
 
@@ -497,7 +503,7 @@ public class S2Copier<S> {
         }
         // 원본 필드가 아닌 매핑: 중첩 경로("address.city")와 getter 만 있는 속성
         targetKeys.forEach((sourceName, mapKeys) -> {
-            if (sourceHasProperty(sourceName)) {
+            if (sourceHasProperty(sourceName, true)) {
                 for (var mapKey : mapKeys) {
                     putToMap(targetMap, sourceName, mapKey, null, visited);
                 }
@@ -717,8 +723,8 @@ public class S2Copier<S> {
         }
 
         // JDK 값 타입(LocalDate·BigDecimal·UUID·enum 등): 불변이므로 그대로 공유
-        // (내부 필드에 접근할 수 없어 복사를 시도하면 값이 통째로 빠지던 문제 방지)
-        if (source instanceof Enum || sourceClass.getClassLoader() == null) {
+        // (내부 필드에 접근할 수 없어 복사를 시도하면 값이 통째로 빠지던 문제 방지). 직접 만든 예외도 문구·원인이 JDK 의 Throwable 에 있어 같다
+        if (source instanceof Enum || source instanceof Throwable || sourceClass.getClassLoader() == null) {
             return source;
         }
 
@@ -938,23 +944,55 @@ public class S2Copier<S> {
     }
 
     /**
-     * 원본이 이 속성을 가졌는지. Map 은 키(경로 "a.b" 는 getValue 에 맡김), 객체는 필드·getter(get/is)·같은 이름의 메서드·레코드 구성요소.
+     * 원본이 이 속성을 가졌는지. Map 은 키(경로 "a.b" 는 getValue 에 맡김), 객체는 필드·getter(get/is), 레코드·애너테이션은 인자 없는 메서드도.
+     * 그 밖의 메서드({@code fullName()})는 {@code cancel()} 처럼 원본을 바꾸는 것과 구별할 수 없어, 이름을 직접 적은 경우에만 읽는다.
+     *
+     * @param mapped {@link #map} 으로 이름을 적은 속성인지. 아니면 대상 필드의 이름에서 온 것
      */
-    private boolean sourceHasProperty(String name) {
+    private boolean sourceHasProperty(String name, boolean mapped) {
         if (name.indexOf('.') >= 0 || name.indexOf('[') >= 0) {
             return true; // 경로는 getValue 가 판단
         }
         if (source instanceof Map<?, ?> map) {
             return map.containsKey(name) || S2Util.getValue(map, name) != null;
         }
-        return SOURCE_PROPERTIES.get(S2Cache.getRealClass(source)).contains(name);
+        Class<?> type = S2Cache.getRealClass(source);
+        SourceNames names = SOURCE_NAMES.get(type);
+        if (names.properties().contains(name)) {
+            return true;
+        }
+        AtomicBoolean warned = names.methods().get(name);
+        if (warned == null || mapped) {
+            return warned != null;
+        }
+        if (warned.compareAndSet(false, true)) {
+            if (S2Util.isKorean()) {
+                logger.warn("[S2Copier] {}.{}() 은(는) getter 가 아니라 원본을 바꿀 수 있어 부르지 않습니다. 값을 복사하려면 map(\"{}\", \"{}\"),"
+                        + " 이 안내를 끄려면 exclude(\"{}\") 를 쓰십시오.", type.getName(), name, name, name, name);
+            } else {
+                logger.warn("[S2Copier] {}.{}() is not a getter and may change the source, so it was not called. Use map(\"{}\", \"{}\")"
+                        + " to copy its value, or exclude(\"{}\") to turn off this message.", type.getName(), name, name, name, name);
+            }
+        }
+        return false;
     }
 
-    /** 클래스가 읽게 해 주는 속성 이름: 인스턴스 필드, 공개 무인자 메서드(getX·isX 는 x 로, 그 밖은 이름 그대로) */
-    private static final ClassValue<Set<String>> SOURCE_PROPERTIES = new ClassValue<>() {
+    /**
+     * 클래스에서 이름으로 읽을 수 있는 것.
+     *
+     * @param properties 속성 이름: 인스턴스 필드, 공개 getter(getX·isX 는 x 와 메서드 이름 그대로), 레코드·애너테이션의 공개 무인자 메서드
+     * @param methods    속성이 아닌 공개 무인자 메서드와, 부르지 않았다고 알렸는지
+     */
+    private record SourceNames(Set<String> properties, Map<String, AtomicBoolean> methods) {
+    }
+
+    private static final ClassValue<SourceNames> SOURCE_NAMES = new ClassValue<>() {
         @Override
-        protected Set<String> computeValue(Class<?> type) {
+        protected SourceNames computeValue(Class<?> type) {
+            // get 을 붙이지 않는 것이 관례인 타입: 인자 없는 메서드가 곧 값이다
+            boolean bareNames = type.isRecord() || java.lang.annotation.Annotation.class.isAssignableFrom(type);
             Set<String> names = new HashSet<>();
+            Map<String, AtomicBoolean> methods = new HashMap<>();
             for (Field f : copyFields(type)) {
                 names.add(f.getName());
             }
@@ -963,14 +1001,19 @@ public class S2Copier<S> {
                     continue;
                 }
                 String n = m.getName();
-                names.add(n);
                 if (n.length() > 3 && n.startsWith("get") && !Character.isLowerCase(n.charAt(3))) {
+                    names.add(n);
                     names.add(Character.toLowerCase(n.charAt(3)) + n.substring(4));
                 } else if (n.length() > 2 && n.startsWith("is") && !Character.isLowerCase(n.charAt(2))) {
+                    names.add(n);
                     names.add(Character.toLowerCase(n.charAt(2)) + n.substring(3));
+                } else if (bareNames) {
+                    names.add(n);
+                } else {
+                    methods.put(n, new AtomicBoolean());
                 }
             }
-            return Set.copyOf(names);
+            return new SourceNames(Set.copyOf(names), Map.copyOf(methods));
         }
     };
 
@@ -1002,7 +1045,7 @@ public class S2Copier<S> {
             types[i] = type;
             Object value = null;
             String sourceName = fieldMapping.getOrDefault(name, name);
-            if (!excludedFields.contains(name) && sourceHasProperty(sourceName)) {
+            if (!excludedFields.contains(name) && sourceHasProperty(sourceName, fieldMapping.containsKey(name))) {
                 value = S2Util.getValue(source, sourceName);
                 try {
                     if (value != null && (deepCopyAll || deepCopyFields.contains(sourceName))) {

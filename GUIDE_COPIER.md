@@ -79,6 +79,11 @@ S2Copier.from(updateDto)
 > `ignoreNulls()` skips values that the source **has but are null**. When a value's type differs from the target field,
 > `S2Util.cast` tries to convert it (`"30"` → `int`); if it cannot, the field is skipped.
 
+> **Only getters of the source are called:** `getName()` and `isActive()`, an accessor named after a field (`name()`), and the
+> methods of records and annotations. A method that computes a value without a field, such as `fullName()`, cannot be told apart
+> from one that changes the source, such as `cancel()`; to copy it, name it with `map("fullName", "fullName")` or make it
+> `getFullName()`. A method that was not called is reported once in a WARN log; `exclude` it if its value is not wanted.
+
 ### 2-4. Map ↔ DTO Conversion
 
 ```java

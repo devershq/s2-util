@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.ref.WeakReference;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -161,6 +162,109 @@ class S2PropertyAccessTest {
 
         assertNull(S2Util.getValue(new Job("batch"), "stop"));
         assertEquals(0, Job.stops);
+    }
+
+    /** 필드와 이름만 같고 그 필드의 접근자가 아닌 메서드들 */
+    public static class Cart {
+        private int total = 10;
+        private boolean distinct;
+        private String format = "#,###";
+        private String name = "장바구니";
+        private int calls;
+
+        // 비공개 도우미
+        private int total() {
+            calls++;
+            return -1;
+        }
+
+        private void total(int delta) {
+            calls++;
+            total += delta;
+        }
+
+        // 값을 바꾸고 자기 자신을 돌려주는 체이닝 메서드
+        public Cart distinct() {
+            calls++;
+            distinct = true;
+            return this;
+        }
+
+        // setter 가 아니라 다른 일을 하는 메서드
+        public String format(String value) {
+            calls++;
+            return value + format;
+        }
+
+        public static String name() {
+            return "정적";
+        }
+
+        public static void setName(String name) {
+            throw new AssertionError(name);
+        }
+    }
+
+    @Test
+    void aMethodThatOnlySharesTheNameOfAFieldIsNotCalled() {
+        Cart cart = new Cart();
+        assertEquals(Integer.valueOf(10), S2Util.getValue(cart, "total"));
+        assertEquals(false, S2Util.getValue(cart, "distinct"));
+        assertEquals("장바구니", S2Util.getValue(cart, "name"));
+        assertEquals(10, S2Copier.from(cart).to(new HashMap<String, Object>()).get("total"));
+
+        assertTrue(S2Util.setValue(cart, "total", 5));
+        assertEquals(5, cart.total, "the value itself, not 10 + 5");
+        assertTrue(S2Util.setValue(cart, "format", "0.0"));
+        assertEquals("0.0", cart.format);
+        assertTrue(S2Util.setValue(cart, "name", "새 이름"));
+        assertEquals("새 이름", cart.name);
+        assertFalse(cart.distinct);
+        assertEquals(0, cart.calls);
+    }
+
+    /** 이름이 필드와 같은 접근자·setter 와, 필드 없이 값을 돌려주는 메서드 */
+    public static class Node {
+        private final WeakReference<Node> parent;
+        private String title;
+        private List<String> tags;
+
+        Node(Node parent, String title) {
+            this.parent = new WeakReference<>(parent);
+            this.title = title;
+        }
+
+        public Node parent() {
+            return parent.get();
+        }
+
+        public Node title(String value) {
+            title = "[" + value + "]";
+            return this;
+        }
+
+        public void tags(List<String> value) {
+            tags = List.copyOf(value);
+        }
+
+        int depth() {
+            return parent.get() == null ? 0 : 1;
+        }
+    }
+
+    @Test
+    void accessorsNamedAfterTheFieldAreStillCalled() {
+        Node root = new Node(null, "뿌리");
+        Node child = new Node(root, "잎");
+        assertEquals("뿌리", S2Util.getValue(child, "parent.title"));
+        assertEquals(Integer.valueOf(1), S2Util.getValue(child, "depth"));
+        assertTrue(S2Util.setValue(child, "title", "a"));
+        assertEquals("[a]", child.title);
+        // 값의 타입(ArrayList)이 아니라 필드의 타입(List)을 받는 setter
+        List<String> tags = new ArrayList<>(List.of("x"));
+        assertTrue(S2Util.setValue(child, "tags", tags));
+        tags.clear();
+        assertEquals(List.of("x"), child.tags);
     }
 
     public static class Team {

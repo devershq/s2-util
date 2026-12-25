@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -20,6 +23,10 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
+
+import io.github.devers2.s2util.log.S2LogManager;
+import io.github.devers2.s2util.log.S2Logger;
+import io.github.devers2.s2util.log.S2LoggerFactory;
 
 /**
  * S2Copier 시험: 상속 필드, 빈 값 유지, 깊은 복사(JDK 값 타입·배열·Date·정렬 컬렉션·protected 생성자).
@@ -340,6 +347,153 @@ class S2CopierTest {
 
     public static class Node {
         public Node next;
+    }
+
+    /** getter 가 아닌 메서드가 원본을 바꾸는 엔티티 */
+    public static class Order {
+        public String status = "NEW";
+        private String code = "A1";
+
+        public boolean cancel() {
+            status = "CANCELED";
+            return true;
+        }
+
+        public Order approve() {
+            status = "APPROVED";
+            return this;
+        }
+
+        public String fullName() {
+            return "홍길동";
+        }
+
+        // 필드가 있는 접근자
+        public String code() {
+            return "[" + code + "]";
+        }
+
+        public boolean isPaid() {
+            return true;
+        }
+    }
+
+    public static class OrderView {
+        public String status;
+        public boolean cancel;
+        public String approve;
+        public String fullName;
+        public String code;
+        public boolean paid;
+    }
+
+    public record OrderRow(String status, boolean cancel, String fullName) {
+    }
+
+    @Test
+    void methodsThatAreNotGettersAreCalledOnlyWhenMapped() {
+        Order order = new Order();
+        OrderView view = S2Copier.from(order).to(OrderView.class);
+        assertEquals("NEW", order.status, "copying must not run cancel() or approve()");
+        assertEquals("NEW", view.status);
+        assertFalse(view.cancel);
+        assertNull(view.approve);
+        assertNull(view.fullName);
+        assertEquals("[A1]", view.code);
+        assertTrue(view.paid);
+
+        // 이름을 적으면 부른다
+        assertEquals("홍길동", S2Copier.from(order).map("fullName", "fullName").to(OrderView.class).fullName);
+        assertEquals("홍길동", S2Copier.from(order).map("fullName", "name").to(new HashMap<String, Object>()).get("name"));
+        // 레코드를 만들 때도 같다
+        assertEquals(new OrderRow("NEW", false, "홍길동"),
+                S2Copier.from(order).map("fullName", "fullName").to(OrderRow.class));
+        assertEquals("NEW", order.status);
+    }
+
+    public static class Post {
+        public boolean publish() {
+            throw new AssertionError("publish() must not run");
+        }
+
+        public boolean archive() {
+            throw new AssertionError("archive() must not run");
+        }
+    }
+
+    public static class PostView {
+        public boolean publish;
+        public boolean archive;
+    }
+
+    @Test
+    void aMethodThatWasNotCalledIsReportedOnce() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        var field = S2LogManager.class.getDeclaredField("factory");
+        field.setAccessible(true);
+        var original = (S2LoggerFactory) field.get(null);
+        S2LogManager.setLoggerFactory(name -> new S2Logger() {
+            @Override
+            public void log(String level, String message, Object[] args) {
+                if ("WARN".equals(level)) {
+                    warnings.add(message + java.util.Arrays.toString(args));
+                }
+            }
+
+            @Override
+            public boolean isDebugEnabled() {
+                return false;
+            }
+
+            @Override
+            public boolean isInfoEnabled() {
+                return false;
+            }
+
+            @Override
+            public boolean isWarnEnabled() {
+                return true;
+            }
+
+            @Override
+            public boolean isErrorEnabled() {
+                return true;
+            }
+        });
+        try {
+            for (int i = 0; i < 3; i++) {
+                S2Copier.from(new Post()).exclude("archive").to(PostView.class);
+            }
+        } finally {
+            S2LogManager.setLoggerFactory(original);
+        }
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("publish") && warnings.get(0).contains("map("), warnings.toString());
+    }
+
+    public record FullName(String first, String last) {
+        public String fullName() {
+            return first + " " + last;
+        }
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    public @interface Sheet {
+        String code() default "";
+
+        String fullName() default "";
+    }
+
+    @Sheet(code = "S1", fullName = "주문서")
+    public static class Annotated {
+    }
+
+    @Test
+    void methodsOfRecordsAndAnnotationsAreProperties() {
+        assertEquals("길동 홍", S2Copier.from(new FullName("길동", "홍")).to(OrderView.class).fullName);
+        OrderView view = S2Copier.from(Annotated.class.getAnnotation(Sheet.class)).to(OrderView.class);
+        assertEquals("S1", view.code);
+        assertEquals("주문서", view.fullName);
     }
 
     @Test

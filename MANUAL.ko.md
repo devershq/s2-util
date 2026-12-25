@@ -1016,7 +1016,7 @@ S2Util.setValue(user, "address.city", "대전");
 ```
 
 기본값 없는 `getValue` 는 저장된 값을 그대로 돌려줍니다(빈 문자열·빈 컬렉션도 그대로 — 빈 값 여부는 `S2Util.isEmpty`). 기본값을 주면 빈 값·없음·변환 실패일 때 기본값을 돌려줍니다(`getValue(params, "sort", "name")`).
-경로로 `class`(`getClass()`)·클래스 로더에는 닿을 수 없습니다(없는 속성으로 봄). 다만 `setValue`·`setValueAll` 은 setter 없는 필드에도 쓰므로, **요청에서 받은 키는 허용할 이름만 골라** 넘기세요.
+경로로 `class`(`getClass()`)·클래스 로더에는 닿을 수 없습니다(없는 속성으로 봄). 다만 `getValue` 는 getter 도 필드도 없으면 이름이 같은 메서드를 부르고(`getValue(file, "delete")` 는 파일을 지웁니다), `setValue`·`setValueAll` 은 setter 없는 필드에도 쓰므로, **요청에서 받은 키는 허용할 이름만 골라** 넘기세요.
 없는 속성이나 경로 중간의 `null` 은 `null`(또는 기본값)이 되지만, **getter 자체가 예외를 던지면** `S2PropertyAccessException`(`getPropertyPath()`, 원인 포함)이 발생합니다. 검증·복사가 getter 실패를 빈 값으로 오인하지 않게 하기 위함입니다.
 
 ### 9-2. 지능형 듀얼 모드 캐시 (`S2Cache`)

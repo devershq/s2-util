@@ -120,4 +120,33 @@ class S2CopierDeepFixesTest {
         assertNotSame(holder, copy.loop.holder());
         assertTrue(copy.loop.holder().containsKey("self"));
     }
+
+    public static class Failure extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        public int code;
+
+        public Failure() {
+        }
+
+        public Failure(String message, int code) {
+            super(message);
+            this.code = code;
+        }
+    }
+
+    public static class Report {
+        public Failure error;
+        public List<Exception> all;
+    }
+
+    @Test
+    void exceptionsAreSharedNotRecreatedWithoutTheirMessage() {
+        Report source = new Report();
+        source.error = new Failure("재고 없음", 7);
+        source.all = new ArrayList<>(List.of(source.error));
+        Report copy = S2Copier.from(source).deep().to(Report.class);
+        assertSame(source.error, copy.error);
+        assertNotSame(source.all, copy.all);
+        assertEquals("재고 없음", copy.all.get(0).getMessage());
+    }
 }

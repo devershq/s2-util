@@ -29,6 +29,7 @@
 - `s2.validator.js`: 폼의 줄바꿈을 두 글자(CRLF)로 셉니다. 브라우저가 그렇게 보내므로 서버가 받는 길이와 같습니다. 이전에는 한 글자로 세어, 줄바꿈이 있는 글이 브라우저에서는 통과하고 서버의 `MAX_LENGTH` 에서 실패했습니다.
 - `S2Validator.fromJson` 이 소수를 `BigDecimal` 로 읽습니다. 이전에는 `double` 로 읽어 메시지의 `1.50` 이 `1.5` 가 되고, 유효숫자 15~16자리를 넘는 값은 다른 값이 되었습니다.
 - `S2Cache.WRAPPER_TO_PRIMITIVE_MAP`·`PRIMITIVE_TO_WRAPPER_MAP` 은 읽기 전용입니다(`put` 은 `UnsupportedOperationException`). 이전에는 어떤 코드든 바꿀 수 있었고, 그러면 라이브러리의 형변환 전체가 바뀌었습니다.
+- **`S2Copier` 는 원본에서 getter 가 아닌 메서드를 부르지 않습니다.** 이전에는 대상에 이름이 같은 필드가 있으면 `cancel()`·`approve()` 도 실행해 원본이 바뀌었습니다(JPA 엔티티면 DB 에 저장될 수 있음). 필드, `get`/`is` getter, 필드와 이름이 같은 접근자, 레코드·애너테이션의 메서드는 이전처럼 복사합니다. 필드 없이 값을 계산하는 `fullName()` 같은 메서드는 `map("fullName", "fullName")` 으로 이름을 적거나 `getFullName()` 으로 만드십시오. 부르지 않은 메서드는 WARN 로그로 한 번 알립니다.
 - `S2JsonUtil.toJson` 은 다른 타입의 키가 같은 JSON 키가 되는 Map(`1` 과 `"1"`)에 `S2JsonException` 을 던집니다. 이전에는 같은 키를 두 번 썼습니다.
 - **문법이 틀린 `REGEX` 규칙은 만들 때 거부합니다**(`IllegalArgumentException`). 이전에는 경고 한 번만 남기고 모든 입력을 거부했습니다.
 - 조건이 있는 목록 행의 서버 검증이 약 2.5배, `S2Util.getValueAll` 이 약 3배 빨라졌습니다. 결과만 묻는 검증은 오류 메시지를 만들지 않습니다.
@@ -108,6 +109,7 @@
 - 형식 변환에 실패한 칸(`typeMismatch`)에 S2 의 "필수 입력 항목입니다" 오류가 겹치던 문제, Spring 6.1 의 `validateObject(…)` 로 검증할 때 중첩 경로의 오류가 예외가 되던 문제, `pushNestedPath` 로 검증할 때 읽을 수 없는 속성의 오류에 앞 경로가 빠지던 문제.
 - s2-validator-plugin: Gradle 을 Java 17·21 로 돌리면 플러그인을 적용할 수 없던 문제(`UnsupportedClassVersionError`). 배포본이 빌드한 PC 의 JDK 용으로 컴파일되었습니다(2.0.0~2.2.0 은 Java 21). 이제 항상 Java 17 용으로 만듭니다.
 - `S2Copier.deep()` 으로 부모와 자식이 서로 가리키는 객체를 복사하면 부모의 `Set` 이 깨지던 문제. `HashSet` 은 `contains`·`remove` 가 자식을 찾지 못했고, `TreeSet` 은 비어 있었습니다. id 같은 단순 값을 먼저 채운 뒤 객체와 컬렉션을 넣습니다.
+- `S2Copier.deep()` 이 직접 만든 예외를 문구와 원인 없이 새로 만들던 문제. 이제 JDK 의 예외처럼 원본을 공유합니다.
 - `S2Copier.deep()` 이 `final` 컬렉션·Map 필드(`private final List<Item> items = new ArrayList<>()`)의 내용을 잃던 문제. 같은 타입으로 복사할 때 복사본이 이미 가진 컬렉션에 채웁니다.
 - `S2Copier` 로 `Map` 을 `Map` 에 복사할 때 점이나 대괄호가 든 키(`server.port`, `items[0]`)의 값이 `null` 이나 다른 값으로 바뀌던 문제. 문자열이 아닌 키가 많은 Map 의 복사 시간도 크기의 제곱으로 늘지 않습니다.
 - s2-validator-plugin: 정상 코드를 오류로 보아 빌드를 막던 문제 — 한 파일이나 여러 모듈에 이름이 같은 DTO 가 있을 때 다른 쪽의 필드로 검사, Lombok 의 `boolean isActive`(속성 이름 `active`), enum 의 `name`·`ordinal`, 하위 클래스에만 있는 필드(이제 경고), 이름이 `S2Validator` 로 끝나는 사용자 클래스의 호출, 하위 클래스가 더 좁은 타입으로 재정의한 getter, 이름이 같은 클래스가 있는 타입 변수(`<T>`), `chain::build` 로 끝낸 체인.
@@ -122,7 +124,7 @@
 - `S2BeanValidation`: 불리언 `@NotNull`·`@ConvertGroup` 이 Bean Validation 보다 엄격하던 문제, `serverOnly()` 에서 `Map` 값·중첩 목록의 `@Valid` 와 인터페이스 getter 의 제약이 빠지던 문제, 글과 섞인 메시지 키가 그대로 보이던 문제.
 - `fromJson`: 람다만 있는 필드(`"rules":[]`)가 필수로 바뀌던 문제. 비교 대상 라벨이 `#{키}` 일 때 오류 인자가 풀리지 않던 문제, `java.sql.Time` 의 날짜 비교가 예외를 던지던 문제.
 - `S2Util.setValue`·`S2Copier` 가 이름이 `set` + 대문자인 속성(`setNo`)을 빠뜨리던 문제, setter 의 파라미터가 필드보다 넓은 타입(`setTags(Collection)`·`setPhone(CharSequence)`)이면 setter 를 부르지 않고 필드에 직접 쓰거나 `false` 를 돌려주던 문제.
-- getter 가 없는 필드를 `S2Util.getValue`·`S2Copier` 로 읽으면 이름이 같은 `void` 메서드(`read()`·`cancel()`, 값을 돌려주지 않는 `getData()`)를 실행해 원본 객체가 바뀌던 문제.
+- getter·setter 가 없는 필드를 `S2Util.getValue`·`setValue`·`S2Copier` 로 읽거나 쓰면 이름만 같은 다른 메서드를 실행해, 값이 틀리고 대상 객체가 바뀌던 문제: 값을 돌려주지 않는 메서드(`read()`·`getData()`), 비공개 메서드(`private int total()`, `private void amount(int 증감)`), 자기 자신을 돌려주는 메서드(`Query distinct()`), 필드에 쓰지 않는 메서드(`String format(String)`). 이름이 같은 정적 메서드가 있으면 값이 `null` 로 읽히던 것도 같습니다. 이제 필드를 읽고 쓰며, 공개 접근자 `title()` 과 setter `title(값)` 은 이전처럼 부릅니다.
 - Hibernate 지연 로딩 프록시에서 setter 가 없는 속성을 `S2Util.setValue`·`S2Copier` 로 쓰면 `true` 를 돌려주면서 저장되지 않고, getter 가 없는 속성이나 하위 엔티티의 속성은 `null` 로 읽히던 문제. 이제 실제 엔티티에 읽고 쓰며, 세션이 닫혀 초기화할 수 없으면 `S2PropertyAccessException` 이 납니다.
 - **보안: 긴 숫자 글자를 숫자로 바꾸는 데(`S2Util.getValue(요청, "page", 1)`) 자릿수의 제곱만큼 걸리던 문제** — 200만 자에 약 38초. 이제 1만 자를 넘으면 변환 실패로 봅니다. 요청 값 `"NaN"`·`"Infinity"`·`"10d"`·`"1e400"` 이 `Double`·`Float` 로 바뀌어 범위 검사(`v < 0 || v > 100`)를 빠져나가던 문제도 고쳤습니다(변환 실패). `Float` 의 `0.1` 이 `BigDecimal` 에서 `0.10000000149011612` 가 되던 문제도 고쳤습니다.
 - 앱이 `S2ThreadUtil.getCommonExecutor()` 를 직접 닫으면(try-with-resources 등) 그 뒤로 계속 닫힌 실행기를 돌려줘, 작업이 거부되거나(가상 스레드) 조용히 버려지던(플랫폼 스레드) 문제. 이제 새로 만듭니다.

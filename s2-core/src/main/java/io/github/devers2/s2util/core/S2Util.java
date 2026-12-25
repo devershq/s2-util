@@ -430,7 +430,7 @@ public class S2Util {
                 return accessor;
             }
         }
-        // 일반 VO는 Getter(get+Name)를 우선 탐색하고, 실패 시 필드 직접 접근(BOTH)으로 폴백한다.
+        // 일반 VO는 Getter(get+Name)를 우선 탐색하고, 실패 시 필드명과 같은 접근자·필드로 폴백한다.
         var methodHandle = valueMethod(clazz, toGetterName(fieldName, false));
 
         // "get" 접두사로 못 찾으면 boolean 프로퍼티(isXxx)도 시도함. 백킹 필드 없이
@@ -447,13 +447,14 @@ public class S2Util {
             methodHandle = valueMethod(clazz, buildMethodName("get", fieldName));
         }
 
-        // 그래도 없으면 필드명과 같은 메서드·필드 직접 접근(BOTH) — getter 모양 이름("is3d")의 필드도 읽는다
+        // 그래도 없으면 필드명과 같은 접근자(title()) → 필드 순 — getter 모양 이름("is3d")의 필드도 읽는다.
+        // 공개가 아닌 메서드는 필드가 없을 때만 부른다(필드와 이름이 같은 비공개 메서드는 접근자가 아니라 내부에서 쓰는 도우미)
         if (methodHandle.isEmpty()) {
-            boolean proxy = isHibernateProxy(clazz); // 프록시의 필드는 비어 있다 — 부르는 쪽이 실제 엔티티에서 읽는다
-            methodHandle = proxy ? valueMethod(clazz, fieldName)
-                    : S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.BOTH).filter(S2Util::returnsValue);
-            if (methodHandle.isEmpty() && !proxy) {
-                methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD);
+            methodHandle = valueMethod(clazz, fieldName).filter(method -> !isChaining(method, clazz, fieldName));
+            if (methodHandle.isEmpty() && !isHibernateProxy(clazz)) { // 프록시의 필드는 비어 있다 — 부르는 쪽이 실제 엔티티에서 읽는다
+                var key = new MethodKey(clazz, fieldName);
+                methodHandle = S2Cache.getMethodHandle(key, LookupType.FIELD)
+                        .or(() -> S2Cache.getMethodHandle(key, LookupType.BOTH)).filter(S2Util::returnsValue);
             }
         }
         return methodHandle;
@@ -463,9 +464,65 @@ public class S2Util {
         return S2Cache.getMethodHandle(new MethodKey(clazz, methodName), LookupType.METHOD).filter(S2Util::returnsValue);
     }
 
-    /** 값을 돌려주는 메서드만 속성으로 본다 — 이름이 같다고 void 메서드(read(), getData())를 부르면 읽기만 했는데 대상이 바뀐다 */
+    /**
+     * 값을 돌려주는 메서드만 속성으로 본다 — 이름이 같다고 void 메서드(read(), getData())를 부르면 읽기만 했는데 대상이 바뀐다.
+     * 정적 메서드·필드(대상을 인자로 받지 않음)도 속성이 아니다.
+     */
     private static boolean returnsValue(MethodHandle handle) {
-        return handle.type().returnType() != void.class;
+        return handle.type().returnType() != void.class && handle.type().parameterCount() == 1;
+    }
+
+    /**
+     * 단순 값 필드와 이름이 같은데 자기 자신을 돌려주는 메서드({@code Query distinct()})는 접근자가 아니라 값을 바꾸는 체이닝 메서드다.
+     * 필드가 단순 값이 아니면({@code WeakReference<Node> parent} 와 {@code Node parent()}) 접근자로 본다.
+     */
+    private static boolean isChaining(MethodHandle method, Class<?> clazz, String fieldName) {
+        Class<?> returned = method.type().returnType();
+        if (!returned.isAssignableFrom(clazz)) {
+            return false; // 대부분 여기서 끝나 필드를 찾지 않는다(JDK 클래스의 필드를 찾으면 접근 불가 경고가 남는다)
+        }
+        Class<?> type = fieldType(clazz, fieldName);
+        return type != null && Comparable.class.isAssignableFrom(type) && !returned.isAssignableFrom(type);
+    }
+
+    /** 이름이 같은 필드의 타입(기본형은 래퍼), 읽을 수 있는 필드가 없으면 null */
+    private static Class<?> fieldType(Class<?> clazz, String fieldName) {
+        return S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD)
+                .map(field -> S2Cache.toWrapper(field.type().returnType())).orElse(null);
+    }
+
+    /**
+     * setter 가 없는 속성에 값을 쓸 핸들: 필드명과 같은 setter({@code title(값)}) → 필드(static·final 제외). 이름이 같은 그 밖의 메서드는
+     * 필드가 없을 때만 부른다 — 비공개 {@code amount(int 증감)} 나 {@code String format(String)} 을 부르면 필드에 그 값이 들어가지 않는다.
+     */
+    private static Optional<MethodHandle> findWriter(Class<?> clazz, String fieldName, Class<?> valueType) {
+        var setter = fluentSetter(clazz, fieldName, valueType);
+        if (setter.isPresent()) {
+            return setter;
+        }
+        var field = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD_SETTER);
+        Class<?> fieldType = field.isPresent() ? S2Cache.toWrapper(field.get().type().parameterType(1))
+                : fieldType(clazz, fieldName);
+        if (fieldType == null) {
+            return S2Cache.getMethodHandle(new MethodKey(clazz, fieldName, fieldName, valueType), LookupType.BOTH)
+                    .filter(S2Util::takesValue);
+        }
+        // 값의 타입(ArrayList)이 아니라 필드의 타입(List)을 받는 setter
+        return fieldType == S2Cache.toWrapper(valueType) ? field
+                : fluentSetter(clazz, fieldName, fieldType).or(() -> field);
+    }
+
+    /** 필드명과 같은 공개 setter: 돌려주는 것이 없거나 자기 자신({@code Order title(String)}) */
+    private static Optional<MethodHandle> fluentSetter(Class<?> clazz, String methodName, Class<?> parameterType) {
+        return S2Cache.getMethodHandle(new MethodKey(clazz, methodName, parameterType), LookupType.METHOD)
+                .filter(S2Util::takesValue)
+                .filter(method -> method.type().returnType() == void.class
+                        || method.type().returnType().isAssignableFrom(clazz));
+    }
+
+    /** 대상과 값 하나를 받는지. 정적 메서드와 필드를 읽는 핸들은 아니다 */
+    private static boolean takesValue(MethodHandle handle) {
+        return handle.type().parameterCount() == 2;
     }
 
     /** Hibernate 지연 로딩 프록시인지(Hibernate 에 의존하지 않도록 이름으로 본다). @Configuration 클래스 등 다른 프록시는 자기 필드에 값이 있다 */
@@ -733,7 +790,7 @@ public class S2Util {
                 }
             }
 
-            // 4. 일반 VO/DTO 처리: Setter(set+Name)를 우선 탐색하고, 실패 시 필드 직접 접근(BOTH)으로 폴백함
+            // 4. 일반 VO/DTO 처리: Setter(set+Name)를 우선 탐색하고, 실패 시 필드명과 같은 setter·필드로 폴백함
             if (isRuntimeInternal(finalTargetOrigin)) {
                 return false;
             }
@@ -748,7 +805,7 @@ public class S2Util {
             // 이름이 setter 모양인 속성("setNo")의 setter 는 setSetNo 다. 없으면 setter 이름을 그대로 준 것으로 본다
             Optional<MethodHandle> methodHandle = isSetter(fieldNameStr)
                     ? S2Cache.getMethodHandle(new MethodKey(clazz, buildMethodName("set", fieldNameStr), fieldNameStr, new Class<?>[] { pType }),
-                            LookupType.METHOD)
+                            LookupType.METHOD).filter(S2Util::takesValue)
                     : Optional.empty();
 
             String setterName = toSetterName(fieldNameStr);
@@ -762,7 +819,7 @@ public class S2Util {
             if (methodHandle.isEmpty()) {
                 methodHandle = S2Cache.getMethodHandle(
                         new MethodKey(clazz, setterName, fieldNameStr, new Class<?>[] { pType }),
-                        LookupType.METHOD);
+                        LookupType.METHOD).filter(S2Util::takesValue);
             }
 
             if (methodHandle.isEmpty() && isHibernateProxy(clazz)) {
@@ -770,16 +827,9 @@ public class S2Util {
                 return entity != null && setValue(entity, fieldName, valueClass, value);
             }
 
-            // setter 가 없으면 필드 직접 접근(BOTH) 시도
+            // setter 가 없으면 필드명과 같은 setter 나 필드에 쓴다
             if (methodHandle.isEmpty()) {
-                // 필드명과 같은 이름의 메서드(예: name(String))만 받는다 — BOTH 가 돌려주는 필드 읽기 핸들은 값을 쓸 수 없음
-                methodHandle = S2Cache.getMethodHandle(
-                        new MethodKey(clazz, fieldNameStr, fieldNameStr, new Class<?>[] { pType }),
-                        LookupType.BOTH).filter(h -> h.type().parameterCount() == 2);
-                // 그래도 없으면 필드에 직접 쓴다(static·final 필드 제외)
-                if (methodHandle.isEmpty()) {
-                    methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldNameStr), LookupType.FIELD_SETTER);
-                }
+                methodHandle = findWriter(clazz, fieldNameStr, pType);
             }
 
             if (methodHandle.isPresent()) {

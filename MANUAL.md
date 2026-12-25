@@ -1017,7 +1017,7 @@ S2Util.setValue(user, "address.city", "Seoul");
 ```
 
 `getValue` without a default returns the stored value as is (empty strings and collections included — check emptiness with `S2Util.isEmpty`). With a default, it returns the default for empty, missing or unconvertible values (`getValue(params, "sort", "name")`).
-Paths cannot reach `class` (`getClass()`) or class loaders; they are treated as missing. `setValue` and `setValueAll` do write fields without a setter, though, so **pass only allowed names** when keys come from a request.
+Paths cannot reach `class` (`getClass()`) or class loaders; they are treated as missing. However, `getValue` calls a method of that name when there is neither a getter nor a field (`getValue(file, "delete")` deletes the file), and `setValue` and `setValueAll` write fields without a setter, so **pass only allowed names** when keys come from a request.
 A missing property or a `null` along the path yields `null` (or the default value), but **if the getter itself throws**, `S2PropertyAccessException` (with `getPropertyPath()` and the cause) is thrown, so validation and copying never mistake a getter failure for an empty value.
 
 ### 9-2. Intelligent Dual-Mode Caching (`S2Cache`)

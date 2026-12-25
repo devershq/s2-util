@@ -106,6 +106,16 @@ class S2CopierHibernateTest {
         public String readName() {
             return name;
         }
+
+        public boolean close() {
+            name = "폐지";
+            return true;
+        }
+    }
+
+    public static class DeptDto {
+        public String name;
+        public boolean close;
     }
 
     @Entity(name = "LazyStaff")
@@ -143,6 +153,10 @@ class S2CopierHibernateTest {
             assertNotSame(Dept.class, lazy.getClass());
             assertEquals("개발팀", S2Util.getValue(lazy, "name"));
             assertEquals("개발팀", S2Copier.from(lazy).to(new HashMap<String, Object>()).get("name"));
+            // 대상에 이름이 같은 필드가 있어도 close() 는 부르지 않는다 — 부르면 복사만 했는데 바뀐 값이 DB 에 저장된다
+            assertEquals("개발팀", S2Copier.from(lazy).to(DeptDto.class).name);
+            em.flush();
+            assertEquals("개발팀", em.createNativeQuery("select name from LazyDept", String.class).getSingleResult());
             assertTrue(S2Util.setValue(lazy, "name", "운영팀"));
             assertEquals("운영팀", lazy.readName());
             em.flush();

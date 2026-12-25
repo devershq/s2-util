@@ -78,6 +78,10 @@ S2Copier.from(updateDto)
 > 일부 필드만 가진 DTO 로 엔티티를 갱신해도 `id`·`createdBy` 같은 값은 그대로 남습니다. `ignoreNulls()` 는 원본에 **있지만 null 인** 값을 막는 설정입니다.
 > 값 타입이 대상 필드와 다르면 `S2Util.cast` 로 변환을 시도합니다(`"30"` → `int`). 변환할 수 없으면 그 필드는 건너뜁니다.
 
+> **원본의 메서드는 getter 만 부릅니다.** `getName()`·`isActive()`, 필드와 이름이 같은 접근자(`name()`), 레코드와 애너테이션의 메서드입니다.
+> 필드 없이 값을 계산하는 `fullName()` 은 원본을 바꾸는 `cancel()` 과 구별할 수 없으므로, 복사하려면 `map("fullName", "fullName")` 으로 이름을 적거나
+> `getFullName()` 으로 만드십시오. 부르지 않은 메서드는 WARN 로그로 한 번 알리며, 복사할 값이 아니면 `exclude` 로 뺍니다.
+
 ### 2-4. Map과 DTO 상호 변환
 
 ```java
