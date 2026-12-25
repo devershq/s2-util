@@ -170,6 +170,28 @@ public class SpringBootAutoConfigurationTest {
         Assertions.assertEquals(List.of("이름은 필수 입력 항목입니다."), messages(Locale.KOREAN));
     }
 
+    /**
+     * 시험 컨텍스트 캐시에서는 나중에 만든 컨텍스트가 살아 있는 채로 먼저 만든 컨텍스트를 다시 쓴다. 나중 것에 앱의 MessageSource 가
+     * 없으면({@code @WebMvcTest} 는 {@code @Configuration} 을 훑지 않음) 먼저 것의 화면에 메시지 키가 그대로 나왔다.
+     */
+    @Test
+    void messagesMissingInANewerContextComeFromAnotherLiveContext() {
+        StaticMessageSource other = new StaticMessageSource();
+        other.addMessage("valid.err.required", Locale.KOREAN, "{0|은} 비울 수 없어요.");
+        try (AnnotationConfigApplicationContext first = context(Map.of(), koreanRequiredMessage());
+                AnnotationConfigApplicationContext ignoredWithoutMessages = context(Map.of(), null)) {
+            Assertions.assertEquals(List.of("이름을 꼭 입력하세요."), messages(Locale.KOREAN));
+            // 둘 다 아는 키는 나중에 만든 컨텍스트의 문구
+            try (AnnotationConfigApplicationContext ignoredLatest = context(Map.of(), other)) {
+                Assertions.assertEquals(List.of("이름은 비울 수 없어요."), messages(Locale.KOREAN));
+            }
+            Assertions.assertEquals(List.of("이름을 꼭 입력하세요."), messages(Locale.KOREAN));
+            first.close();
+            Assertions.assertEquals(List.of("이름은 필수 입력 항목입니다."), messages(Locale.KOREAN), "a closed context is not consulted");
+        }
+        Assertions.assertNull(S2Validator.getMessageResolver());
+    }
+
     @Test
     void contextDoesNotTouchSettingsItDoesNotConfigure() {
         // 앱이 직접 설정한 번들은 번들을 설정하지 않는 컨텍스트가 열고 닫혀도 그대로

@@ -182,7 +182,7 @@ s2:
   ```
 - **요청 언어:** `S2BindValidator`가 `LocaleContextHolder`를 읽으므로 Spring MVC 의 `LocaleResolver`(Accept-Language, 쿠키, 세션)를 그대로 따릅니다.
 - 조회 순서: 명시 키(`.rule(type, value, key)`)를 `MessageSource` → `bundle` 에서 → 규칙에 지정한 메시지 → 내장 키(`valid.err.*`)를 `MessageSource` → `bundle` 에서 → 내장 메시지. 그래서 `valid.err.*` 는 규칙에 메시지를 달지 않은 규칙의 기본 문구만 바꿉니다.
-- 설정은 검증기의 전역 설정이며, 컨텍스트가 시작될 때 적용되고 닫힐 때 초기화됩니다. `@WebMvcTest` 시험에도 적용됩니다.
+- 설정은 검증기의 전역 설정이며, 컨텍스트가 시작될 때 적용되고 닫힐 때 초기화됩니다. `@WebMvcTest` 시험에도 적용됩니다. 컨텍스트가 여럿 살아 있으면(시험의 컨텍스트 캐시) 메시지 키를 나중에 만든 컨텍스트부터 차례로 찾습니다.
 - Spring Boot 없이 다른 출처(DB 등)를 쓰려면 `S2Validator.setMessageResolver((key, locale) -> …)`로 직접 연결합니다.
 
 ---

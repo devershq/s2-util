@@ -182,7 +182,7 @@ s2:
   ```
 - **Request language:** `S2BindValidator` reads `LocaleContextHolder`, so it follows Spring MVC's `LocaleResolver` (Accept-Language, cookie, session).
 - Lookup order: an explicit key (`.rule(type, value, key)`) in `MessageSource` → `bundle`, then the message set on the rule, then the built-in key (`valid.err.*`) in `MessageSource` → `bundle`, then the built-in message. So `valid.err.*` only changes the default text of rules without their own message.
-- The settings are the validator's global settings; they apply when the context starts and are reset when it closes. `@WebMvcTest` tests get them too.
+- The settings are the validator's global settings; they apply when the context starts and are reset when it closes. `@WebMvcTest` tests get them too. With several live contexts (the test context cache), message keys are looked up in each of them, the most recently created first.
 - To use another source (a database, for example) without Spring Boot, plug it in with `S2Validator.setMessageResolver((key, locale) -> …)`.
 
 ---

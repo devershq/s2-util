@@ -178,7 +178,8 @@ public class S2ValidatorAutoConfiguration {
         private S2MessageResolver resolver;
 
         // 한 JVM 에 살아 있는 컨텍스트들(만든 순서). 전역 값은 항목마다 "그 값을 설정한 가장 최근의 살아 있는 컨텍스트" 것으로
-        // 맞추고, 없으면 기본값으로 되돌린다 — 시험 컨텍스트 캐시·부모/자식처럼 컨텍스트가 여럿이어도 서로의 값을 지우지 않는다
+        // 맞추고, 없으면 기본값으로 되돌린다 — 시험 컨텍스트 캐시·부모/자식처럼 컨텍스트가 여럿이어도 서로의 값을 지우지 않는다.
+        // 메시지는 최근 컨텍스트가 모르는 키면 그 앞의 컨텍스트에서도 찾는다(inOrder)
         private static final List<Settings> LIVE = new ArrayList<>();
 
         @Override
@@ -215,11 +216,13 @@ public class S2ValidatorAutoConfiguration {
         private static void apply(Settings changed) {
             String latestBundle = null;
             Locale latestLocale = null;
-            S2MessageResolver latestResolver = null;
+            List<S2MessageResolver> resolvers = new ArrayList<>(); // 최근 컨텍스트부터
             for (Settings settings : LIVE) {
                 latestBundle = settings.bundle != null ? settings.bundle : latestBundle;
                 latestLocale = settings.locale != null ? settings.locale : latestLocale;
-                latestResolver = settings.resolver != null ? settings.resolver : latestResolver;
+                if (settings.resolver != null) {
+                    resolvers.add(0, settings.resolver);
+                }
             }
             if (changed.bundle != null) {
                 if (latestBundle != null) {
@@ -236,12 +239,29 @@ public class S2ValidatorAutoConfiguration {
                 }
             }
             if (changed.resolver != null) {
-                if (latestResolver != null) {
-                    S2Validator.setMessageResolver(latestResolver);
+                if (!resolvers.isEmpty()) {
+                    S2Validator.setMessageResolver(inOrder(resolvers));
                 } else {
                     S2Validator.resetMessageResolver();
                 }
             }
+        }
+
+        // 앞의 것부터 키를 아는 조회기를 쓴다. 시험에서는 앱의 MessageSource 설정이 빠진 컨텍스트(@WebMvcTest)가 나중에 만들어진 채로 먼저
+        // 만든 컨텍스트를 다시 쓰므로, 최근 것만 보면 화면에 메시지 키가 그대로 나온다
+        private static S2MessageResolver inOrder(List<S2MessageResolver> resolvers) {
+            if (resolvers.size() == 1) {
+                return resolvers.get(0);
+            }
+            return (key, locale) -> {
+                for (S2MessageResolver resolver : resolvers) {
+                    Optional<String> found = resolver.resolve(key, locale);
+                    if (found.isPresent()) {
+                        return found;
+                    }
+                }
+                return Optional.empty();
+            };
         }
 
         /**
