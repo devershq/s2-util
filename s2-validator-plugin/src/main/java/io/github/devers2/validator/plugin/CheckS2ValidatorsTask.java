@@ -283,7 +283,10 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
                     getLogger().error("");
                     getLogger().error("  📄 " + ANSI_BOLD + "{}" + ANSI_RESET, relativePath);
                     errors.forEach(error -> {
-                        if (error.missingField.equals(error.fieldName)) {
+                        if (error.problem != null) {
+                            getLogger().error("    " + ANSI_YELLOW + "⚠️  Line {}:" + ANSI_RESET + " '{}' (메서드: {}) {}",
+                                    error.lineNumber, error.fieldName, error.methodName, error.problem);
+                        } else if (error.missingField.equals(error.fieldName)) {
                             getLogger().error("    " + ANSI_YELLOW + "⚠️  Line {}:" + ANSI_RESET + " '{}' (메서드: {}) 필드가 "
                                     + ANSI_CYAN + "{}" + ANSI_RESET + "에 없습니다",
                                     error.lineNumber, error.fieldName, error.methodName, error.targetClass);

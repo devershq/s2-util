@@ -33,6 +33,7 @@
    - 경로 검사: `address.city`, `items[0].name`, `products[].price`는 선언 타입을 따라 중첩 객체와 배열·컬렉션(`List`,
      `Set` 등)·맵 값의 요소 타입까지 부분마다 확인 (`Map`, 타입 변수, JDK 타입처럼 소스로 알 수 없는 지점에서는 멈춤)
    - 중첩 DTO: 다른 클래스 안에 선언한 `record`·static 클래스(`Join.Form`)도 검사
+   - `[]` 가 둘 이상인 이름(`orders[].items[].qty`)은 오류: 실행할 때도 거부되므로 안쪽 목록은 `EACH` 로 검증
    - 필드 이름은 문자열로 직접 적은 것만 검사: 상수(`field(NAME_FIELD)`)나 이어 붙인 문자열(`field("a" + i)`)은 건너뜀
 
 3. **다중 프로젝트 지원**

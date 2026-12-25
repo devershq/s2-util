@@ -328,7 +328,7 @@ final class CriterionCheck {
     }
 
     /** {@code S2Validator} 에서 이어진 체인인지. {@code when} 은 다른 라이브러리에도 있는 이름이다 */
-    private static boolean startsAtValidator(MethodCallExpr call) {
+    static boolean startsAtValidator(MethodCallExpr call) {
         Expression start = call;
         while (start instanceof MethodCallExpr current) {
             start = current.getScope().orElse(null);

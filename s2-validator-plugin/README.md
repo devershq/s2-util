@@ -35,6 +35,8 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
      types into nested objects and the elements of arrays, collections (`List`, `Set`, ...) and map values (stops where
      the sources cannot tell the type: `Map`, type variables, JDK types)
    - Nested DTOs: a `record` or static class declared inside another class (`Join.Form`) is checked too
+   - A name with more than one `[]` (`orders[].items[].qty`) is an error, as it is rejected at runtime; validate the inner
+     list with `EACH`
    - Only names written as string literals are checked: constants (`field(NAME_FIELD)`) and concatenations
      (`field("a" + i)`) are skipped
 

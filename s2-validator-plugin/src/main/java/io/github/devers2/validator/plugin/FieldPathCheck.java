@@ -64,6 +64,18 @@ final class FieldPathCheck {
 
         for (MethodCallExpr fieldCall : fieldCalls) {
             String targetClassName = model.findTargetClassForCall(fieldCall);
+            String path = ((StringLiteralExpr) fieldCall.getArguments().get(0)).getValue();
+            int wildcard = path.indexOf("[]");
+            int second = wildcard < 0 ? -1 : path.indexOf("[]", wildcard + 2);
+            // 실행할 때 거부하는 이름(S2Field.requireSingleWildcard). 대상이 Map 이어도 이름만으로 안다. field·when 은 다른 라이브러리에도
+            // 있는 이름이라 S2Validator 에서 이어진 것만 본다
+            if (second >= 0 && (targetClassName != null || CriterionCheck.startsAtValidator(fieldCall))) {
+                errors.add(new ValidationError(path, fieldCall.getNameAsString(),
+                        fieldCall.getName().getBegin().map(pos -> pos.line).orElse(0),
+                        "이름에는 []를 한 번만 쓸 수 있습니다(실행할 때 거부됨). 안쪽 목록은 field(\"" + path.substring(0, second)
+                                + "\").rule(S2RuleType.EACH, 행 검증기)로 검증하십시오"));
+                continue;
+            }
             if (targetClassName == null || "Object".equals(targetClassName)) {
                 continue;
             }
@@ -78,8 +90,7 @@ final class FieldPathCheck {
                 continue;
             }
 
-            String fieldName = ((StringLiteralExpr) fieldCall.getArguments().get(0)).getValue();
-            ValidationError error = checkPath(fieldName, targetClassName, fieldCall.getNameAsString(),
+            ValidationError error = checkPath(path, targetClassName, fieldCall.getNameAsString(),
                     fieldCall.getName().getBegin().map(pos -> pos.line).orElse(0));
             if (error != null) {
                 if (model.mayHaveMoreFields(error.targetClass)
@@ -152,6 +163,8 @@ final class FieldPathCheck {
         final String targetClass;
         final String methodName;
         final int lineNumber;
+        /** What is wrong with the name itself, or null when a field is missing | 이름 자체의 문제, 없는 필드의 오류면 null */
+        final String problem;
 
         ValidationError(String fieldName, String missingField, String targetClass, String methodName, int lineNumber) {
             this.fieldName = fieldName;
@@ -159,6 +172,16 @@ final class FieldPathCheck {
             this.targetClass = targetClass;
             this.methodName = methodName;
             this.lineNumber = lineNumber;
+            this.problem = null;
+        }
+
+        ValidationError(String fieldName, String methodName, int lineNumber, String problem) {
+            this.fieldName = fieldName;
+            this.missingField = null;
+            this.targetClass = null;
+            this.methodName = methodName;
+            this.lineNumber = lineNumber;
+            this.problem = problem;
         }
     }
 }

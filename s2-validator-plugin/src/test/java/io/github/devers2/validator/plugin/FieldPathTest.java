@@ -100,4 +100,40 @@ public class FieldPathTest {
         // Each error points at its own line of the chain | 오류마다 체인 안의 자기 줄을 가리킴
         assertTrue(output.contains("Line 13:") && output.contains("Line 19:"), output);
     }
+
+    /** 실행할 때 거부하는 이름을 빌드에서도 알린다. 대상이 Map 이어도 같고, 다른 라이브러리의 field 는 보지 않는다 */
+    @Test
+    void aNameWithTwoWildcardsIsAnError() throws IOException {
+        Files.writeString(projectDir.resolve("settings.gradle"), "rootProject.name = 'wildcard-sample'\n");
+        Files.writeString(projectDir.resolve("build.gradle"),
+                "plugins {\n    id 'java'\n    id 'io.github.devers2.validator'\n}\n");
+        Path pkg = Files.createDirectories(projectDir.resolve("src/main/java/com/example"));
+        Files.writeString(pkg.resolve("Order.java"),
+                "package com.example;\nimport java.util.*;\npublic class Order {\n    List<Line> lines;\n"
+                        + "    public static class Line {\n        List<String> tags;\n    }\n}\n");
+        Files.writeString(pkg.resolve("Rules.java"), """
+                package com.example;
+                public class Rules {
+                    void invalid() {
+                        S2Validator.<Map<String, Object>>builder().field("orders[].items[].qty").build();
+                        S2Validator.<Order>builder().field("lines[].tags")
+                                .when("lines[].tags[]", "x").build();
+                        var later = S2Validator.<Order>builder();
+                        later.field("lines[].tags[]").build();
+                    }
+                    void valid(S2Validator<Object> row) {
+                        S2Validator.<Order>builder().field("lines[0].tags[]").field("lines[].tags").rule(EACH, row).build();
+                        query.field("orders[].items[].qty");
+                    }
+                }
+                """);
+
+        String output = GradleRunner.create().withProjectDir(projectDir.toFile()).withPluginClasspath()
+                .withArguments("checkS2Validators").buildAndFail().getOutput();
+        assertTrue(output.contains("3개의 잘못된 필드명"), output);
+        for (String line : new String[] { "Line 4:", "Line 6:", "Line 8:" }) {
+            assertTrue(output.contains(line), line + " not reported:\n" + output);
+        }
+        assertTrue(output.contains("field(\"orders[].items\").rule(S2RuleType.EACH, 행 검증기)"), output);
+    }
 }

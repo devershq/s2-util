@@ -25,7 +25,7 @@
 - `S2Util.getValue` 가 일반 객체·레코드의 값을 3~6배 빠르게 읽습니다(클래스와 필드 이름마다 찾은 getter 를 보관).
 - **`S2Jpql.limit` 에 음수 행 수를 주면 `IllegalArgumentException` 이 납니다.** 이전에는 제한 없이 모든 행을 읽어, 요청 값 `size=-1` 만으로 전체 조회가 될 수 있었습니다. 모든 행을 읽으려면 `limit` 을 부르지 않거나 `limit(size > 0, offset, size)` 처럼 조건을 주십시오.
 - **음수 길이·바이트·개수 기준값은 규칙을 만들 때 거부합니다**(`IllegalArgumentException`, `fromJson` 도 같음). 이전에는 `rule(MAX_LENGTH, -1)` 이 만들어져 모든 값을 거부했고, 음수 `MIN_…` 은 아무것도 검사하지 않았습니다. 빌드 플러그인도 음수 리터럴을 오류로 알립니다.
-- **`[]` 가 둘 이상인 필드 이름은 규칙을 만들 때 거부합니다**(`orders[].items[].qty`, `when` 의 필드 이름과 `fromJson` 도 같음, `IllegalArgumentException`). 이전에는 안쪽 목록을 펼치지 않아 `MAX_LENGTH` 같은 규칙이 아무것도 검사하지 않고 통과했고, `REQUIRED` 는 늘 실패했습니다. `field("orders[].items").rule(EACH, 품목검증기)` 를 쓰십시오.
+- **`[]` 가 둘 이상인 필드 이름은 규칙을 만들 때 거부합니다**(`orders[].items[].qty`, `when` 의 필드 이름과 `fromJson` 도 같음, `IllegalArgumentException`). 이전에는 안쪽 목록을 펼치지 않아 `MAX_LENGTH` 같은 규칙이 아무것도 검사하지 않고 통과했고, `REQUIRED` 는 늘 실패했습니다. `field("orders[].items").rule(EACH, 품목검증기)` 를 쓰십시오. 빌드 플러그인도 오류로 알립니다.
 - `s2.validator.js`: 폼의 줄바꿈을 두 글자(CRLF)로 셉니다. 브라우저가 그렇게 보내므로 서버가 받는 길이와 같습니다. 이전에는 한 글자로 세어, 줄바꿈이 있는 글이 브라우저에서는 통과하고 서버의 `MAX_LENGTH` 에서 실패했습니다.
 - `S2Validator.fromJson` 이 소수를 `BigDecimal` 로 읽습니다. 이전에는 `double` 로 읽어 메시지의 `1.50` 이 `1.5` 가 되고, 유효숫자 15~16자리를 넘는 값은 다른 값이 되었습니다.
 - `S2Cache.WRAPPER_TO_PRIMITIVE_MAP`·`PRIMITIVE_TO_WRAPPER_MAP` 은 읽기 전용입니다(`put` 은 `UnsupportedOperationException`). 이전에는 어떤 코드든 바꿀 수 있었고, 그러면 라이브러리의 형변환 전체가 바뀌었습니다.
