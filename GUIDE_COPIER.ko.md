@@ -283,6 +283,8 @@ Person p = S2Copier.from(dto).to(Person.class);
 // 3. S2Util 호환 getter/setter
 
 // no-arg 생성자가 없으면 깊은 복사에서 원본을 공유합니다(DEBUG 로그)
+// 컬렉션·Map·Date 를 뺀 JDK 클래스의 객체(AtomicInteger·Calendar 등)도 원본을 공유합니다. 값을 가진 JDK 클래스를 상속한 객체
+// (extends SimpleEntry 등)도 물려받은 값을 옮길 수 없어 같습니다(클래스마다 한 번 WARN 로그). 공유한 객체를 바꾸면 원본도 바뀝니다
 
 public class User {
     private String name;

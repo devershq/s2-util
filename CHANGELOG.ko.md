@@ -112,6 +112,7 @@
 - s2-validator-plugin: Gradle 을 Java 17·21 로 돌리면 플러그인을 적용할 수 없던 문제(`UnsupportedClassVersionError`). 배포본이 빌드한 PC 의 JDK 용으로 컴파일되었습니다(2.0.0~2.2.0 은 Java 21). 이제 항상 Java 17 용으로 만듭니다.
 - `S2Copier.deep()` 으로 부모와 자식이 서로 가리키는 객체를 복사하면 부모의 `Set` 이 깨지던 문제. `HashSet` 은 `contains`·`remove` 가 자식을 찾지 못했고, `TreeSet` 은 비어 있었습니다. id 같은 단순 값을 먼저 채운 뒤 객체와 컬렉션을 넣습니다.
 - `S2Copier.deep()` 이 직접 만든 예외를 문구와 원인 없이 새로 만들던 문제. 이제 JDK 의 예외처럼 원본을 공유합니다.
+- `S2Copier.deep()` 이 `SimpleEntry`·`BigDecimal`·`AtomicInteger` 처럼 값을 가진 JDK 클래스를 상속한 객체를 물려받은 값 없이 새로 만들던 문제(키가 `null`, 금액이 `0`). 이제 JDK 클래스의 객체처럼 원본을 공유하고 클래스마다 한 번 WARN 로그로 알립니다. 복사본에서 이 객체를 바꾸면 원본도 바뀝니다.
 - `S2Copier.deep()` 이 `final` 컬렉션·Map 필드(`private final List<Item> items = new ArrayList<>()`)의 내용을 잃던 문제. 같은 타입으로 복사할 때 복사본이 이미 가진 컬렉션에 채웁니다.
 - `S2Copier` 로 `Map` 을 `Map` 에 복사할 때 점이나 대괄호가 든 키(`server.port`, `items[0]`)의 값이 `null` 이나 다른 값으로 바뀌던 문제. 문자열이 아닌 키가 많은 Map 의 복사 시간도 크기의 제곱으로 늘지 않습니다.
 - s2-validator-plugin: 정상 코드를 오류로 보아 빌드를 막던 문제 — 한 파일이나 여러 모듈에 이름이 같은 DTO 가 있을 때 다른 쪽의 필드로 검사, Lombok 의 `boolean isActive`(속성 이름 `active`), enum 의 `name`·`ordinal`, 하위 클래스에만 있는 필드(이제 경고), 이름이 `S2Validator` 로 끝나는 사용자 클래스의 호출, 하위 클래스가 더 좁은 타입으로 재정의한 getter, 이름이 같은 클래스가 있는 타입 변수(`<T>`), `chain::build` 로 끝낸 체인.

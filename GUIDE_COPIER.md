@@ -288,6 +288,9 @@ Person p = S2Copier.from(dto).to(Person.class);
 // 3. Proper getters/setters
 
 // Without a no-arg constructor, deep copy shares the original instance (DEBUG log)
+// Objects of JDK classes other than collections, maps and Date (AtomicInteger, Calendar, ...) are shared too, and so are objects that
+// extend a JDK class holding a value (extends SimpleEntry, ...), as the inherited value cannot be copied (WARN once per class).
+// Changing a shared object changes the source
 
 public class User {
     private String name;

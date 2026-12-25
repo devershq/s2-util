@@ -2,6 +2,8 @@ package io.github.devers2.s2util.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.math.BigDecimal;
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -148,5 +150,102 @@ class S2CopierDeepFixesTest {
         assertSame(source.error, copy.error);
         assertNotSame(source.all, copy.all);
         assertEquals("재고 없음", copy.all.get(0).getMessage());
+    }
+
+    public static class Pair extends AbstractMap.SimpleEntry<String, List<String>> {
+        private static final long serialVersionUID = 1L;
+        public String memo;
+
+        public Pair() {
+            super(null, null);
+        }
+
+        public Pair(String key, List<String> value) {
+            super(key, value);
+        }
+    }
+
+    public static class Price extends BigDecimal {
+        private static final long serialVersionUID = 1L;
+
+        public Price() {
+            super(0);
+        }
+
+        public Price(String value) {
+            super(value);
+        }
+    }
+
+    public static class SpecialPrice extends Price {
+        private static final long serialVersionUID = 1L;
+        public String reason;
+
+        public SpecialPrice() {
+        }
+
+        public SpecialPrice(String value, String reason) {
+            super(value);
+            this.reason = reason;
+        }
+    }
+
+    /** JDK 클래스를 상속했지만 물려받은 값은 없는 클래스 */
+    public static class Rate extends Number {
+        private static final long serialVersionUID = 1L;
+        public double value;
+
+        @Override
+        public int intValue() {
+            return (int) value;
+        }
+
+        @Override
+        public long longValue() {
+            return (long) value;
+        }
+
+        @Override
+        public float floatValue() {
+            return (float) value;
+        }
+
+        @Override
+        public double doubleValue() {
+            return value;
+        }
+    }
+
+    public static class Order {
+        public Pair pair;
+        public Price price;
+        public List<Price> prices;
+        public Rate rate;
+    }
+
+    /** JDK 클래스가 가진 값(SimpleEntry 의 키, BigDecimal 의 수)은 옮길 수 없으므로, 빠진 복사본(null·0) 대신 원본을 공유한다 */
+    @Test
+    void anObjectThatInheritsValuesFromAJdkClassIsSharedNotRecreatedWithoutThem() {
+        Order source = new Order();
+        source.pair = new Pair("키", new ArrayList<>(List.of("값")));
+        source.pair.memo = "메모";
+        source.price = new Price("12.50");
+        source.prices = new ArrayList<>(List.of(new SpecialPrice("9.90", "할인")));
+        source.rate = new Rate();
+        source.rate.value = 0.1;
+
+        Order copy = S2Copier.from(source).deep().to(Order.class);
+        assertSame(source.pair, copy.pair);
+        assertEquals("키", copy.pair.getKey());
+        assertSame(source.price, copy.price);
+        assertNotSame(source.prices, copy.prices);
+        assertSame(source.prices.get(0), copy.prices.get(0), "a JDK class further up counts too");
+        assertNotSame(source.rate, copy.rate, "Number holds no value of its own");
+        assertEquals(0.1, copy.rate.value);
+
+        // Map 으로 복사할 때도 같다
+        Map<String, Object> map = S2Copier.from(source).deep().to(new HashMap<>());
+        assertSame(source.pair, map.get("pair"));
+        assertNotSame(source.rate, map.get("rate"));
     }
 }

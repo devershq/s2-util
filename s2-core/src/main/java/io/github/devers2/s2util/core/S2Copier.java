@@ -210,7 +210,9 @@ public class S2Copier<S> {
      * <p>
      * Deep copy creates independent copies of nested objects, records, collections, and maps,
      * preventing unintended modifications to shared reference objects. A value that cannot be recreated (a class
-     * without a no-argument constructor, an {@code ArrayBlockingQueue}, ...) is shared with the source.
+     * without a no-argument constructor, an {@code ArrayBlockingQueue}, ...) is shared with the source, and so is an
+     * object of a JDK class ({@code AtomicInteger}) or of a class that inherits values from one, such as
+     * {@code extends SimpleEntry}.
      * Circular references are automatically detected and handled to prevent infinite loops.
      * </p>
      *
@@ -221,7 +223,8 @@ public class S2Copier<S> {
      * <p>
      * 깊은 복사는 중첩 객체, 레코드, 컬렉션, Map을 독립적으로 복사하여
      * 공유 참조 객체의 의도하지 않은 수정을 방지합니다. 새로 만들 수 없는 값(기본 생성자가 없는 클래스,
-     * {@code ArrayBlockingQueue} 등)은 원본과 공유합니다.
+     * {@code ArrayBlockingQueue} 등)은 원본과 공유합니다. JDK 클래스의 객체({@code AtomicInteger})와 JDK 클래스에서 값을 물려받은
+     * 객체({@code extends SimpleEntry} 등)도 같습니다.
      * 순환참조는 자동으로 감지되어 무한 루프를 방지합니다.
      * </p>
      *
@@ -440,7 +443,7 @@ public class S2Copier<S> {
     /** 깊은 복사에서도 원본과 함께 쓰는 불변 값(문자열·숫자·날짜·enum·예외 등)인지 */
     private static boolean isSharedValue(Object value) {
         return value instanceof Enum || value instanceof Throwable
-                || (value.getClass().getClassLoader() == null && !value.getClass().isArray()
+                || (isJdkClass(value.getClass()) && !value.getClass().isArray()
                 && !(value instanceof java.util.Collection) && !(value instanceof Map) && !(value instanceof java.util.Date));
     }
 
@@ -724,7 +727,11 @@ public class S2Copier<S> {
 
         // JDK 값 타입(LocalDate·BigDecimal·UUID·enum 등): 불변이므로 그대로 공유
         // (내부 필드에 접근할 수 없어 복사를 시도하면 값이 통째로 빠지던 문제 방지). 직접 만든 예외도 문구·원인이 JDK 의 Throwable 에 있어 같다
-        if (source instanceof Enum || source instanceof Throwable || sourceClass.getClassLoader() == null) {
+        if (source instanceof Enum || source instanceof Throwable || isJdkClass(sourceClass)) {
+            return source;
+        }
+        if (LOSES_JDK_STATE.get(sourceClass)) {
+            warnShared(sourceClass);
             return source;
         }
 
@@ -817,6 +824,29 @@ public class S2Copier<S> {
         }
     }
 
+    private static boolean isJdkClass(Class<?> type) {
+        ClassLoader loader = type.getClassLoader();
+        return loader == null || loader == ClassLoader.getPlatformClassLoader();
+    }
+
+    /**
+     * 기본 생성자로 새로 만들 수는 있지만 JDK 클래스에서 물려받은 값({@code SimpleEntry} 의 키, {@code AtomicInteger} 의 수)이 빠지는
+     * 클래스인지. JDK 클래스의 필드는 모듈이 열려 있지 않아 옮길 수 없다
+     */
+    private static final ClassValue<Boolean> LOSES_JDK_STATE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            if (java.util.Arrays.stream(type.getDeclaredConstructors()).noneMatch(constructor -> constructor.getParameterCount() == 0)) {
+                return false; // 새로 만들지 못해 어차피 원본을 공유한다
+            }
+            Class<?> jdkClass = type.getSuperclass();
+            while (!isJdkClass(jdkClass)) {
+                jdkClass = jdkClass.getSuperclass();
+            }
+            return copyFields(jdkClass).length > 0;
+        }
+    };
+
     /** 원본 공유 경고를 클래스마다 한 번만 남기기 위한 표시. ClassValue 라 클래스 언로드를 막지 않는다 */
     private static final ClassValue<java.util.concurrent.atomic.AtomicBoolean> SHARED_WARNED = new ClassValue<>() {
         @Override
@@ -827,10 +857,13 @@ public class S2Copier<S> {
 
     private static void warnShared(Class<?> type) {
         if (SHARED_WARNED.get(type).compareAndSet(false, true)) {
+            boolean losesJdkState = LOSES_JDK_STATE.get(type);
             if (S2Util.isKorean()) {
-                logger.warn("[S2Copier] {} 은(는) 같은 종류로 새로 만들 수 없어 깊은 복사에서 원본을 공유합니다.", type.getName());
+                logger.warn("[S2Copier] {} 은(는) {} 깊은 복사에서 원본을 공유합니다.", type.getName(),
+                        losesJdkState ? "JDK 클래스에서 물려받은 값을 옮길 수 없어" : "같은 종류로 새로 만들 수 없어");
             } else {
-                logger.warn("[S2Copier] {} cannot be recreated; deep copy shares the original instance.", type.getName());
+                logger.warn("[S2Copier] {} cannot be recreated{}; deep copy shares the original instance.", type.getName(),
+                        losesJdkState ? " with the values it inherits from a JDK class" : "");
             }
         }
     }
