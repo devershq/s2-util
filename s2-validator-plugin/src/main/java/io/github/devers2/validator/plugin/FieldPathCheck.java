@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
 import com.github.javaparser.ast.type.Type;
@@ -59,18 +60,26 @@ final class FieldPathCheck {
                 MethodCallExpr.class, call -> ("field".equals(call.getNameAsString())
                         || "when".equals(call.getNameAsString())
                         || "and".equals(call.getNameAsString()))
-                        && !call.getArguments().isEmpty()
-                        && call.getArguments().get(0) instanceof StringLiteralExpr);
+                        && !call.getArguments().isEmpty());
 
         for (MethodCallExpr fieldCall : fieldCalls) {
+            Expression written = fieldCall.getArguments().get(0);
+            String path = model.constantString(written);
+            if (path == null) {
+                continue; // 실행해야 알 수 있는 이름
+            }
             String targetClassName = model.findTargetClassForCall(fieldCall);
-            String path = ((StringLiteralExpr) fieldCall.getArguments().get(0)).getValue();
+            // field·when 은 다른 라이브러리에도 있는 이름이라 S2Validator 에서 이어진 것만 본다
+            if (targetClassName == null && !CriterionCheck.startsAtValidator(fieldCall)) {
+                continue;
+            }
+            // 상수로 준 이름은 틀린 값만으로 찾기 어려우므로 적힌 식도 알린다: field(UserFields.NAME)
+            String method = fieldCall.getNameAsString() + (written instanceof StringLiteralExpr ? "" : "(" + written + ")");
             int wildcard = path.indexOf("[]");
             int second = wildcard < 0 ? -1 : path.indexOf("[]", wildcard + 2);
-            // 실행할 때 거부하는 이름(S2Field.requireSingleWildcard). 대상이 Map 이어도 이름만으로 안다. field·when 은 다른 라이브러리에도
-            // 있는 이름이라 S2Validator 에서 이어진 것만 본다
-            if (second >= 0 && (targetClassName != null || CriterionCheck.startsAtValidator(fieldCall))) {
-                errors.add(new ValidationError(path, fieldCall.getNameAsString(),
+            // 실행할 때 거부하는 이름(S2Field.requireSingleWildcard). 대상이 Map 이어도 이름만으로 안다
+            if (second >= 0) {
+                errors.add(new ValidationError(path, method,
                         fieldCall.getName().getBegin().map(pos -> pos.line).orElse(0),
                         "이름에는 []를 한 번만 쓸 수 있습니다(실행할 때 거부됨). 안쪽 목록은 field(\"" + path.substring(0, second)
                                 + "\").rule(S2RuleType.EACH, 행 검증기)로 검증하십시오"));
@@ -90,22 +99,22 @@ final class FieldPathCheck {
                 continue;
             }
 
-            ValidationError error = checkPath(path, targetClassName, fieldCall.getNameAsString(),
+            ValidationError error = checkPath(path, targetClassName, method,
                     fieldCall.getName().getBegin().map(pos -> pos.line).orElse(0));
             if (error != null) {
                 if (model.mayHaveMoreFields(error.targetClass)
                         || model.subclassMayHaveField(error.targetClass, error.missingField)) {
                     // 소스에 보이지 않는 필드가 실행 시에는 있을 수 있으므로 빌드를 막지 않고 경고만 한다
-                    warnings.add(new CriterionCheck.CriterionIssue(error.lineNumber, error.methodName + "(\"" + error.fieldName
-                            + "\"): '" + error.missingField + "' 필드를 " + error.targetClass
+                    warnings.add(new CriterionCheck.CriterionIssue(error.lineNumber, fieldCall.getNameAsString() + "(" + written
+                            + "): '" + error.missingField + "' 필드를 " + error.targetClass
                             + "에서 찾지 못했습니다 (상위 타입의 소스가 없거나, 추상 타입이거나, 이 필드를 가진 하위 클래스가 있습니다. 실제 값에 있는 필드라면 무시해도 됩니다)"));
                 } else if ("field".equals(fieldCall.getNameAsString()) || !model.isNestableClass(targetClassName)) {
                     errors.add(error);
                 } else {
                     // when/and 조건 필드는 실행 시 바깥 객체까지 찾는다. 다른 DTO 의 필드 타입이라 NESTED/EACH 하위 검증기 대상이
                     // 될 수 있는 클래스면 바깥 필드일 수 있으므로 빌드를 막지 않고 경고만 한다(최상위 DTO 의 오타는 그대로 오류)
-                    warnings.add(new CriterionCheck.CriterionIssue(error.lineNumber, error.methodName + "(\"" + error.fieldName
-                            + "\"): 조건 필드 '" + error.missingField + "'가 " + error.targetClass
+                    warnings.add(new CriterionCheck.CriterionIssue(error.lineNumber, fieldCall.getNameAsString() + "(" + written
+                            + "): 조건 필드 '" + error.missingField + "'가 " + error.targetClass
                             + "에 없습니다 (바깥 객체 필드를 참조하는 NESTED/EACH 하위 검증기라면 무시해도 됩니다)"));
                 }
             }

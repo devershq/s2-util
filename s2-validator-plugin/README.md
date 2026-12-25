@@ -37,8 +37,8 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
    - Nested DTOs: a `record` or static class declared inside another class (`Join.Form`) is checked too
    - A name with more than one `[]` (`orders[].items[].qty`) is an error, as it is rejected at runtime; validate the inner
      list with `EACH`
-   - Only names written as string literals are checked: constants (`field(NAME_FIELD)`) and concatenations
-     (`field("a" + i)`) are skipped
+   - Names given by constants are checked too: `field(UserFields.NAME)`, `field(ADDRESS + ".city")`. Names only known at
+     runtime (parameters, method results, `"a" + i`) and constants of classes without source are skipped
 
 3. **Multi-Project Support**
    - Scans all subprojects within the root Gradle project
@@ -99,7 +99,7 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
      sub-validator may refer to an outer field, so this is only a warning)
    - Warning: a `when`/`and` condition field is missing from a DTO that is used as a field type of another DTO (it can be a
      sub-validator target) — on a top-level DTO a condition-field typo still fails the build
-   - Values passed as variables, constants or method calls are skipped and checked by the runtime when the validator is built
+   - Values passed as variables, constants or method calls are skipped (the name of a comparison field may be a constant) and checked by the runtime when the validator is built
 
 ---
 

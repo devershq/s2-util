@@ -111,7 +111,7 @@ dependencies {
 
 **Catch Typos & Dead Code at Build Time.** The companion Gradle plugin analyzes AST (Abstract Syntax Tree) during Gradle build tasks before `compileJava`:
 
-1. **Compile-Time Field Validation**: Checks if `.field("fieldName")` actually exists in target DTO classes.
+1. **Compile-Time Field Validation**: Checks if `.field("fieldName")` actually exists in target DTO classes. Names given by constants (`field(UserFields.NAME)`) are checked too.
 2. **Chaining Completeness Check (Dead Code Detection)**:
    - `S2Validator.of()` chains **must** end with `.validate()`
    - `S2Validator.builder()` chains **must** end with `.build()`

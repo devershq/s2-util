@@ -111,7 +111,7 @@ dependencies {
 
 **빌드 타임에 오타와 미완료 코드를 완벽 차단합니다.** 동반 Gradle 플러그인이 `compileJava` 직전에 AST(구문 트리)를 분석하여 다음과 같은 잠재적 오류를 사전에 검출합니다:
 
-1. **컴파일 타임 필드 검증**: `.field("fieldName")`에 작성된 필드명이 대상 DTO 클래스에 실제 존재하는지 확인합니다.
+1. **컴파일 타임 필드 검증**: `.field("fieldName")`에 작성된 필드명이 대상 DTO 클래스에 실제 존재하는지 확인합니다. 상수로 준 이름(`field(UserFields.NAME)`)도 확인합니다.
 2. **체이닝 완결성 검사 (Dead Code 감지)**:
    - `S2Validator.of()` 체인은 반드시 `.validate()`로 끝나야 합니다.
    - `S2Validator.builder()` 체인은 반드시 `.build()`로 끝나야 합니다.

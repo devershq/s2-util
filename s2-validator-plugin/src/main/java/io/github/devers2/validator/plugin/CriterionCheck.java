@@ -117,15 +117,17 @@ final class CriterionCheck {
             .compile("\\d{4}[-.]?\\d{2}[-.]?\\d{2}(?:[T ].*)?");
 
     /**
-     * 규칙 기준값과 조건 값을 검사합니다. 값이 소스에 리터럴로 적힌 경우만 판단하며, 변수·상수·메서드 호출은 런타임 검사에 맡깁니다.
+     * 규칙 기준값과 조건 값을 검사합니다. 값이 소스에 리터럴로 적힌 경우만 판단하며, 변수·상수·메서드 호출은 런타임 검사에 맡깁니다
+     * (비교 대상 필드의 이름은 {@link SourceModel#constantString} 으로 값을 아는 상수도 봅니다).
      * <ul>
      * <li>오류(빌드 실패): 기준값 타입 불일치, 필요한 기준값 누락, 기준값을 받지 않는 규칙에 준 값(런타임은 조용히 무시), 문법이 틀린 정규식,
      * 검증번호 스위치의 잘못된 값(런타임은 조용히 끔), 조건 연산자에 맞지 않는 값</li>
      * <li>경고: 비교 대상 필드가 대상 DTO 에 없음. NESTED/EACH 하위 검증기는 바깥 객체 필드를 참조할 수 있어 오류로 단정하지 않습니다.</li>
      * </ul>
      * | Checks rule criteria and condition values written as literals; variables, constants and method calls are left
-     * to the runtime check. Mismatches fail the build; a comparison field missing from the target DTO is a warning,
-     * because a NESTED/EACH sub-validator may refer to a field of an outer object.
+     * to the runtime check (the name of a comparison field may also be a constant whose value is known). Mismatches fail
+     * the build; a comparison field missing from the target DTO is a warning, because a NESTED/EACH sub-validator may
+     * refer to a field of an outer object.
      *
      * @param cu       분석 대상 파일 | File to analyze
      * @param errors   빌드를 실패시킬 문제 | Issues that fail the build
@@ -198,11 +200,12 @@ final class CriterionCheck {
                     errors.add(new CriterionIssue(line, rule + ": " + ruleType + " 규칙에는 기준값이 필요합니다."));
                     return;
                 }
-                String problem = literalProblem(kind, value);
+                String target = kind == CriterionKind.FIELD ? model.constantString(value) : null;
+                String problem = target != null ? comparisonNameProblem(target, value) : literalProblem(kind, value);
                 if (problem != null) {
                     errors.add(new CriterionIssue(line, rule + ": " + problem));
-                } else if (kind == CriterionKind.FIELD && value instanceof StringLiteralExpr str) {
-                    checkComparisonField(call, str.getValue(), line, warnings);
+                } else if (target != null) {
+                    checkComparisonField(call, target, line, warnings);
                 }
             }
         }
@@ -250,13 +253,19 @@ final class CriterionCheck {
                     yield "정규식 문법 오류: " + e.getDescription();
                 }
             }
-            case FIELD -> !(value instanceof StringLiteralExpr str) || str.getValue().isBlank()
-                    ? "비교 대상 필드 이름(문자열)이 필요합니다. 받은 값: " + value
-                    : DATE_TEXT.matcher(str.getValue().trim()).matches()
-                            ? "비교할 날짜가 아니라 그 날짜를 가진 필드의 이름이 필요합니다. 받은 값: " + value : null;
+            case FIELD -> NOT_A_FIELD_NAME + value;
             case VALIDATOR -> "하위 검증기(S2Validator)가 필요합니다. 받은 값: " + value;
             default -> null;
         };
+    }
+
+    private static final String NOT_A_FIELD_NAME = "비교 대상 필드 이름(문자열)이 필요합니다. 받은 값: ";
+
+    /** 비교 대상으로 준 문자열이 필드 이름일 수 없으면 이유를, 아니면 null 을 반환 */
+    private static String comparisonNameProblem(String name, Expression value) {
+        return name.isBlank() ? NOT_A_FIELD_NAME + value
+                : DATE_TEXT.matcher(name.trim()).matches()
+                        ? "비교할 날짜가 아니라 그 날짜를 가진 필드의 이름이 필요합니다. 받은 값: " + value : null;
     }
 
     /** int·long 리터럴(부호 포함)의 값, 그 밖에는 null */
@@ -357,13 +366,12 @@ final class CriterionCheck {
         }
     }
 
-    /** 규칙 호출 앞의 가장 가까운 {@code .field("이름")}의 이름 | Name of the nearest preceding .field("name") */
+    /** 규칙 호출 앞의 가장 가까운 {@code .field("이름")}의 이름, 소스로 알 수 없으면 null | Name of the nearest preceding .field("name"), or null */
     private String owningFieldName(MethodCallExpr ruleCall) {
         Expression scope = ruleCall.getScope().orElse(null);
         while (scope instanceof MethodCallExpr call) {
-            if ("field".equals(call.getNameAsString()) && !call.getArguments().isEmpty()
-                    && call.getArguments().get(0) instanceof StringLiteralExpr str) {
-                return str.getValue();
+            if ("field".equals(call.getNameAsString()) && !call.getArguments().isEmpty()) {
+                return model.constantString(call.getArguments().get(0));
             }
             scope = call.getScope().orElse(null);
         }

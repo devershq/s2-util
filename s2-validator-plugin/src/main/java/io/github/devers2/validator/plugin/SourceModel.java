@@ -26,14 +26,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -42,19 +44,27 @@ import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseProblemException;
 import com.github.javaparser.ParseResult;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.ImportDeclaration;
+import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.AnnotationDeclaration;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
+import com.github.javaparser.ast.body.EnumConstantDeclaration;
 import com.github.javaparser.ast.body.EnumDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
+import com.github.javaparser.ast.body.InitializerDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.body.RecordDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.AssignExpr;
+import com.github.javaparser.ast.expr.BinaryExpr;
 import com.github.javaparser.ast.expr.CastExpr;
+import com.github.javaparser.ast.expr.CharLiteralExpr;
 import com.github.javaparser.ast.expr.EnclosedExpr;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.FieldAccessExpr;
@@ -62,7 +72,9 @@ import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
+import com.github.javaparser.ast.expr.StringLiteralExpr;
 import com.github.javaparser.ast.expr.SwitchExpr;
+import com.github.javaparser.ast.expr.TextBlockLiteralExpr;
 import com.github.javaparser.ast.expr.ThisExpr;
 import com.github.javaparser.ast.expr.TypePatternExpr;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
@@ -344,36 +356,236 @@ final class SourceModel {
     static Node findVariable(Node from, String name) {
         Node child = from;
         for (Node node = from.getParentNode().orElse(null); node != null; child = node, node = node.getParentNode().orElse(null)) {
-            Node found = null;
-            if (node instanceof BlockStmt block) {
-                found = declaredBefore(block.getStatements(), child, name);
-            } else if (node instanceof SwitchEntry entry) {
-                found = declaredBefore(entry.getStatements(), child, name);
-            } else if (node instanceof ForEachStmt loop) {
-                found = child == loop.getBody() ? declaredIn(loop.getVariable(), name) : null;
-            } else if (node instanceof ForStmt loop) {
-                found = loop.getInitialization().stream().map(init -> declaredIn(init, name)).filter(java.util.Objects::nonNull)
-                        .findFirst().orElse(null);
-            } else if (node instanceof TryStmt tryStmt) {
-                found = child instanceof CatchClause || tryStmt.getFinallyBlock().orElse(null) == child ? null
-                        : tryStmt.getResources().stream().map(resource -> declaredIn(resource, name))
-                                .filter(java.util.Objects::nonNull).findFirst().orElse(null);
-            } else if (node instanceof CatchClause clause) {
-                found = named(List.of(clause.getParameter()), name);
-            } else if (node instanceof LambdaExpr lambda) {
-                found = named(lambda.getParameters(), name);
-            } else if (node instanceof MethodDeclaration method) {
-                found = parameterOrPattern(method, method.getParameters(), name);
-            } else if (node instanceof ConstructorDeclaration constructor) {
-                found = parameterOrPattern(constructor, constructor.getParameters(), name);
-            } else {
-                found = fieldOf(node, name);
-            }
+            Node found = declaredAt(node, child, name);
             if (found != null) {
                 return found;
             }
         }
         return null;
+    }
+
+    /** {@code node} 가 자기 안의 {@code child} 에 보여 주는, 그 이름의 변수 선언. 없으면 null */
+    private static Node declaredAt(Node node, Node child, String name) {
+        if (node instanceof BlockStmt block) {
+            return declaredBefore(block.getStatements(), child, name);
+        } else if (node instanceof SwitchEntry entry) {
+            return declaredBefore(entry.getStatements(), child, name);
+        } else if (node instanceof ForEachStmt loop) {
+            return child == loop.getBody() ? declaredIn(loop.getVariable(), name) : null;
+        } else if (node instanceof ForStmt loop) {
+            return loop.getInitialization().stream().map(init -> declaredIn(init, name)).filter(java.util.Objects::nonNull)
+                    .findFirst().orElse(null);
+        } else if (node instanceof TryStmt tryStmt) {
+            return child instanceof CatchClause || tryStmt.getFinallyBlock().orElse(null) == child ? null
+                    : tryStmt.getResources().stream().map(resource -> declaredIn(resource, name))
+                            .filter(java.util.Objects::nonNull).findFirst().orElse(null);
+        } else if (node instanceof CatchClause clause) {
+            return named(List.of(clause.getParameter()), name);
+        } else if (node instanceof LambdaExpr lambda) {
+            return named(lambda.getParameters(), name);
+        } else if (node instanceof MethodDeclaration method) {
+            return parameterOrPattern(method, method.getParameters(), name);
+        } else if (node instanceof ConstructorDeclaration constructor) {
+            return parameterOrPattern(constructor, constructor.getParameters(), name);
+        } else if (node instanceof InitializerDeclaration || node instanceof FieldDeclaration) {
+            return parameterOrPattern(node, List.of(), name);
+        }
+        // 생성자 인자(new Rules(NAME) { … }, enum 상수의 인자)에서는 그 몸체의 필드가 보이지 않는다
+        return child instanceof BodyDeclaration<?> ? fieldOf(node, name) : null;
+    }
+
+    /** 있는지 없는지 소스로 알 수 없는 선언 */
+    private static final Node UNKNOWN = new Parameter(new UnknownType(), "unknown");
+
+    /** 상수가 다른 상수를 가리키는 것을 따라가는 최대 횟수(서로를 가리키는 상수에서 멈추게) */
+    private static final int MAX_CONSTANT_DEPTH = 8;
+
+    /**
+     * 컴파일할 때 정해지는 문자열 식의 값: 문자열, 값이 바뀌지 않는 변수·상수({@code NAME}, {@code Fields.NAME}), 이들을 {@code +} 로 이은 것.
+     *
+     * @return 식의 값. 실행해야 알 수 있거나(파라미터, 메서드 결과) 소스로는 확실하지 않으면 null
+     */
+    String constantString(Expression expr) {
+        return constantString(expr, 0);
+    }
+
+    private String constantString(Expression expr, int depth) {
+        if (expr instanceof StringLiteralExpr literal) {
+            return literal.asString();
+        }
+        if (expr instanceof TextBlockLiteralExpr block) {
+            return block.asString();
+        }
+        if (expr instanceof EnclosedExpr enclosed) {
+            return constantString(enclosed.getInner(), depth);
+        }
+        if (expr instanceof BinaryExpr sum && sum.getOperator() == BinaryExpr.Operator.PLUS) {
+            String left = constantString(sum.getLeft(), depth);
+            String right = constantString(sum.getRight(), depth);
+            if (left != null && sum.getRight() instanceof CharLiteralExpr character) { // PREFIX + '.'
+                return left + character.asChar();
+            }
+            return left == null || right == null ? null : left + right;
+        }
+        if (depth == MAX_CONSTANT_DEPTH) {
+            return null;
+        }
+        Node declaration = expr instanceof NameExpr use ? findConstant(use)
+                : expr instanceof FieldAccessExpr use ? findConstant(use) : null;
+        return declaration instanceof VariableDeclarator variable && keepsInitialValue(variable)
+                ? variable.getInitializer().map(value -> constantString(value, depth + 1)).orElse(null) : null;
+    }
+
+    /** 선언할 때의 값이 바뀌지 않는 변수인지: {@code final}·인터페이스의 필드, 다시 대입하지 않는 지역 변수 */
+    private static boolean keepsInitialValue(VariableDeclarator variable) {
+        Node declaration = variable.getParentNode().orElse(null);
+        if (declaration instanceof FieldDeclaration field) {
+            // isFinal() 은 인터페이스의 메서드 안에 만든 익명 클래스의 필드에도 참이다
+            return field.hasModifier(Modifier.Keyword.FINAL) || isInterface(field.getParentNode().orElse(null));
+        }
+        Node block = declaration;
+        while (block != null && !(block instanceof BlockStmt)) {
+            block = block.getParentNode().orElse(null);
+        }
+        return block != null && block.findFirst(AssignExpr.class,
+                assign -> assign.getTarget().toString().equals(variable.getNameAsString())).isEmpty();
+    }
+
+    private static boolean isInterface(Node type) {
+        return type instanceof ClassOrInterfaceDeclaration clazz && clazz.isInterface() || type instanceof AnnotationDeclaration;
+    }
+
+    /**
+     * 이름만 적은 상수({@code NAME})의 선언을 Java 의 순서대로 찾는다: 보이는 변수, 감싸는 타입의 필드(물려받은 것 포함), static import.
+     *
+     * @return 찾은 선언. 소스가 없는 상위 타입에 같은 이름이 있을 수 있으면 {@link #UNKNOWN}, 못 찾으면 null
+     */
+    private Node findConstant(NameExpr use) {
+        String name = use.getNameAsString();
+        Node child = use;
+        for (Node node = use.getParentNode().orElse(null); node != null; child = node, node = node.getParentNode().orElse(null)) {
+            Node found = declaredAt(node, child, name);
+            if (found == null && child instanceof BodyDeclaration<?>) {
+                // 여러 상위 타입에 있으면 이름이 모호해 컴파일되지 않으므로, 소스에서 찾은 것이 있으면 그것이 맞다
+                found = inheritedFields(node, name).stream().max(Comparator.comparing(field -> field != UNKNOWN)).orElse(null);
+            }
+            if (found != null) {
+                return found;
+            }
+        }
+        CompilationUnit cu = getCU(use);
+        List<ImportDeclaration> imports = cu == null ? List.of() : cu.getImports().stream().filter(ImportDeclaration::isStatic).toList();
+        for (ImportDeclaration single : imports) {
+            String imported = single.getNameAsString();
+            if (!single.isAsterisk() && imported.endsWith("." + name)) {
+                Node found = fieldOfType(imported.substring(0, imported.length() - name.length() - 1), name, use);
+                if (found == UNKNOWN || isImportable(found, use)) {
+                    return found;
+                }
+            }
+        }
+        return imports.stream().filter(ImportDeclaration::isAsterisk).map(all -> fieldOfType(all.getNameAsString(), name, use))
+                .filter(found -> isImportable(found, use)).findFirst().orElse(null);
+    }
+
+    /** static import 로 가져올 수 있는 필드인지: 보이는 static 필드 */
+    private static boolean isImportable(Node variable, Node user) {
+        return variable instanceof VariableDeclarator && isAccessible(variable, user)
+                && variable.getParentNode().orElse(null) instanceof FieldDeclaration field && field.isStatic();
+    }
+
+    /** 타입 이름을 붙인 상수({@code Fields.NAME}, {@code com.example.Fields.NAME})의 선언 */
+    private Node findConstant(FieldAccessExpr use) {
+        Expression scope = use.getScope();
+        while (scope instanceof FieldAccessExpr qualified) {
+            scope = qualified.getScope();
+        }
+        Node variable = scope instanceof NameExpr first ? findConstant(first) : scope;
+        if (variable != null && variable != UNKNOWN) {
+            return null; // 변수가 가리키는 객체의 필드, 그리고 this.x·call().x
+        }
+        String typeName = resolveFullClassName(use, use.getScope().toString());
+        return typeName == null ? null : fieldOfType(typeName, use.getNameAsString(), use);
+    }
+
+    /**
+     * 타입 이름으로 고른 필드({@code Fields.NAME}, static import). 물려받은 것도 본다.
+     *
+     * @param user 필드를 쓰는 곳
+     * @return 타입의 소스가 없으면 {@link #UNKNOWN}, 그런 필드가 없으면 null
+     */
+    private Node fieldOfType(String canonicalName, String name, Node user) {
+        TypeDeclaration<?> type = declarationOf(canonicalName);
+        if (type == null) {
+            return UNKNOWN;
+        }
+        Node own = fieldOf(type, name);
+        if (own != null) {
+            return own;
+        }
+        // 쓰는 곳에서 보이는 것이 먼저다. 다른 패키지의 protected 필드는 그것뿐일 때만(하위 타입 안에서 쓴 것)
+        List<Node> inherited = inheritedFields(type, name);
+        return inherited.stream().filter(field -> field != UNKNOWN && isAccessible(field, user)).findFirst()
+                .orElseGet(() -> inherited.stream().filter(field -> field == UNKNOWN || isInherited(field, user))
+                        .min(Comparator.comparing(field -> field != UNKNOWN)).orElse(null));
+    }
+
+    /** 상위 타입에서 물려받는 그 이름의 필드들. 소스가 없는 상위 타입에 있을 수 있으면 {@link #UNKNOWN} 도 든다 */
+    private List<Node> inheritedFields(Node type, String name) {
+        return inheritedFields(type, name, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private List<Node> inheritedFields(Node type, String name, Set<Node> visited) {
+        List<Node> inherited = new ArrayList<>();
+        for (ClassOrInterfaceType superType : visited.add(type) ? superTypesOf(type) : List.<ClassOrInterfaceType>of()) {
+            String superName = superType.getNameWithScope();
+            String fullName = resolveFullClassName(superType, superName);
+            TypeDeclaration<?> declaration = fullName == null ? null : declarationOf(fullName);
+            if (declaration == null) {
+                Class<?> jdkType = jdkType(getCU(superType), superName);
+                if (jdkType == null || hasField(jdkType, name)) {
+                    inherited.add(UNKNOWN);
+                }
+                continue;
+            }
+            Node own = fieldOf(declaration, name);
+            (own != null ? List.of(own) : inheritedFields(declaration, name, visited)).stream()
+                    .filter(field -> isInherited(field, type)).forEach(inherited::add);
+        }
+        return inherited;
+    }
+
+    /** 하위 타입이 물려받는 필드인지: {@code private} 필드와 다른 패키지의 공개하지 않은 필드는 아니다 */
+    private static boolean isInherited(Node variable, Node heir) {
+        return isAccessible(variable, heir)
+                || variable.getParentNode().orElse(null) instanceof FieldDeclaration field && field.isProtected();
+    }
+
+    /** 다른 타입에서 이름으로 쓸 수 있는 필드인지(하위 타입에서만 되는 다른 패키지의 {@code protected} 필드는 빼고) */
+    private static boolean isAccessible(Node variable, Node user) {
+        return !(variable.getParentNode().orElse(null) instanceof FieldDeclaration field)
+                || field.isPublic() || isInterface(field.getParentNode().orElse(null))
+                || !field.isPrivate() && packageOf(field).equals(packageOf(user));
+    }
+
+    private static String packageOf(Node node) {
+        CompilationUnit cu = getCU(node);
+        return cu == null ? "" : cu.getPackageDeclaration().map(declaration -> declaration.getNameAsString()).orElse("");
+    }
+
+    /** 상속하거나 구현한다고 적은 타입들. 익명 클래스면 만드는 타입 */
+    private static List<ClassOrInterfaceType> superTypesOf(Node type) {
+        List<ClassOrInterfaceType> superTypes = new ArrayList<>();
+        if (type instanceof ClassOrInterfaceDeclaration clazz) {
+            superTypes.addAll(clazz.getExtendedTypes());
+        }
+        if (type instanceof NodeWithImplements<?> implementing) {
+            superTypes.addAll(implementing.getImplementedTypes());
+        }
+        if (type instanceof ObjectCreationExpr creation) {
+            superTypes.add(creation.getType());
+        }
+        return superTypes;
     }
 
     /** 감싸는 타입들에서 그 이름의 필드(레코드는 구성 요소) 선언 */
@@ -389,6 +601,7 @@ final class SourceModel {
 
     private static Node fieldOf(Node node, String name) {
         List<BodyDeclaration<?>> members = node instanceof TypeDeclaration<?> type ? type.getMembers()
+                : node instanceof EnumConstantDeclaration constant ? constant.getClassBody()
                 : node instanceof ObjectCreationExpr creation ? creation.getAnonymousClassBody().orElseGet(NodeList::new) : List.of();
         for (BodyDeclaration<?> member : members) {
             if (member instanceof FieldDeclaration field) {
@@ -601,22 +814,40 @@ final class SourceModel {
 
     /** {@code Object} 와 JDK 인터페이스({@code Serializable}, {@code Comparable} 등)는 소스가 없어도 더할 필드가 없다. */
     private static boolean isJdkTypeWithoutFields(CompilationUnit cu, String name, boolean isInterface) {
-        List<String> candidates = new ArrayList<>(List.of(name, "java.lang." + name));
-        if (cu != null) {
-            cu.getImports().stream().filter(importDecl -> !importDecl.isStatic())
-                    .filter(importDecl -> importDecl.isAsterisk() || importDecl.getNameAsString().endsWith("." + name))
-                    .forEach(importDecl -> candidates.add(importDecl.isAsterisk() ? importDecl.getNameAsString() + "." + name
-                            : importDecl.getNameAsString()));
+        Class<?> type = jdkType(cu, name);
+        return type == Object.class || isInterface && type != null && type.isInterface();
+    }
+
+    /** 그 파일에서 이름이 가리키는 JDK 타입. JDK 타입이 아니면 null */
+    private static Class<?> jdkType(CompilationUnit cu, String name) {
+        List<String> candidates = new ArrayList<>();
+        List<ImportDeclaration> imports = cu == null ? List.of()
+                : cu.getImports().stream().filter(importDecl -> !importDecl.isStatic()).toList();
+        imports.stream().filter(importDecl -> !importDecl.isAsterisk() && importDecl.getNameAsString().endsWith("." + name))
+                .forEach(importDecl -> candidates.add(importDecl.getNameAsString()));
+        if (candidates.isEmpty()) { // import com.example.Comparable 이면 java.lang.Comparable 이 아니다
+            candidates.addAll(List.of(name, "java.lang." + name));
+            imports.stream().filter(ImportDeclaration::isAsterisk)
+                    .forEach(importDecl -> candidates.add(importDecl.getNameAsString() + "." + name));
         }
-        Predicate<String> isJdkType = candidate -> {
+        for (String candidate : candidates) {
             try {
-                Class<?> type = Class.forName(candidate, false, ClassLoader.getPlatformClassLoader());
-                return type == Object.class || (isInterface && type.isInterface());
+                return Class.forName(candidate, false, ClassLoader.getPlatformClassLoader());
             } catch (ClassNotFoundException | LinkageError e) {
-                return false;
+                // JDK 에 없는 이름이면 다음 후보를 본다
             }
-        };
-        return candidates.stream().anyMatch(isJdkType);
+        }
+        return null;
+    }
+
+    /** 그 이름의 필드(물려받은 것 포함)가 있는 타입인지 */
+    private static boolean hasField(Class<?> type, String name) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            if (Arrays.stream(c.getDeclaredFields()).anyMatch(field -> name.equals(field.getName()))) {
+                return true;
+            }
+        }
+        return Arrays.stream(type.getFields()).anyMatch(field -> name.equals(field.getName()));
     }
 
     /**
@@ -748,23 +979,12 @@ final class SourceModel {
                 return memberType;
             }
         }
-        List<ClassOrInterfaceType> superTypes = new ArrayList<>();
-        if (type instanceof ClassOrInterfaceDeclaration clazz) {
-            superTypes.addAll(clazz.getExtendedTypes());
-        }
-        if (type instanceof NodeWithImplements<?> implementing) {
-            superTypes.addAll(implementing.getImplementedTypes());
-        }
-        for (ClassOrInterfaceType superType : superTypes) {
-            try {
-                String superName = resolveFullClassName(superType, superType.getNameWithScope());
-                TypeDeclaration<?> superDeclaration = superName == null ? null : findTypeDeclaration(superName);
-                TypeDeclaration<?> found = superDeclaration == null ? null : findMemberType(superDeclaration, name, visited);
-                if (found != null) {
-                    return found;
-                }
-            } catch (IOException | RuntimeException e) {
-                logger.debug("상위 타입 조회 실패: {}", superType, e);
+        for (ClassOrInterfaceType superType : superTypesOf(type)) {
+            String superName = resolveFullClassName(superType, superType.getNameWithScope());
+            TypeDeclaration<?> superDeclaration = superName == null ? null : declarationOf(superName);
+            TypeDeclaration<?> found = superDeclaration == null ? null : findMemberType(superDeclaration, name, visited);
+            if (found != null) {
+                return found;
             }
         }
         return null;
@@ -787,15 +1007,20 @@ final class SourceModel {
     private boolean isInSources(String canonicalName) {
         Boolean known = inSources.get(canonicalName);
         if (known == null) {
-            try {
-                known = findTypeDeclaration(canonicalName) != null;
-            } catch (IOException | RuntimeException e) {
-                logger.debug("타입 선언 조회 실패: {}", canonicalName, e);
-                known = false;
-            }
+            known = declarationOf(canonicalName) != null;
             inSources.put(canonicalName, known);
         }
         return known;
+    }
+
+    /** 스캔 소스에 있는 타입의 선언. 없거나 그 파일을 해석하지 못하면 null */
+    private TypeDeclaration<?> declarationOf(String canonicalName) {
+        try {
+            return findTypeDeclaration(canonicalName);
+        } catch (IOException | RuntimeException e) {
+            logger.debug("타입 선언 조회 실패: {}", canonicalName, e);
+            return null;
+        }
     }
 
     /** 다른 DTO 의 필드 타입으로 쓰여 하위 검증기(NESTED/EACH) 대상이 될 수 있는 클래스인지 */
@@ -872,15 +1097,8 @@ final class SourceModel {
     }
 
     private void collectSuperTypes(TypeDeclaration<?> type) {
-        List<ClassOrInterfaceType> superTypes = new ArrayList<>();
-        if (type instanceof ClassOrInterfaceDeclaration clazz) {
-            superTypes.addAll(clazz.getExtendedTypes());
-        }
-        if (type instanceof NodeWithImplements<?> implementing) {
-            superTypes.addAll(implementing.getImplementedTypes());
-        }
         String name = type.getFullyQualifiedName().orElse(null);
-        for (ClassOrInterfaceType superType : superTypes) {
+        for (ClassOrInterfaceType superType : superTypesOf(type)) {
             String superName = resolveFullClassName(superType, superType.getNameWithScope());
             if (name != null && superName != null) {
                 subclasses.computeIfAbsent(superName, key -> new HashSet<>()).add(name);
