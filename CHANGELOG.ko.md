@@ -122,7 +122,7 @@
 - `S2BeanValidation`: 불리언 `@NotNull`·`@ConvertGroup` 이 Bean Validation 보다 엄격하던 문제, `serverOnly()` 에서 `Map` 값·중첩 목록의 `@Valid` 와 인터페이스 getter 의 제약이 빠지던 문제, 글과 섞인 메시지 키가 그대로 보이던 문제.
 - `fromJson`: 람다만 있는 필드(`"rules":[]`)가 필수로 바뀌던 문제. 비교 대상 라벨이 `#{키}` 일 때 오류 인자가 풀리지 않던 문제, `java.sql.Time` 의 날짜 비교가 예외를 던지던 문제.
 - `S2Util.setValue`·`S2Copier` 가 이름이 `set` + 대문자인 속성(`setNo`)을 빠뜨리던 문제, setter 의 파라미터가 필드보다 넓은 타입(`setTags(Collection)`·`setPhone(CharSequence)`)이면 setter 를 부르지 않고 필드에 직접 쓰거나 `false` 를 돌려주던 문제.
-- getter 가 없는 필드를 `S2Util.getValue`·`S2Copier` 로 읽으면 이름이 같은 `void` 메서드(`read()`·`cancel()`)를 실행해 원본 객체가 바뀌던 문제.
+- getter 가 없는 필드를 `S2Util.getValue`·`S2Copier` 로 읽으면 이름이 같은 `void` 메서드(`read()`·`cancel()`, 값을 돌려주지 않는 `getData()`)를 실행해 원본 객체가 바뀌던 문제.
 - Hibernate 지연 로딩 프록시에서 setter 가 없는 속성을 `S2Util.setValue`·`S2Copier` 로 쓰면 `true` 를 돌려주면서 저장되지 않고, getter 가 없는 속성이나 하위 엔티티의 속성은 `null` 로 읽히던 문제. 이제 실제 엔티티에 읽고 쓰며, 세션이 닫혀 초기화할 수 없으면 `S2PropertyAccessException` 이 납니다.
 - **보안: 긴 숫자 글자를 숫자로 바꾸는 데(`S2Util.getValue(요청, "page", 1)`) 자릿수의 제곱만큼 걸리던 문제** — 200만 자에 약 38초. 이제 1만 자를 넘으면 변환 실패로 봅니다. 요청 값 `"NaN"`·`"Infinity"`·`"10d"`·`"1e400"` 이 `Double`·`Float` 로 바뀌어 범위 검사(`v < 0 || v > 100`)를 빠져나가던 문제도 고쳤습니다(변환 실패). `Float` 의 `0.1` 이 `BigDecimal` 에서 `0.10000000149011612` 가 되던 문제도 고쳤습니다.
 - 앱이 `S2ThreadUtil.getCommonExecutor()` 를 직접 닫으면(try-with-resources 등) 그 뒤로 계속 닫힌 실행기를 돌려줘, 작업이 거부되거나(가상 스레드) 조용히 버려지던(플랫폼 스레드) 문제. 이제 새로 만듭니다.
