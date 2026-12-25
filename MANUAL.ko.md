@@ -486,7 +486,7 @@ S2Validator.<RegisterDTO>builder()
 | 메서드 | 의미 |
 |---|---|
 | `.message(문구)` | 언어별 문구가 없는 **모든 언어의 기본 메시지**. 한 언어만 쓰는 서비스는 이것 하나로 충분합니다. |
-| `.message(문구, 로케일)` | 특정 언어의 메시지 (`Locale.JAPAN`과 `Locale.JAPANESE`는 같음: 언어만 사용). 로케일이 `null`이면 `.message(문구)`와 같습니다. |
+| `.message(문구, 로케일)` | 특정 언어의 메시지. 국가까지 준 것(`Locale.TAIWAN`)은 그 국가에 먼저 쓰고, 언어만 준 문구가 없으면 그 언어 전체에 씁니다. 로케일이 `null`이나 `Locale.ROOT`이면 `.message(문구)`와 같습니다. |
 | `.ko(문구)` / `.en(문구)` | `.message(문구, Locale.KOREAN)` / `.message(문구, Locale.ENGLISH)`의 단축형. |
 | `.rule(타입, 기준값, 메시지키)` | `S2Validator.setValidationBundle(...)`로 설정한 번들에서 키로 메시지를 조회 (1-3 참고). |
 

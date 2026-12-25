@@ -486,7 +486,7 @@ Attach messages right after a rule in the builder chain. Each call applies to th
 | Method | Meaning |
 |---|---|
 | `.message(template)` | **Default message for every language** that has no language-specific message. Enough for a single-language service. |
-| `.message(template, locale)` | Message for one language (`Locale.JAPAN` and `Locale.JAPANESE` are the same: only the language is used). `null` locale = `.message(template)`. |
+| `.message(template, locale)` | Message for one language. One given with a country (`Locale.TAIWAN`) is used first for that country, and for the whole language when there is no language-only message. A `null` or `Locale.ROOT` locale = `.message(template)`. |
 | `.ko(template)` / `.en(template)` | Shortcuts for `.message(template, Locale.KOREAN)` / `.message(template, Locale.ENGLISH)`. |
 | `.rule(type, value, messageKey)` | Look the message up by key in the bundle set with `S2Validator.setValidationBundle(...)` (see 1-3). |
 
