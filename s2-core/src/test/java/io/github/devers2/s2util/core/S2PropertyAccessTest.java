@@ -124,6 +124,17 @@ class S2PropertyAccessTest {
         assertEquals("object", wide.chosen);
     }
 
+    /** JDK 처럼 열리지 않은 모듈의 공개 필드도 읽기와 똑같이 쓸 수 있다(이전에는 읽기만 되었다) */
+    @Test
+    void aPublicFieldOfAModuleThatIsNotOpenIsWritten() {
+        var tokenizer = new java.io.StreamTokenizer(new java.io.StringReader(""));
+        assertTrue(S2Util.setValue(tokenizer, "sval", "토큰"));
+        assertTrue(S2Util.setValue(tokenizer, "nval", 1.5));
+        assertEquals("토큰", tokenizer.sval);
+        assertEquals(1.5, tokenizer.nval);
+        assertEquals("토큰", S2Util.getValue(tokenizer, "sval"));
+    }
+
     /** getter 없이 이름이 같은 void 메서드가 있는 필드 */
     public static class Notice {
         private boolean read = true;

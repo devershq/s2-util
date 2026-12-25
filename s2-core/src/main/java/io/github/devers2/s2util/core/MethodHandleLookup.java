@@ -354,6 +354,14 @@ final class MethodHandleLookup {
                 return null;
             }
             try {
+                if (isPublicMember(modifiers, current)) {
+                    // 읽기(createFieldHandle)와 같이, 열리지 않은 모듈의 공개 필드도 쓸 수 있다
+                    return MethodHandles.publicLookup().unreflectSetter(f);
+                }
+            } catch (IllegalAccessException e) {
+                // 아래에서 다시 시도
+            }
+            try {
                 f.setAccessible(true);
                 return MethodHandles.privateLookupIn(current, MethodHandles.lookup()).unreflectSetter(f);
             } catch (Exception e) {
