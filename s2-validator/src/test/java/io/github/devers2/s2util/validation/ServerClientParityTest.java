@@ -183,6 +183,11 @@ public class ServerClientParityTest {
                 Arguments.of("MAX_LENGTH: 공백 포함 문자열 기준값(' 5 ') → 6자 실패", S2RuleType.MAX_LENGTH, " 5 ", "toolng", false),
                 Arguments.of("MAX_LENGTH: 공백 포함 문자열 기준값(' 5 ') → 5자 성공", S2RuleType.MAX_LENGTH, " 5 ", "hello", true),
                 Arguments.of("MAX_LENGTH: 빈값 → 성공(skip)", S2RuleType.MAX_LENGTH, 5, null, true),
+                // 길이는 String.length() 로 세고(@Size 와 같음), 정규식은 코드 포인트로 본다
+                Arguments.of("MAX_LENGTH: 이모지 1개는 2자(최대 1) → 실패", S2RuleType.MAX_LENGTH, 1, "\uD83D\uDE00", false),
+                Arguments.of("LENGTH: 이모지 1개는 2자 → 성공", S2RuleType.LENGTH, 2, "\uD83D\uDE00", true),
+                Arguments.of("REGEX: 이모지 10개는 10자(.{1,10}) → 성공", S2RuleType.REGEX, ".{1,10}", "\uD83D\uDE00".repeat(10), true),
+                Arguments.of("REGEX: 이모지 11개(.{1,10}) → 실패", S2RuleType.REGEX, ".{1,10}", "\uD83D\uDE00".repeat(11), false),
 
                 // ── MIN_BYTE ─────────────────────────────────────────────
                 Arguments.of("MIN_BYTE: 한글 3바이트 → 성공", S2RuleType.MIN_BYTE, 3, "가", true),

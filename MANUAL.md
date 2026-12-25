@@ -389,6 +389,7 @@ S2Validator.check(order.isPayable(), "Order")
   - A value of only spaces is empty, and `MIN_LENGTH`/`MIN_BYTE` judge the trimmed content (spaces cannot fill a minimum).
     Because such a value can still be stored as is, upper-limit rules judge its original length (300 spaces fail `MAX_LENGTH 10`; `LENGTH` fails only when exceeded).
   - A line break in a `<textarea>` counts as two characters (CRLF), because browsers submit it that way and the server receives that length. HTML `maxlength` counts it as one, so text within `maxlength` can still fail `MAX_LENGTH` when it has many line breaks.
+  - Both the server and the browser count length like Java's `String.length()` (as `@Size` does), so an emoji usually counts as two or more. `REGEX` works on Unicode characters (code points); to count an emoji as one, limit the text with a pattern such as `.{1,10}`.
 - **Multiple values (collections, arrays, checkbox groups, multi-selects)**:
   - Length, byte, numeric, format and date rules are judged per element and every element must pass (empty elements are skipped). `String[]` parameter maps are validated as is.
   - `REQUIRED` passes only if at least one element is not empty (`["", " "]` is empty).

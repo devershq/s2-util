@@ -1914,18 +1914,17 @@ const javaWhitespace = (pattern) => {
     const c = pattern[i];
     if (c === '\\' && i + 1 < pattern.length) {
       const next = pattern[i + 1];
-      if (next === 's') {
-        out += inClass ? JAVA_SPACE : `[${JAVA_SPACE}]`;
-        // [\s-_] 의 '-' 는 글자인데, 펼친 목록의 마지막 글자(공백)와 범위가 되지 않게 이스케이프한다
-        if (inClass && pattern[i + 2] === '-' && pattern[i + 3] !== ']') {
-          out += '\\-';
-          i++;
-        }
-      }
+      if (next === 's') out += inClass ? JAVA_SPACE : `[${JAVA_SPACE}]`;
       else if (next === 'S' && !inClass) out += `[^${JAVA_SPACE}]`;
       else if (!/[A-Za-z0-9^$\\.*+?()[\]{}|/]/.test(next) && !(inClass && next === '-')) out += next; // \- 처럼 뜻이 같은 이스케이프는 u 플래그에서 문법 오류라 뺀다
       else out += c + next;
       i++;
+      // [\w-.]·[\d-a-z] 의 '-' 는 Java 에서 글자다. 그대로 두면 u 플래그에서 문법 오류이고, 플래그 없이는 a-z 가 범위가 되지 않으며,
+      // 펼친 \s 뒤에서는 마지막 글자(공백)와 범위가 되므로 이스케이프한다
+      if (inClass && 'sdwDW'.includes(next) && pattern[i + 1] === '-' && pattern[i + 2] !== ']') {
+        out += '\\-';
+        i++;
+      }
       continue;
     }
     if (inClass) {
@@ -1934,6 +1933,14 @@ const javaWhitespace = (pattern) => {
       inClass = true;
     } else if (c === '.') {
       out += JAVA_DOT;
+      continue;
+    } else if (c === '{' && pattern.includes('}', i)) {
+      const end = pattern.indexOf('}', i); // 수량자 {2,3} 은 그대로 옮긴다
+      out += pattern.slice(i, end + 1);
+      i = end;
+      continue;
+    } else if (c === '}' || c === ']') {
+      out += `\\${c}`; // 짝 없는 } ] 는 Java 에서 글자지만 u 플래그에서는 문법 오류다
       continue;
     }
     out += c;
@@ -1956,7 +1963,7 @@ const fullMatchRegExp = (rawRegex) => {
       // u 플래그: Java 처럼 코드 포인트 단위로 본다('.' 이 이모지 한 글자와 일치, [\uD83D\uDE00] 이 한 문자)
       regExp = new RegExp(source, 'u');
     } catch (e) {
-      // u 에서만 문법 오류인 패턴(이스케이프하지 않은 '}' 등 Java 가 허용하는 것)은 플래그 없이 평가한다
+      // u 에서만 문법 오류인 패턴(수량자가 붙은 (?=a)+ 등 Java 가 허용하는 것)은 플래그 없이 평가한다
       regExp = new RegExp(source);
     }
     if (FULL_MATCH_CACHE.size >= FULL_MATCH_CACHE_LIMIT) FULL_MATCH_CACHE.clear();
