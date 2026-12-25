@@ -30,6 +30,7 @@
 - `S2Validator.fromJson` 이 소수를 `BigDecimal` 로 읽습니다. 이전에는 `double` 로 읽어 메시지의 `1.50` 이 `1.5` 가 되고, 유효숫자 15~16자리를 넘는 값은 다른 값이 되었습니다.
 - `S2Cache.WRAPPER_TO_PRIMITIVE_MAP`·`PRIMITIVE_TO_WRAPPER_MAP` 은 읽기 전용입니다(`put` 은 `UnsupportedOperationException`). 이전에는 어떤 코드든 바꿀 수 있었고, 그러면 라이브러리의 형변환 전체가 바뀌었습니다.
 - **`S2Copier` 는 원본에서 getter 가 아닌 메서드를 부르지 않습니다.** 이전에는 대상에 이름이 같은 필드가 있으면 `cancel()`·`approve()` 도 실행해 원본이 바뀌었습니다(JPA 엔티티면 DB 에 저장될 수 있음). 필드, `get`/`is` getter, 필드와 이름이 같은 접근자, 레코드·애너테이션의 메서드는 이전처럼 복사합니다. 필드 없이 값을 계산하는 `fullName()` 같은 메서드는 `map("fullName", "fullName")` 으로 이름을 적거나 `getFullName()` 으로 만드십시오. 부르지 않은 메서드는 WARN 로그로 한 번 알립니다.
+- **`S2JsonUtil.toJson` 은 JDK 클래스의 상태를 물려받은 객체(직접 만든 예외, `SimpleEntry` 를 상속한 클래스 등)에 `S2JsonException` 을 던집니다.** 이전에는 예외의 문구 같은 값을 빼고 `{"code":7}` 처럼 썼습니다. DTO 나 `Map` 으로 바꿔 넘기십시오.
 - `S2JsonUtil.toJson` 은 다른 타입의 키가 같은 JSON 키가 되는 Map(`1` 과 `"1"`)에 `S2JsonException` 을 던집니다. 이전에는 같은 키를 두 번 썼습니다.
 - **문법이 틀린 `REGEX` 규칙은 만들 때 거부합니다**(`IllegalArgumentException`). 이전에는 경고 한 번만 남기고 모든 입력을 거부했습니다.
 - 조건이 있는 목록 행의 서버 검증이 약 2.5배, `S2Util.getValueAll` 이 약 3배 빨라졌습니다. 결과만 묻는 검증은 오류 메시지를 만들지 않습니다.

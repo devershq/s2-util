@@ -307,4 +307,46 @@ class S2JsonMappingFixesTest {
     void missingOptionalComponentIsEmpty() {
         assertEquals(new Opt(Optional.empty(), OptionalInt.empty()), S2JsonUtil.fromJson("{}", Opt.class));
     }
+
+    public static class Failure extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+        public int code = 7;
+
+        public Failure() {
+        }
+
+        public Failure(String message) {
+            super(message);
+        }
+    }
+
+    public static class Pair extends java.util.AbstractMap.SimpleEntry<String, Integer> {
+        private static final long serialVersionUID = 1L;
+        public String memo = "m";
+
+        public Pair() {
+            super("k", 1);
+        }
+    }
+
+    public static class Paid extends java.util.EventObject {
+        private static final long serialVersionUID = 1L;
+        public int no = 3;
+
+        public Paid(Object source) {
+            super(source);
+        }
+    }
+
+    @Test
+    void stateInheritedFromAJdkClassIsRejectedInsteadOfDropped() {
+        // {"code":7} 처럼 문구가 빠진 JSON 을 만들지 않는다
+        var e = assertThrows(S2JsonException.class, () -> S2JsonUtil.toJson(Map.of("error", new Failure("재고 없음"))));
+        assertTrue(e.getMessage().contains("java.lang.Throwable") && e.getMessage().contains("$.error"), e.getMessage());
+        assertThrows(S2JsonException.class, () -> S2JsonUtil.toJson(new Pair()));
+        // 물려받은 필드가 transient 뿐이면 잃는 것이 없다
+        assertEquals("{\"no\":3}", S2JsonUtil.toJson(new Paid("source")));
+        // 읽기는 그대로: JSON 에 있는 자기 필드를 채운다
+        assertEquals(9, S2JsonUtil.fromJson("{\"code\":9}", Failure.class).code);
+    }
 }

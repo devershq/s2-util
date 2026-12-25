@@ -95,7 +95,8 @@ import io.github.devers2.s2util.core.S2Cache;
  * {@code Character}, {@code Boolean}, numbers (primitives, wrappers, {@code BigInteger}, {@code BigDecimal}), enums (by
  * {@code name()}), {@code java.time} types and {@code Date} (ISO-8601 strings), {@code UUID}, {@code URI},
  * {@code Locale} (language tag), {@code Optional}, arrays, {@code Collection}s, {@code Map}s (keys written as strings),
- * records (components) and POJOs/DTOs/VOs (non-static, non-transient fields including inherited ones). Mapping creates a
+ * records (components) and POJOs/DTOs/VOs (non-static, non-transient fields including inherited ones). An object that
+ * inherits state from a JDK class, such as an exception, cannot be written; pass a DTO or {@code Map}. Mapping creates a
  * POJO with its no-arg constructor, or else an immutable value object through its constructor by parameter name
  * (requires compiling with {@code -parameters}). A collection interface becomes {@code ArrayList} ({@code List},
  * {@code Collection}), {@code LinkedHashSet} ({@code Set}), {@code TreeSet} ({@code SortedSet}) or {@code ArrayDeque}
@@ -129,7 +130,8 @@ import io.github.devers2.s2util.core.S2Cache;
  * <li><b>지원 타입</b>(생성·매핑): {@code null}, {@code String}/{@code CharSequence}, {@code Character}, {@code Boolean}, 숫자(기본형,
  * 래퍼, {@code BigInteger}, {@code BigDecimal}), 열거형({@code name()}), {@code java.time} 타입과 {@code Date}(ISO-8601 문자열),
  * {@code UUID}, {@code URI}, {@code Locale}(언어 태그), {@code Optional}, 배열, {@code Collection}, {@code Map}(키는 문자열로 기록),
- * record(컴포넌트), POJO/DTO/VO(상속 포함, static·transient 제외 필드). 매핑할 때 POJO 는 인자 없는 생성자로, 없으면 불변 VO 로 보고 생성자
+ * record(컴포넌트), POJO/DTO/VO(상속 포함, static·transient 제외 필드). 예외처럼 JDK 클래스의 상태를 물려받은 객체는 쓸 수 없으니
+ * DTO 나 {@code Map} 으로 넘기십시오. 매핑할 때 POJO 는 인자 없는 생성자로, 없으면 불변 VO 로 보고 생성자
  * 파라미터 이름으로 만듭니다({@code -parameters} 컴파일 필요). 컬렉션 인터페이스는 {@code ArrayList}({@code List}, {@code Collection}),
  * {@code LinkedHashSet}({@code Set}), {@code TreeSet}({@code SortedSet}), {@code ArrayDeque}({@code Queue}, {@code Deque}. {@code null}
  * 요소는 실패)로 만듭니다. 타입 변수는 이를 묶은 상위 클래스·필드·record 컴포넌트({@code class UserPage extends Page<User>})로 풀고,
@@ -550,6 +552,11 @@ public final class S2JsonUtil {
             boolean known = value instanceof Map || value instanceof Collection || type.isArray() || type.isRecord();
             if (!known && (isJdkType(type) || type.isHidden() || type.isSynthetic())) {
                 throw error("Unsupported type " + type.getName());
+            }
+            String lost = known ? "" : LOST_JDK_STATE.get(type);
+            if (!lost.isEmpty()) {
+                throw error("Unsupported type " + type.getName() + " (state inherited from " + lost
+                        + " cannot be written; use a DTO or a Map)");
             }
             if (!visiting.add(value)) {
                 throw error("Circular reference to " + type.getName());
@@ -1838,6 +1845,30 @@ public final class S2JsonUtil {
     private static List<Field> propertyFields(Class<?> type) {
         return PROPERTY_FIELDS.get(type);
     }
+
+    /**
+     * Name of the JDK superclass whose fields {@link #propertyFields} leaves out (the message of a {@code Throwable}, the
+     * key of a {@code SimpleEntry}), or an empty string when nothing is lost; transient fields are never written anyway
+     * | {@link #propertyFields} 에서 빠지는 필드를 가진 JDK 상위 클래스의 이름({@code Throwable} 의 문구, {@code SimpleEntry} 의 키 등).
+     * 잃는 것이 없으면 빈 문자열(transient 필드는 원래 쓰지 않음)
+     */
+    private static final ClassValue<String> LOST_JDK_STATE = new ClassValue<>() {
+        @Override
+        protected String computeValue(Class<?> type) {
+            for (Class<?> c = type.getSuperclass(); c != null; c = c.getSuperclass()) {
+                if (!isJdkType(c)) {
+                    continue;
+                }
+                for (Field field : c.getDeclaredFields()) {
+                    int mod = field.getModifiers();
+                    if (!Modifier.isStatic(mod) && !Modifier.isTransient(mod) && !field.isSynthetic()) {
+                        return c.getName();
+                    }
+                }
+            }
+            return "";
+        }
+    };
 
     /** Non-static, non-transient, non-synthetic fields of a class and its non-JDK superclasses, superclass first | 클래스와 JDK 가 아닌 상위 클래스의 속성 필드 (상위 먼저) */
     private static List<Field> collectPropertyFields(Class<?> type) {
