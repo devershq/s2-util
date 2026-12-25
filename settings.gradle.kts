@@ -43,7 +43,7 @@ include("s2-jpa")
 //
 // ▶ 일반 모듈 배포 (s2-util, s2-core, s2-validator, s2-jpa):
 //     루트 프로젝트에서 실행
-//     $ ./gradlew publish
+//     $ ./gradlew publishToGitHubPackages   (또는 publishToMavenCentral)
 //
 // ▶ s2-validator-plugin 배포:
 //     플러그인은 별도 독립 Gradle 빌드(Composite Build)로 분리되어 있으므로

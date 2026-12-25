@@ -35,6 +35,8 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
      types into nested objects and the elements of arrays, collections (`List`, `Set`, ...) and map values (stops where
      the sources cannot tell the type: `Map`, type variables, JDK types)
    - Nested DTOs: a `record` or static class declared inside another class (`Join.Form`) is checked too
+   - Only names written as string literals are checked: constants (`field(NAME_FIELD)`) and concatenations
+     (`field("a" + i)`) are skipped
 
 3. **Multi-Project Support**
    - Scans all subprojects within the root Gradle project
@@ -87,10 +89,10 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
 10. **Rule Criterion and Condition Value Check**
    - Checks that criteria written as literals fit the rule, catching them at compile time without per-rule methods
    - Fails the build: `.rule(MAX_LENGTH, "abc")`/`10.5`, `.rule(MIN_VALUE, "19살")`, a missing criterion
-     (`.rule(MAX_LENGTH)`), a string for `NESTED`/`EACH`, `when(field, GT, "abc")`, a non-list for `IN`, a value for `EMPTY`
-   - Also fails what the runtime gets **silently wrong**: an invalid `REGEX` (always judged as a format error), a value for a
-     rule that takes none (`.rule(EMAIL, "...")` is ignored; `null` for a message key is fine), and a `JUMIN`/`BIZRNO`
-     value other than true/false (treated as off)
+     (`.rule(MAX_LENGTH)`), an invalid `REGEX`, a date instead of a field name for `DATE_AFTER`/`DATE_BEFORE`, a string for
+     `NESTED`/`EACH`, `when(field, GT, "abc")`, a non-list for `IN`, `when(field, List.of(...))` (use `IN`), a value for `EMPTY`
+   - Also fails what the runtime gets **silently wrong**: a value for a rule that takes none (`.rule(EMAIL, "...")` is
+     ignored; `null` for a message key is fine), and a `JUMIN`/`BIZRNO` value other than true/false (treated as off)
    - Warning: the comparison field of `EQUALS_FIELD`/`DATE_AFTER`/`DATE_BEFORE` is not in the DTO (a NESTED/EACH
      sub-validator may refer to an outer field, so this is only a warning)
    - Warning: a `when`/`and` condition field is missing from a DTO that is used as a field type of another DTO (it can be a

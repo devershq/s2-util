@@ -29,6 +29,7 @@ import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.MethodReferenceExpr;
 import com.github.javaparser.ast.expr.NameExpr;
 
 /** {@code S2Validator} 체인이 종단 메서드 없이 끝나는 곳을 찾는다. */
@@ -183,7 +184,8 @@ final class ChainingCheck {
                 return true;
             }
         }
-        return false;
+        // f::build 의 f 는 변수여도 JavaParser 가 타입 이름으로 읽어 위에서 찾지 못한다
+        return !scopeNode.findAll(MethodReferenceExpr.class, ref -> variableName.equals(ref.getScope().toString())).isEmpty();
     }
 
     /**

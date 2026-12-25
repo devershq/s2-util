@@ -30,6 +30,7 @@ import java.util.stream.Collectors;
 
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.expr.ArrayCreationExpr;
 import com.github.javaparser.ast.expr.BooleanLiteralExpr;
 import com.github.javaparser.ast.expr.CharLiteralExpr;
 import com.github.javaparser.ast.expr.DoubleLiteralExpr;
@@ -111,11 +112,15 @@ final class CriterionCheck {
     private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern
             .compile("[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?");
 
+    /** 런타임(S2Rule)이 날짜로 보는 글자의 앞부분: yyyyMMdd, yyyy-MM-dd, yyyy.MM.dd | Text the runtime reads as a date */
+    private static final java.util.regex.Pattern DATE_TEXT = java.util.regex.Pattern
+            .compile("\\d{4}[-.]?\\d{2}[-.]?\\d{2}(?:[T ].*)?");
+
     /**
      * 규칙 기준값과 조건 값을 검사합니다. 값이 소스에 리터럴로 적힌 경우만 판단하며, 변수·상수·메서드 호출은 런타임 검사에 맡깁니다.
      * <ul>
-     * <li>오류(빌드 실패): 기준값 타입 불일치, 필요한 기준값 누락, 기준값을 받지 않는 규칙에 준 값(런타임은 조용히 무시), 문법이 틀린 정규식(런타임은
-     * 항상 형식 오류로 판정), 검증번호 스위치의 잘못된 값(런타임은 조용히 끔), 조건 연산자에 맞지 않는 값</li>
+     * <li>오류(빌드 실패): 기준값 타입 불일치, 필요한 기준값 누락, 기준값을 받지 않는 규칙에 준 값(런타임은 조용히 무시), 문법이 틀린 정규식,
+     * 검증번호 스위치의 잘못된 값(런타임은 조용히 끔), 조건 연산자에 맞지 않는 값</li>
      * <li>경고: 비교 대상 필드가 대상 DTO 에 없음. NESTED/EACH 하위 검증기는 바깥 객체 필드를 참조할 수 있어 오류로 단정하지 않습니다.</li>
      * </ul>
      * | Checks rule criteria and condition values written as literals; variables, constants and method calls are left
@@ -140,6 +145,8 @@ final class CriterionCheck {
                 String operator = s2Constant(call.getArguments().get(1), "S2Operator", ALL_OPERATORS);
                 if (operator != null) {
                     checkConditionValue(call, operator, line, errors);
+                } else if (call.getArguments().size() == 2 && isList(call.getArguments().get(1)) && startsAtValidator(call)) {
+                    errors.add(listForSingleValue(call, "EQ", line));
                 }
             }
         }
@@ -240,11 +247,13 @@ final class CriterionCheck {
                     java.util.regex.Pattern.compile(text);
                     yield null;
                 } catch (java.util.regex.PatternSyntaxException e) {
-                    yield "정규식 문법 오류(런타임은 항상 형식 오류로 판정): " + e.getDescription();
+                    yield "정규식 문법 오류: " + e.getDescription();
                 }
             }
-            case FIELD -> value instanceof StringLiteralExpr str && !str.getValue().isBlank() ? null
-                    : "비교 대상 필드 이름(문자열)이 필요합니다. 받은 값: " + value;
+            case FIELD -> !(value instanceof StringLiteralExpr str) || str.getValue().isBlank()
+                    ? "비교 대상 필드 이름(문자열)이 필요합니다. 받은 값: " + value
+                    : DATE_TEXT.matcher(str.getValue().trim()).matches()
+                            ? "비교할 날짜가 아니라 그 날짜를 가진 필드의 이름이 필요합니다. 받은 값: " + value : null;
             case VALIDATOR -> "하위 검증기(S2Validator)가 필요합니다. 받은 값: " + value;
             default -> null;
         };
@@ -282,6 +291,10 @@ final class CriterionCheck {
             }
             return;
         }
+        if (value != null && ("EQ".equals(operator) || "NE".equals(operator)) && isList(value)) {
+            errors.add(listForSingleValue(call, operator, line));
+            return;
+        }
         if (value == null || !isLiteral(value)) {
             return;
         }
@@ -296,6 +309,31 @@ final class CriterionCheck {
             errors.add(new CriterionIssue(line, condition + ": " + operator
                     + " 연산자는 목록(List.of(...), 배열)이 필요합니다. 받은 값: " + value));
         }
+    }
+
+    /** 같음·다름 조건에 준 목록. 목록과 같은 값은 없어 런타임도 검증기를 만들 때 거부한다 */
+    private static CriterionIssue listForSingleValue(MethodCallExpr call, String operator, int line) {
+        return new CriterionIssue(line, call.getNameAsString() + "("
+                + call.getArguments().stream().map(Node::toString).collect(Collectors.joining(", ")) + "): " + operator
+                + " 는 값 하나와 비교합니다. 목록 중 하나인지 보려면 S2Operator." + ("EQ".equals(operator) ? "IN" : "NOT_IN")
+                + " 을 쓰십시오.");
+    }
+
+    private static boolean isList(Expression value) {
+        return value instanceof ArrayCreationExpr
+                || value instanceof MethodCallExpr call && call.getScope().isPresent()
+                        && ("of".equals(call.getNameAsString()) && (SourceModel.isTypeName(call.getScope().get(), "List")
+                                || SourceModel.isTypeName(call.getScope().get(), "Set"))
+                                || "asList".equals(call.getNameAsString()) && SourceModel.isTypeName(call.getScope().get(), "Arrays"));
+    }
+
+    /** {@code S2Validator} 에서 이어진 체인인지. {@code when} 은 다른 라이브러리에도 있는 이름이다 */
+    private static boolean startsAtValidator(MethodCallExpr call) {
+        Expression start = call;
+        while (start instanceof MethodCallExpr current) {
+            start = current.getScope().orElse(null);
+        }
+        return start != null && SourceModel.isTypeName(start, "S2Validator");
     }
 
     /**

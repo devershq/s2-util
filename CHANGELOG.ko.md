@@ -109,7 +109,7 @@
 - `S2Copier.deep()` 으로 부모와 자식이 서로 가리키는 객체를 복사하면 부모의 `Set` 이 깨지던 문제. `HashSet` 은 `contains`·`remove` 가 자식을 찾지 못했고, `TreeSet` 은 비어 있었습니다. id 같은 단순 값을 먼저 채운 뒤 객체와 컬렉션을 넣습니다.
 - `S2Copier.deep()` 이 `final` 컬렉션·Map 필드(`private final List<Item> items = new ArrayList<>()`)의 내용을 잃던 문제. 같은 타입으로 복사할 때 복사본이 이미 가진 컬렉션에 채웁니다.
 - `S2Copier` 로 `Map` 을 `Map` 에 복사할 때 점이나 대괄호가 든 키(`server.port`, `items[0]`)의 값이 `null` 이나 다른 값으로 바뀌던 문제. 문자열이 아닌 키가 많은 Map 의 복사 시간도 크기의 제곱으로 늘지 않습니다.
-- s2-validator-plugin: 정상 코드를 오류로 보아 빌드를 막던 문제 — 한 파일이나 여러 모듈에 이름이 같은 DTO 가 있을 때 다른 쪽의 필드로 검사, Lombok 의 `boolean isActive`(속성 이름 `active`), enum 의 `name`·`ordinal`, 하위 클래스에만 있는 필드(이제 경고), 이름이 `S2Validator` 로 끝나는 사용자 클래스의 호출.
+- s2-validator-plugin: 정상 코드를 오류로 보아 빌드를 막던 문제 — 한 파일이나 여러 모듈에 이름이 같은 DTO 가 있을 때 다른 쪽의 필드로 검사, Lombok 의 `boolean isActive`(속성 이름 `active`), enum 의 `name`·`ordinal`, 하위 클래스에만 있는 필드(이제 경고), 이름이 `S2Validator` 로 끝나는 사용자 클래스의 호출, 하위 클래스가 더 좁은 타입으로 재정의한 getter, 이름이 같은 클래스가 있는 타입 변수(`<T>`), `chain::build` 로 끝낸 체인.
 - s2.validator.js: 정규식 문자 클래스의 `\s-`(예: `[^\s-_]+`)를 범위로 읽어 브라우저만 정상 값을 막던 문제(2.2.0 부터).
 - s2.validator.js: 내보낼 규칙이 없는 검증기(`"fields":[]`)의 폼이 아무 표시 없이 제출되지 않던 문제.
 - `S2Validator.reindex` 가 Spring 체크박스 표시자(`_items[n].x`)를 바꾸지 않아 빈 행이 남던 문제와, 지운 행의 오류 기록이 다음 행에 붙던 문제.
@@ -133,7 +133,7 @@
 - `S2Jpql`: `LIKE:name`·`= : name` 처럼 콜론 앞을 붙이거나 뒤를 띄우면 `Supplier` 로 준 파라미터가 묶이지 않아 예외가 나던 문제(2.2.0 부터), `LikeMode` 를 준 숫자 값에 와일드카드를 붙이지 않아 검색 결과가 비던 문제.
 - 세션이 닫힌 지연 로딩 목록·Map 을 `S2Util.getValue(o, "tags[0]")`·`"tags.size"` 로 읽으면 `null`·기본값, 쓰면 `false` 를 돌려주던 문제(이제 getter 가 실패했을 때와 같이 `S2PropertyAccessException`). 중첩 경로에 쓰다 실패하면 `getPropertyPath()` 가 마지막 마디만 돌려주던 문제.
 - `S2Util.createInstance` 가 생성자의 파라미터가 인자보다 넓은 타입이거나(`Order(List)` 에 `ArrayList`) 인자가 `null` 이면 생성자를 찾지 못하던 문제.
-- 실수로 늘 거짓이 되거나 아무것도 검사하지 않던 조건·규칙을 만들 때 `IllegalArgumentException` 으로 알립니다: `when("type", List.of(…))`(→ `S2Operator.IN`), 빈 필드 이름, 목록 밖 필드의 `when("items[].type", …)`, `DATE_AFTER`·`DATE_BEFORE` 에 필드 이름 대신 날짜, 기준값 없는 `EQUALS_FIELD`, 플래그가 든 `Pattern`(브라우저로 옮길 수 없음). `when("type", "")` 은 이제 `null` 처럼 "비어 있을 때"입니다.
+- 실수로 늘 거짓이 되거나 아무것도 검사하지 않던 조건·규칙을 만들 때 `IllegalArgumentException` 으로 알립니다: `when("type", List.of(…))`(→ `S2Operator.IN`), 빈 필드 이름, 목록 밖 필드의 `when("items[].type", …)`, `DATE_AFTER`·`DATE_BEFORE` 에 필드 이름 대신 날짜, 기준값 없는 `EQUALS_FIELD`, 플래그가 든 `Pattern`(브라우저로 옮길 수 없음). 목록과 날짜를 소스에 직접 적었으면 빌드 플러그인이 먼저 오류로 알립니다. `when("type", "")` 은 이제 `null` 처럼 "비어 있을 때"입니다.
 - 언어가 같고 국가가 다른 메시지(`message(문구, Locale.SIMPLIFIED_CHINESE)` 와 `TRADITIONAL_CHINESE`)가 서로 덮어쓰고, `Locale.ROOT` 로 단 메시지가 무시되던 문제. 이제 국가까지 같은 메시지를 먼저 쓰고, `Locale.ROOT` 는 모든 언어에 쓰는 메시지입니다.
 - Spring: 메시지 키가 없는 람다 규칙의 오류 문구가, 앱의 메시지에 `member.age` 나 `age` 라는 키(라벨 등)가 있으면 그 글자로 바뀌던 문제.
 - Spring Boot: `spring.main.lazy-initialization=true` 면 `s2.validator.*` 설정과 `MessageSource` 연결이 조용히 적용되지 않던 문제.

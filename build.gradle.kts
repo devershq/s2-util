@@ -29,7 +29,7 @@
  * [배포 / Publishing]
  * - 일반 모듈(s2-util, s2-core, s2-validator, s2-jpa):
  *     루트 프로젝트에서 command-palette → "Maven 중앙 저장소 배포" 선택
- *     또는: ./gradlew publish
+ *     또는: ./gradlew publishToGitHubPackages (또는 publishToMavenCentral)
  *
  * - s2-validator-plugin (별도 배포 필요):
  *     s2-validator-plugin 디렉터리에서 command-palette → "Maven 중앙 저장소 배포" 선택

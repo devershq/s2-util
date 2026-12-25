@@ -65,7 +65,10 @@ public class CriterionCheckTest {
                 ".when(\"memo\", S2Operator.NOT_EMPTY).and(\"memo\", S2Operator.EMPTY, \"x\")",
                 ".rule(MAX_LENGTH, \"x\")",
                 ".rule(S2RuleType.MAX_LENGTH, -1)",
-                ".rule(S2RuleType.MIN_SIZE, \" -1 \")");
+                ".rule(S2RuleType.MIN_SIZE, \" -1 \")",
+                ".rule(S2RuleType.DATE_AFTER, \"2026-01-01\")",
+                ".when(\"type\", List.of(\"A\", \"B\"))",
+                ".when(\"type\", \"A\").and(\"type\", S2Operator.NE, new String[] { \"B\" })");
         StringBuilder body = new StringBuilder("    void bad() {\n");
         for (String call : bad) {
             body.append("        S2Validator.<Map<String, Object>>builder().field(\"f\")").append(call).append(".build();\n");
@@ -74,8 +77,8 @@ public class CriterionCheckTest {
 
         BuildResult result = setUp(body.toString()).buildAndFail();
         String output = result.getOutput();
-        assertTrue(output.contains("16개의 잘못된 규칙 기준값"), output);
-        for (int line = 10; line <= 25; line++) {
+        assertTrue(output.contains("19개의 잘못된 규칙 기준값"), output);
+        for (int line = 10; line <= 28; line++) {
             assertTrue(output.contains("Line " + line + ":"), "line " + line + " not reported:\n" + output);
         }
         assertTrue(output.contains("정규식 문법 오류"), output);
@@ -95,7 +98,9 @@ public class CriterionCheckTest {
                             .field("e").rule(S2RuleType.NESTED, sub).rule(S2RuleType.JUMIN)
                             .field("f").when("age", S2Operator.GTE, 20).and("type", S2Operator.IN, List.of("A"))
                             .field("g").when("memo", S2Operator.NOT_EMPTY).rule((String s) -> s.isEmpty())
+                            .field("h").rule(S2RuleType.DATE_AFTER, "date1").rule(S2RuleType.DATE_BEFORE, "end20260101")
                             .build();
+                        other.when("type", List.of("A", "B"));
                         S2Validator.<Member>builder().field("pwCheck").rule(S2RuleType.EQUALS_FIELD, "pw").build();
                     }
                 """;

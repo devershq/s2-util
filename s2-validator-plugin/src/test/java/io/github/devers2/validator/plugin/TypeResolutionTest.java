@@ -142,6 +142,43 @@ public class TypeResolutionTest {
                 """, "payment.cardNo", "payment.cardNoo");
     }
 
+    /** 하위 클래스가 재정의한 getter 는 더 좁은 타입을 돌려줄 수 있고, 실행 시에는 그 타입의 값이 읽힌다 */
+    @Test
+    void getterOverriddenWithANarrowerTypeIsFollowed() throws IOException {
+        write("src/main/java/app/Address.java", "package app;\nclass Address { String city; }\n");
+        write("src/main/java/app/DetailAddress.java", "package app;\nclass DetailAddress extends Address { String zip; }\n");
+        write("src/main/java/app/BaseForm.java",
+                "package app;\nclass BaseForm { protected Address address; Address getAddress() { return address; } }\n");
+        write("src/main/java/app/OrderForm.java", """
+                package app;
+                class OrderForm extends BaseForm {
+                    @Override DetailAddress getAddress() { return (DetailAddress) address; }
+                }
+                """);
+        String source = """
+                package app;
+                class Rules { Object rules() { return S2Validator.<OrderForm>builder().field("address.zip").field("address.city").build(); } }
+                """;
+        passesButCatchesTypo("src/main/java/app/Rules.java", source, "address.zip", "address.zipp");
+        write("src/main/java/app/Rules.java", source);
+        assertFalse(check(false).contains("'zip'"));
+    }
+
+    /** 타입 변수와 이름이 같은 클래스가 있어도 그 클래스로 검사하지 않는다 */
+    @Test
+    void typeVariablesAreNotClassesOfTheSameName() throws IOException {
+        write("src/main/java/app/T.java", "package app;\nclass T { String other; }\n");
+        write("src/main/java/app/Page.java", "package app;\nimport java.util.List;\nclass Page<T> { int size; List<T> rows; }\n");
+        write("src/main/java/app/Item.java", "package app;\nclass Item { String name; }\n");
+        passesButCatchesTypo("src/main/java/app/Rules.java", """
+                package app;
+                class Rules {
+                    static <T extends Item> Object base() { return S2Validator.<T>builder().field("name").build(); }
+                    Object page() { return S2Validator.<Page<Item>>builder().field("rows[].name").field("size").build(); }
+                }
+                """, "size", "sise");
+    }
+
     @Test
     void theModulesOwnClassIsUsedWhenModulesShareAName() throws IOException {
         Files.writeString(projectDir.resolve("settings.gradle"), "rootProject.name = 'multi'\ninclude 'a-api', 'b-admin'\n");

@@ -67,6 +67,7 @@ import com.github.javaparser.ast.expr.ThisExpr;
 import com.github.javaparser.ast.expr.TypePatternExpr;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.nodeTypes.NodeWithImplements;
+import com.github.javaparser.ast.nodeTypes.NodeWithTypeParameters;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.ast.stmt.CatchClause;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
@@ -534,17 +535,19 @@ final class SourceModel {
                 abstractClasses.add(fullClassName);
             }
         }
+        // 이 클래스에 선언한 것은 따로 모아 상속분 위에 덮어쓴다: 재정의한 getter 는 상위 타입보다 좁은 타입을 돌려줄 수 있다
+        Map<String, FieldRef> own = new LinkedHashMap<>();
         type.getFields().forEach(field -> field.getVariables()
-                .forEach(v -> names.put(v.getNameAsString(), new FieldRef(v.getType()))));
+                .forEach(v -> own.put(v.getNameAsString(), new FieldRef(v.getType()))));
         // Record components are not FieldDeclarations but are accessible fields of the DTO. | 레코드 컴포넌트는 FieldDeclaration 이 아니지만 DTO 의 필드로 접근 가능
         if (type instanceof RecordDeclaration recordDecl) {
-            recordDecl.getParameters().forEach(param -> names.put(param.getNameAsString(), new FieldRef(param.getType())));
+            recordDecl.getParameters().forEach(param -> own.put(param.getNameAsString(), new FieldRef(param.getType())));
         }
 
         // enum 은 name()·ordinal() 을 모든 상수가 물려받는다
         if (type instanceof EnumDeclaration) {
-            names.putIfAbsent("name", new FieldRef(null));
-            names.putIfAbsent("ordinal", new FieldRef(null));
+            own.putIfAbsent("name", new FieldRef(null));
+            own.putIfAbsent("ordinal", new FieldRef(null));
         }
 
         // getter 만 있는 속성(계산 속성)도 실행 시 S2Util.getValue 가 읽으므로 필드로 인정한다(필드 선언이 우선).
@@ -555,7 +558,7 @@ final class SourceModel {
             }
             FieldRef ref = new FieldRef(method.getType());
             for (String property : getterProperties(method.getNameAsString())) {
-                names.putIfAbsent(property, ref);
+                own.putIfAbsent(property, ref);
             }
         });
         // Lombok 은 boolean isActive 필드에 isActive()·setActive() 를 만들어 속성 이름이 active 가 된다(소스에는 메서드가 없음)
@@ -563,9 +566,10 @@ final class SourceModel {
             String name = v.getNameAsString();
             if (PrimitiveType.booleanType().equals(v.getType()) && name.startsWith("is") && name.length() > 2
                     && Character.isUpperCase(name.charAt(2))) {
-                names.putIfAbsent(Character.toLowerCase(name.charAt(2)) + name.substring(3), new FieldRef(v.getType()));
+                own.putIfAbsent(Character.toLowerCase(name.charAt(2)) + name.substring(3), new FieldRef(v.getType()));
             }
         }));
+        names.putAll(own);
         fieldCache.put(fullClassName, names);
         if (loggedDTOs.add(fullClassName)) {
             logger.lifecycle(CheckS2ValidatorsTask.ANSI_GREEN + "✅ DTO 분석 완료:" + CheckS2ValidatorsTask.ANSI_RESET + " {} (필드: {}개)", fullClassName,
@@ -695,6 +699,10 @@ final class SourceModel {
         for (Node node = start; node != null; node = node.getParentNode().orElse(null)) {
             if (node instanceof BlockStmt block && block.getStatements().stream().anyMatch(st -> declaresLocalType(st, first))) {
                 return null; // 메서드 안에 선언한 타입은 전체 이름이 없어 검사하지 않는다
+            }
+            if (node instanceof NodeWithTypeParameters<?> generic
+                    && generic.getTypeParameters().stream().anyMatch(param -> first.equals(param.getNameAsString()))) {
+                return null; // 타입 변수(<T>)는 같은 이름의 클래스보다 먼저이고, 실제 타입을 알 수 없다
             }
             if (node instanceof TypeDeclaration<?> type) {
                 TypeDeclaration<?> found = first.equals(type.getNameAsString()) ? type : findMemberType(type, first, new HashSet<>());

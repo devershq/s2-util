@@ -33,6 +33,7 @@
    - 경로 검사: `address.city`, `items[0].name`, `products[].price`는 선언 타입을 따라 중첩 객체와 배열·컬렉션(`List`,
      `Set` 등)·맵 값의 요소 타입까지 부분마다 확인 (`Map`, 타입 변수, JDK 타입처럼 소스로 알 수 없는 지점에서는 멈춤)
    - 중첩 DTO: 다른 클래스 안에 선언한 `record`·static 클래스(`Join.Form`)도 검사
+   - 필드 이름은 문자열로 직접 적은 것만 검사: 상수(`field(NAME_FIELD)`)나 이어 붙인 문자열(`field("a" + i)`)은 건너뜀
 
 3. **다중 프로젝트 지원**
    - 루트 Gradle 프로젝트 내의 모든 서브프로젝트 스캔
@@ -82,10 +83,11 @@
 
 10. **규칙 기준값·조건 값 검사**
    - 소스에 리터럴로 적힌 기준값이 규칙에 맞는지 검사 (규칙별 전용 메서드 없이 컴파일 시점에 잡음)
-   - 빌드 실패: `.rule(MAX_LENGTH, "abc")`·`10.5`, `.rule(MIN_VALUE, "19살")`, 기준값 누락(`.rule(MAX_LENGTH)`),
-     `NESTED`/`EACH`에 문자열, `when(field, GT, "abc")`, `IN`에 목록이 아닌 값, `EMPTY`에 비교 값
-   - 런타임이 **조용히 틀리는** 경우도 빌드 실패: 문법이 틀린 `REGEX`(항상 형식 오류로 판정), 기준값을 받지 않는 규칙에 준 값
-     (`.rule(EMAIL, "...")`는 무시됨, 메시지 키용 `null`은 허용), `JUMIN`/`BIZRNO`의 true/false 가 아닌 값(끔으로 처리)
+   - 빌드 실패: `.rule(MAX_LENGTH, "abc")`·`10.5`, `.rule(MIN_VALUE, "19살")`, 기준값 누락(`.rule(MAX_LENGTH)`), 문법이 틀린 `REGEX`,
+     `DATE_AFTER`/`DATE_BEFORE`에 필드 이름 대신 날짜, `NESTED`/`EACH`에 문자열, `when(field, GT, "abc")`, `IN`에 목록이 아닌 값,
+     `when(field, List.of(...))`(→ `IN`), `EMPTY`에 비교 값
+   - 런타임이 **조용히 틀리는** 경우도 빌드 실패: 기준값을 받지 않는 규칙에 준 값(`.rule(EMAIL, "...")`는 무시됨, 메시지 키용 `null`은
+     허용), `JUMIN`/`BIZRNO`의 true/false 가 아닌 값(끔으로 처리)
    - 경고: `EQUALS_FIELD`/`DATE_AFTER`/`DATE_BEFORE`의 비교 대상 필드가 DTO 에 없음 (NESTED/EACH 하위 검증기는 바깥 필드를 참조할 수 있어 경고만)
    - 경고: 다른 DTO 의 필드 타입으로 쓰이는 DTO(하위 검증기 대상이 될 수 있음)의 `when`/`and` 조건 필드가 없음 — 최상위 DTO 의 조건 필드 오타는 빌드 실패
    - 변수·상수·메서드 호출로 넘긴 값은 건너뛰며, 런타임이 검증기를 만들 때 검사합니다

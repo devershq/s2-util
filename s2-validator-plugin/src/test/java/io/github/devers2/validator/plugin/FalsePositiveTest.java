@@ -84,6 +84,11 @@ public class FalsePositiveTest {
                         return chain.build();
                     }
                     void keptInField() { kept = S2Validator.<Person>builder(); }
+                    Object methodReference() {
+                        var chain = S2Validator.<Person>builder().field("nick");
+                        Supplier<Object> built = chain::build;
+                        return built.get();
+                    }
                     void boundInLambda(Person p) { Function<Object, Object> f = v -> S2BindValidator.bind(v); }
                 """);
         String output = runner().build().getOutput();
