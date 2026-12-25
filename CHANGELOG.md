@@ -102,6 +102,8 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `S2MessageKey` remembered missing files for every requested locale without limit.
 - `S2ThreadUtil.newExecutor` did not return the submission permit when submission failed with an `Error` (e.g. a thread cannot be created).
 - Submits were blocked without any message for `readonly`, `visibility:hidden` and closed `<details>` fields, and forms without `novalidate` stayed blocked after the input was corrected.
+- `classRenderer`: when the first invalid field had no message element (`[data-s2-error-for]`), or none that was visible, the submit was blocked without a reason (a radio group showed nothing at all). Its message is now shown in a native bubble. The message of a field that cannot take the focus (a hidden input, a `textarea` hidden by a rich text editor) could stay off screen; it is now scrolled into view (neither with `focus: false`).
+- `s2.validator.js`: an error rendered by the server (the class, the text in the message element or in `{field}_error`) stayed until the next submit even after the user corrected the field. It now goes away on the edit; a renderer's `clearField` is therefore also called before the first validation. Leaving a text field also removed an error the application had shown there, such as the answer of an availability check.
 - `reindex` cleared selected radio buttons when rows were reordered.
 - Client judgement differed from the server for times skipped by daylight saving, `EQUALS_FIELD` on lists and dates, and regular expressions with `\-`. `S2RegexCompatibility` also reports `a{2}{3}`-style quantifiers.
 - s2-validator-plugin: the build cache returned another module's passing result, skipping the check.

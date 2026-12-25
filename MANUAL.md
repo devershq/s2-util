@@ -882,6 +882,8 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
 
 - **Custom Error Rendering (`setRenderer`)**:
   Instead of the browser's native bubbles, errors can be drawn the application's way (inline messages, toasts, a tab badge). While a renderer is set, native bubbles, `{fieldName}_error` proxies, and hidden-field anchors are not used, so messages for hidden fields appear wherever the renderer puts them. Renderer exceptions are logged and do not change the result: a form with errors is still not submitted. The renderer is global; `setRenderer(null)` restores the native UI.
+
+  If the first invalid field has no message element, or none that is visible, the built-in `classRenderer()` shows its message in a native bubble; if the field cannot take the focus (a hidden input), its message element is scrolled into view (neither with `focus: false`). An error the server rendered in the same place (the class, the text in the message element and `aria-invalid`) goes away as soon as the user edits the field.
   ```html
   <input name="email" class="form-control" />
   <div class="invalid-feedback" data-s2-error-for="email"></div>
@@ -896,7 +898,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
     S2Validator.setRenderer({
       clear(form) { /* before each validation */ },
       show(form, errors) { showToast(Object.values(errors)[0][0]); }, // errors: { fieldName: [messages] }
-      clearField(form, fieldName) { /* the user edited this field */ },
+      clearField(form, fieldName) { /* the user edited this field (also called before the first validation) */ },
       showField(form, fieldName, messages) { /* live validation: show one field (do not move focus) */ }
     });
   </script>

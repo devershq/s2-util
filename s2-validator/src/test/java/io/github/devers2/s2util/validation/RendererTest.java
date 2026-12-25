@@ -48,13 +48,14 @@ public class RendererTest {
                         attrs: {}, style: {}, validity: '', textContent: '', focused: false, listeners: {},
                         classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
                         setCustomValidity(m) { this.validity = m; },
+                        reportValidity() { this.reported = (this.reported || 0) + 1; return this.validity === ''; },
                         addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
                         setAttribute(k, v) { this.attrs[k] = v; },
                         getAttribute(k) { return k === 'name' ? this.name ?? null : this.attrs[k] ?? null; },
                         removeAttribute(k) { delete this.attrs[k]; },
                         getClientRects() { return this.type === 'hidden' ? [] : [{}]; },
                         insertAdjacentElement(pos, node) { globalThis.__inserted.push(node); return node; },
-                        focus() { this.focused = true; },
+                        focus() { this.focused = true; document.activeElement = this; },
                         remove() {}
                     }, props);
                 }
@@ -202,5 +203,46 @@ public class RendererTest {
         Assertions.assertFalse(r.getMember("afterInput").asBoolean(), "clearField must clear the edited field");
         Assertions.assertFalse(r.getMember("emailAfter").asBoolean());
         Assertions.assertTrue(r.getMember("idStill").asBoolean());
+    }
+
+    @Test
+    void classRendererShowsANativeBubbleWhenTheFirstErrorHasNoMessageElement() {
+        Value r = js.eval("js", """
+                (() => {
+                  __S2Validator.setRenderer(__S2Validator.classRenderer());
+                  const f = __makeForm();
+                  f.form.extras.shift(); // email 의 메시지 요소
+                  __S2Validator.validate(f.form, __rules);
+                  const shown = { message: f.email.validity, reported: f.email.reported, others: f.hidden.validity };
+                  f.email.listeners['input'].forEach((fn) => fn());
+                  return { ...shown, afterInput: f.email.validity };
+                })()
+                """);
+        Assertions.assertEquals("이메일 필수", r.getMember("message").asString());
+        Assertions.assertEquals(1, r.getMember("reported").asInt());
+        Assertions.assertEquals("", r.getMember("others").asString(), "a field with a message element needs no bubble");
+        Assertions.assertEquals("", r.getMember("afterInput").asString());
+    }
+
+    @Test
+    void changeThatOnlyRepeatsAnInputKeepsAnErrorShownInBetween() {
+        Value r = js.eval("js", """
+                (() => {
+                  __S2Validator.setRenderer(__S2Validator.classRenderer());
+                  const f = __makeForm();
+                  __S2Validator.validate(f.form, __rules);
+                  const fire = (type) => f.email.listeners[type].forEach((fn) => fn());
+                  f.email.value = 'a@b.com';
+                  fire('input');
+                  f.emailMsg.textContent = '이미 있는 메일'; // 중복 확인의 답
+                  fire('change'); // 칸을 벗어남
+                  const left = f.emailMsg.textContent;
+                  f.email.value = 'c@d.com';
+                  fire('change'); // 위젯이 input 없이 값을 바꿈
+                  return { left, afterChange: f.emailMsg.textContent };
+                })()
+                """);
+        Assertions.assertEquals("이미 있는 메일", r.getMember("left").asString());
+        Assertions.assertEquals("", r.getMember("afterChange").asString(), "a change with a new value is an edit");
     }
 }

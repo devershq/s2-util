@@ -881,6 +881,8 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
 
 - **사용자 오류 표시 (`setRenderer`)**:
   브라우저 기본 말풍선 대신 애플리케이션 방식(입력칸 아래 문구, 토스트, 탭 표시 등)으로 오류를 그릴 수 있습니다. 렌더러가 설정되어 있으면 브라우저 말풍선, `{fieldName}_error` 대리 요소, 히든 필드 앵커를 쓰지 않으므로, 숨은 필드의 메시지도 렌더러가 정한 위치에 표시됩니다. 렌더러의 예외는 기록만 하고 결과를 바꾸지 않아 오류가 있는 폼은 여전히 제출되지 않습니다. 렌더러는 전역이며 `setRenderer(null)`로 기본 UI 로 돌아갑니다.
+
+  기본 제공 `classRenderer()`는 첫 오류 필드에 메시지 요소가 없거나 보이지 않으면 그 필드의 메시지를 브라우저 말풍선으로 보여 주고, 초점을 받을 수 없는 필드(히든 입력칸)면 메시지 요소가 보이는 곳으로 화면을 옮깁니다(`focus: false`면 둘 다 하지 않음). 서버가 같은 자리에 그려 준 오류(클래스, 메시지 요소의 글과 `aria-invalid`)는 사용자가 그 필드를 고치면 바로 지웁니다.
   ```html
   <input name="email" class="form-control" />
   <div class="invalid-feedback" data-s2-error-for="email"></div>
@@ -895,7 +897,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
     S2Validator.setRenderer({
       clear(form) { /* 검증 전마다 */ },
       show(form, errors) { showToast(Object.values(errors)[0][0]); }, // errors: { 필드명: [메시지] }
-      clearField(form, fieldName) { /* 사용자가 이 필드를 수정함 */ },
+      clearField(form, fieldName) { /* 사용자가 이 필드를 수정함 (첫 검증 전에도 부름) */ },
       showField(form, fieldName, messages) { /* 실시간 검증: 필드 하나 표시 (초점 이동 금지) */ }
     });
   </script>

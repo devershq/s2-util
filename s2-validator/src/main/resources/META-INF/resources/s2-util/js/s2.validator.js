@@ -171,6 +171,12 @@ export const initS2Validator = () => {
   document.addEventListener('change', onLiveEvent);
   document.addEventListener('input', onLiveEvent);
 
+  // 첫 검증 전에 고친 칸의 오류(서버가 그려 준 것) 지우기. capture 로 먼저 받아, 같은 이벤트에 실시간 검증이나 애플리케이션이 띄우는 오류는 남긴다
+  document.addEventListener('change', onEditBeforeValidation, true);
+  document.addEventListener('input', onEditBeforeValidation, true);
+  document.addEventListener('pointerdown', onFormTouch, true);
+  document.addEventListener('keydown', onFormTouch, true);
+
   isS2ValidatorInitialized = true;
 };
 
@@ -390,10 +396,11 @@ export const S2Validator = {
 
         // HTML5 Validation 연동: 사용자가 입력을 시작하면 즉시 에러 상태를 해제
         if (!el.__s2_val_bound__) {
-          const clearValidity = () => {
+          const clearValidity = (type) => {
+            if (isRepeatedEdit(el, type)) return;
             if (activeRenderer) {
               // Custom renderer owns the display; let it clear this field | 사용자 렌더러가 표시를 담당하므로 해당 필드 해제를 위임
-              callRenderer('clearField', form, el.name);
+              clearRenderedField(form, el.name);
               return;
             }
             if (el.type === 'radio' || el.type === 'checkbox') {
@@ -416,8 +423,8 @@ export const S2Validator = {
             if (!form.noValidate) clearNativeErrors(form);
           };
 
-          el.addEventListener('input', clearValidity);
-          el.addEventListener('change', clearValidity); // 라디오/체크박스 대응
+          el.addEventListener('input', () => clearValidity('input'));
+          el.addEventListener('change', () => clearValidity('change')); // 라디오/체크박스 대응
           el.__s2_val_bound__ = true;
         }
       }
@@ -583,8 +590,10 @@ export const S2Validator = {
    * The renderer is an object with optional methods: <code>clear(form)</code> before each validation,
    * <code>show(form, errors)</code> when there are errors (<code>{ fieldName: [messages] }</code>), and
    * <code>clearField(form, fieldName)</code> when the user edits a field, and <code>showField(form, fieldName, messages)</code>
-   * for live validation (without it, <code>show</code> is called with that one field). While a renderer is set, native bubbles,
-   * <code>{fieldName}_error</code> proxies and hidden-field anchors are not used. Exceptions thrown by the renderer
+   * for live validation (without it, <code>show</code> is called with that one field). <code>clearField</code> is also called
+   * before the first validation, so an error rendered by the server goes away when the user edits the field. While a renderer
+   * is set, native bubbles, <code>{fieldName}_error</code> proxies and hidden-field anchors are not used, except for the
+   * bubble <code>classRenderer</code> shows for a field without a visible message element. Exceptions thrown by the renderer
    * are logged and do not change the result, so a form with errors still is not submitted. Pass <code>null</code> to
    * restore the native UI.
    * </p>
@@ -596,8 +605,10 @@ export const S2Validator = {
    * <p>
    * 렌더러는 선택 메서드를 가진 객체입니다: 검증 전 <code>clear(form)</code>, 오류가 있을 때 <code>show(form, errors)</code>
    * (<code>{ 필드명: [메시지] }</code>), 사용자가 필드를 고칠 때 <code>clearField(form, fieldName)</code>, 실시간 검증 시
-   * <code>showField(form, fieldName, messages)</code>(없으면 해당 필드만 담아 <code>show</code> 호출). 렌더러가 설정되어 있으면 브라우저
-   * 말풍선, <code>{필드명}_error</code> 대리 요소, 히든 필드 앵커를 쓰지 않습니다. 렌더러가 던진 예외는 기록만 하고 결과를 바꾸지 않으므로
+   * <code>showField(form, fieldName, messages)</code>(없으면 해당 필드만 담아 <code>show</code> 호출). <code>clearField</code>는 첫 검증
+   * 전에도 불러, 서버가 그려 준 오류도 사용자가 그 필드를 고치면 지워집니다. 렌더러가 설정되어 있으면 브라우저 말풍선,
+   * <code>{필드명}_error</code> 대리 요소, 히든 필드 앵커를 쓰지 않습니다(<code>classRenderer</code>가 메시지 요소가 보이지 않는 필드에 띄우는
+   * 말풍선은 예외). 렌더러가 던진 예외는 기록만 하고 결과를 바꾸지 않으므로
    * 오류가 있는 폼은 여전히 제출되지 않습니다. <code>null</code>을 넘기면 기본 UI 로 돌아갑니다.
    * </p>
    *
@@ -622,7 +633,14 @@ export const S2Validator = {
    * <p>
    * On <code>show</code> it also focuses the first invalid field; <code>showField</code> (live validation) marks one field
    * without moving focus. <code>clear</code> removes the class and empties the message elements; <code>clearField</code>
-   * does the same for one field.
+   * does the same for one field. Both also remove an error the server rendered the same way (the class, or
+   * <code>aria-invalid</code> with text in the message element).
+   * </p>
+   * <p>
+   * The user can always see why the form was not submitted: if the first invalid field has no message element, or none that is
+   * visible, its message is shown in a native bubble, and if the field cannot take the focus (a hidden input), its message
+   * element is scrolled into view. With <code>focus: false</code> neither happens, because the browser moves the focus to
+   * show a bubble.
    * </p>
    *
    * <p>
@@ -634,7 +652,13 @@ export const S2Validator = {
    * <p>
    * <code>show</code> 시 첫 오류 필드로 초점을 옮기고, <code>showField</code>(실시간 검증)는 초점을 옮기지 않고 필드 하나를 표시합니다.
    * <code>clear</code>는 클래스를 제거하고 메시지 요소를 비우며,
-   * <code>clearField</code>는 필드 하나에 대해 같은 일을 합니다.
+   * <code>clearField</code>는 필드 하나에 대해 같은 일을 합니다. 둘 다 서버가 같은 방식으로 그려 준 오류(클래스, 또는 메시지 요소의 글과
+   * <code>aria-invalid</code>)도 지웁니다.
+   * </p>
+   * <p>
+   * 제출이 막힌 이유가 항상 보이게 합니다. 첫 오류 필드에 메시지 요소가 없거나 보이지 않으면 그 메시지를 브라우저 말풍선으로 보여 주고,
+   * 필드가 초점을 받을 수 없으면(히든 입력칸) 메시지 요소가 보이는 곳으로 화면을 옮깁니다. <code>focus: false</code>면 둘 다 하지
+   * 않습니다(브라우저가 말풍선을 띄우려면 초점을 옮기기 때문).
    * </p>
    *
    * @param {{invalidClass?: string, messageAttribute?: string, focus?: boolean}} [options] - Options | 옵션
@@ -658,10 +682,11 @@ export const S2Validator = {
       if (!markedByForm.has(form)) markedByForm.set(form, new Set());
       markedByForm.get(form).add(el);
     };
-    const unmark = (form, el) => {
+    // shown: 이 칸의 메시지 요소에 글이 떠 있었는지
+    const unmark = (form, el, shown = false) => {
       const saved = originalAria.has(el);
-      // 표시한 적 없는 요소의 aria-invalid 는 건드리지 않는다. 표시된 행을 복제한 요소는 기록이 없으므로 클래스로 알아본다
-      if (!saved && !(classes.length > 0 && classes.every((name) => el.classList?.contains(name)))) return;
+      // 표시한 적 없는 요소의 aria-invalid 는 건드리지 않는다. 표시된 행을 복제한 요소와 서버가 그려 준 오류는 기록이 없으므로 클래스나 떠 있는 글로 알아본다
+      if (!saved && !shown && !(classes.length > 0 && classes.every((name) => el.classList?.contains(name)))) return;
       classes.forEach((name) => el.classList?.remove(name));
       const original = saved ? originalAria.get(el) : null;
       if (original === null) el.removeAttribute('aria-invalid');
@@ -670,9 +695,12 @@ export const S2Validator = {
       markedByForm.get(form)?.delete(el);
     };
     const messageElements = (form, name) => form.querySelectorAll(`[${messageAttribute}="${cssAttr(name)}"]`);
+    const hasText = (el) => el.textContent.trim() !== '';
     const clearField = (form, name) => {
-      (elementsByName(form).get(name) || []).forEach((el) => unmark(form, el));
-      messageElements(form, name).forEach((el) => {
+      const targets = Array.from(messageElements(form, name));
+      const shown = targets.some(hasText);
+      (elementsByName(form).get(name) || []).forEach((el) => unmark(form, el, shown));
+      targets.forEach((el) => {
         el.textContent = '';
       });
     };
@@ -690,11 +718,19 @@ export const S2Validator = {
     return {
       messageAttribute,
       clear(form) {
+        const targets = Array.from(form.querySelectorAll(`[${messageAttribute}]`));
+        const shown = new Set(targets.filter(hasText).map((el) => el.getAttribute(messageAttribute)));
+        if (shown.size > 0) {
+          elementsByName(form).forEach((fields, name) => {
+            if (shown.has(name)) fields.forEach((el) => unmark(form, el, true));
+          });
+        }
         Array.from(markedByForm.get(form) || []).forEach((el) => unmark(form, el));
         if (classSelector) form.querySelectorAll(classSelector).forEach((el) => unmark(form, el));
-        form.querySelectorAll(`[${messageAttribute}]`).forEach((el) => {
+        targets.forEach((el) => {
           el.textContent = '';
         });
+        clearNativeErrors(form);
       },
       clearField,
       showField,
@@ -703,13 +739,24 @@ export const S2Validator = {
         const fieldsByName = elementsByName(form);
         const targetsByName = new Map();
         form.querySelectorAll(`[${messageAttribute}]`).forEach((el) => pushTo(targetsByName, el.getAttribute(messageAttribute), el));
-        let first = null;
-        Object.entries(errors).forEach(([name, messages]) => {
+        const shown = Object.entries(errors).map(([name, messages]) => {
           const fields = fieldsByName.get(name) || [];
-          display(form, fields, targetsByName.get(name) || [], messages[0]);
-          if (!first && fields.length > 0) first = fields[0];
+          const targets = targetsByName.get(name) || [];
+          display(form, fields, targets, messages[0]);
+          return { name, messages, fields, targets };
         });
-        if (focus && first && typeof first.focus === 'function') first.focus();
+        // 입력칸이 있는 첫 오류로 간다. 하나도 없으면(additionalData 로 넘긴 값만 틀림) 첫 오류의 메시지로
+        const first = shown.find((error) => error.fields.length > 0) || shown[0];
+        if (!focus || !first) return;
+        first.fields[0]?.focus?.();
+        const target = first.targets.find((el) => !isNotRendered(el));
+        if (!target) {
+          // 메시지 요소가 없거나 보이지 않으면 왜 막혔는지 알 수 없으므로 말풍선으로 보여 준다(다른 오류는 이 칸을 고친 뒤 제출할 때 차례가 온다)
+          reportNativeError(form, first.name, first.messages, first.fields);
+        } else if (!first.fields.includes(document.activeElement)) {
+          // 초점을 받지 못하는 칸(히든, 서식 편집기가 감춘 textarea 등)은 화면이 따라가지 않아 메시지가 화면 밖에 있을 수 있다
+          bringIntoView(target);
+        }
       }
     };
   },
@@ -811,6 +858,12 @@ const callRenderer = (hook, ...args) => {
   } catch (e) {
     console.error(`[S2Validator] renderer.${hook}() 실행 중 오류가 발생했습니다.`, e);
   }
+};
+
+/** 사용자가 고친 필드의 표시를 렌더러가 지우게 하고, classRenderer 가 띄운 말풍선도 지운다 */
+const clearRenderedField = (form, name) => {
+  callRenderer('clearField', form, name);
+  clearNativeErrors(form);
 };
 
 /**
@@ -1211,6 +1264,76 @@ const onLiveEvent = (e) => {
   if (mode === 'input' || committed || liveInvalid(form).has(el.name)) {
     validateLiveField(form, el.name);
   }
+};
+
+// 칸 → 마지막 input 때의 값
+const typedValues = new WeakMap();
+
+/**
+ * Returns whether a <code>change</code> only repeats an edit already handled on <code>input</code>: a text field fires it
+ * again when the user leaves it. Clearing the error a second time would also remove one the application showed in
+ * between, such as "this name is taken" from an availability check.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * <code>input</code> 때 이미 처리한 고침을 되풀이하는 <code>change</code> 인지 반환합니다(글자 칸은 벗어날 때 한 번 더 냄). 오류를 또
+ * 지우면 그 사이 애플리케이션이 띄운 오류(중복 확인의 "이미 있는 이름" 등)까지 사라집니다.
+ *
+ * @function isRepeatedEdit
+ * @param {Element} el - Edited control | 고친 입력칸
+ * @param {string} type - Event type (input, change) | 이벤트 종류
+ * @returns {boolean} true if already handled | 이미 처리했으면 true
+ */
+const isRepeatedEdit = (el, type) => {
+  if (type === 'input') {
+    typedValues.set(el, el.value);
+    return false;
+  }
+  const repeated = typedValues.has(el) && typedValues.get(el) === el.value;
+  typedValues.delete(el);
+  return repeated;
+};
+
+// 사용자가 누르거나 글쇠를 친 적이 있는 폼
+const touchedForms = new WeakSet();
+const onFormTouch = (e) => {
+  const el = e.target;
+  const form = el.form instanceof HTMLFormElement ? el.form : typeof el.closest === 'function' && el.closest('form');
+  if (form) touchedForms.add(form);
+};
+
+/**
+ * Clears the error of a field the user edits before the first validation, that is, one rendered by the server; after
+ * that the handlers added by <code>validate</code> do it.
+ * <p>
+ * Events sent before the user has touched the form (scripts restoring a draft, browser autofill) do not count, so the
+ * error is not gone before it has been read.
+ * </p>
+ *
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 첫 검증 전에 사용자가 고친 필드의 오류, 곧 서버가 그려 준 오류를 지웁니다. 그 뒤로는 <code>validate</code>가 단 처리기가 합니다.
+ * <p>
+ * 사용자가 폼을 만지기 전에 온 이벤트(쓰던 글을 되살리는 스크립트, 브라우저 자동 채움)는 고친 것으로 보지 않으므로, 오류를 읽기도 전에
+ * 사라지지 않습니다.
+ * </p>
+ *
+ * @function onEditBeforeValidation
+ * @param {Event} e - Event (input, change) | 이벤트
+ */
+const onEditBeforeValidation = (e) => {
+  const el = e.target;
+  const form = el && el.form;
+  if (!(form instanceof HTMLFormElement) || !form.matches('form[data-s2-rules]') || el.__s2_val_bound__) return;
+  if (!el.name || el.name.endsWith('_error')) return;
+  if (!touchedForms.has(form) || isRepeatedEdit(el, e.type)) return;
+  if (activeRenderer) {
+    clearRenderedField(form, el.name);
+    return;
+  }
+  const proxy = (elementsByName(form).get(el.name + '_error') || [])[0];
+  if (proxy && isTextProxy(proxy)) proxy.textContent = '';
 };
 
 /**
@@ -2335,6 +2458,21 @@ const clearNativeErrors = (form) => {
   (nativeErrorsByForm.get(form) || []).forEach((el) => el.setCustomValidity(''));
   nativeErrorsByForm.delete(form);
   removeAnchors(form);
+};
+
+/** 요소가 화면 밖이거나 고정된 머리글·아래 줄에 가려 있으면 화면 가운데로 옮긴다 */
+const bringIntoView = (el) => {
+  const box = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  if (!hit || !el.contains(hit)) el.scrollIntoView({ block: 'center' });
+};
+
+/** 필드 하나의 첫 오류를 브라우저 말풍선으로 보여 준다(말풍선을 띄울 수 없는 필드는 앵커에) */
+const reportNativeError = (form, name, messages, fields) => {
+  clearNativeErrors(form);
+  showNativeErrors(form, { [name]: messages }, new Map([[name, fields]]));
+  const [el] = nativeErrorsByForm.get(form) || [];
+  if (el) el.reportValidity();
 };
 
 /**
