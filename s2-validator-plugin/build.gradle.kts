@@ -143,6 +143,11 @@ S2BuildUtils.configureTestDefaults(project)
 tasks.test {
     inputs.files(listOf("S2RuleType", "S2Operator").map { "../s2-validator/src/main/java/io/github/devers2/s2util/validation/$it.java" })
         .withPropertyName("ruleTypeSources").withPathSensitivity(PathSensitivity.NONE)
+    // 시험 실행 JDK 지정(루트 build.gradle.kts 의 s2.testJavaVersion 과 같다) — TestKit 이 띄우는 Gradle 도 그 JDK 로 돈다
+    providers.gradleProperty("s2.testJavaVersion").orNull?.let { testJavaVersion ->
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(testJavaVersion)) })
+        doFirst { logger.lifecycle("[s2.testJavaVersion] Test JDK: ${javaLauncher.get().metadata.languageVersion}") }
+    }
 }
 
 // 4. Gradle Module Metadata 생성 비활성화 (Maven Central 배포 오류 방지)

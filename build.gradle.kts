@@ -431,8 +431,8 @@ tasks.named("check") {
 
 // --------------------------------------------------------------------------------------
 // 시험 실행 JDK 지정: -Ps2.testJavaVersion=17 이면 컴파일(툴체인 JDK 21, --release 17)은 그대로 두고
-// 시험만 해당 JDK 에서 실행한다. CI 의 Java 17 작업이 Java 17 실행 경로(플랫폼 스레드 등)를 실제로 시험하도록 쓴다.
-// 이 저장소의 포함 빌드(s2-validator-plugin)는 Gradle 플러그인이라 대상이 아니다.
+// 시험만 해당 JDK 에서 실행한다. CI 의 Java 17·25 작업이 그 실행 환경(17 은 플랫폼 스레드 경로 등)을 실제로 시험하도록 쓴다.
+// 포함 빌드(s2-validator-plugin)는 이 블록이 닿지 않아 자기 build.gradle.kts 에 같은 설정을 둔다.
 // --------------------------------------------------------------------------------------
 providers.gradleProperty("s2.testJavaVersion").orNull?.let { testJavaVersion ->
     allprojects {
@@ -442,6 +442,8 @@ providers.gradleProperty("s2.testJavaVersion").orNull?.let { testJavaVersion ->
                     languageVersion.set(JavaLanguageVersion.of(testJavaVersion))
                 }
             )
+            // CI 가 이 줄로 시험 JDK 를 확인한다
+            doFirst { logger.lifecycle("[s2.testJavaVersion] Test JDK: ${javaLauncher.get().metadata.languageVersion}") }
         }
     }
 }
