@@ -425,40 +425,45 @@ public class S2Util {
         }
         // Record는 필드명과 동일한 메서드를 가짐 (METHOD 타입 즉시 조회). 없으면 추가로 둔 getter(getFullName 등)를 아래에서 찾음
         if (clazz.isRecord()) {
-            var accessor = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.METHOD);
-            if (accessor.isPresent() && returnsValue(accessor.get())) {
+            var accessor = valueMethod(clazz, fieldName);
+            if (accessor.isPresent()) {
                 return accessor;
             }
         }
         // 일반 VO는 Getter(get+Name)를 우선 탐색하고, 실패 시 필드 직접 접근(BOTH)으로 폴백한다.
-        var methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, toGetterName(fieldName, false)), LookupType.METHOD);
+        var methodHandle = valueMethod(clazz, toGetterName(fieldName, false));
 
         // "get" 접두사로 못 찾으면 boolean 프로퍼티(isXxx)도 시도함. 백킹 필드 없이
         // isXxx()만 제공하는 계산된 boolean 프로퍼티는 이 시도가 없으면 항상 null로 조회됨 |
         // Falls back to the "is" prefix when "get" fails, so computed boolean properties
         // exposed only via isXxx() (no backing field of the same name) can be resolved too.
         if (methodHandle.isEmpty()) {
-            methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, toGetterName(fieldName, true)), LookupType.METHOD);
+            methodHandle = valueMethod(clazz, toGetterName(fieldName, true));
         }
 
         // 필드명이 이미 getter 모양("isDeleted")이면 그 이름 그대로 찾았으므로, Lombok 이 Boolean 래퍼에 만드는
         // "get" + 필드명(getIsDeleted)도 찾는다
         if (methodHandle.isEmpty() && isGetter(fieldName)) {
-            methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, buildMethodName("get", fieldName)), LookupType.METHOD);
+            methodHandle = valueMethod(clazz, buildMethodName("get", fieldName));
         }
 
         // 그래도 없으면 필드명과 같은 메서드·필드 직접 접근(BOTH) — getter 모양 이름("is3d")의 필드도 읽는다
         if (methodHandle.isEmpty()) {
             boolean proxy = isHibernateProxy(clazz); // 프록시의 필드는 비어 있다 — 부르는 쪽이 실제 엔티티에서 읽는다
-            methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), proxy ? LookupType.METHOD : LookupType.BOTH);
-            if (methodHandle.isPresent() && !returnsValue(methodHandle.get())) {
-                methodHandle = proxy ? Optional.empty() : S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD);
+            methodHandle = proxy ? valueMethod(clazz, fieldName)
+                    : S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.BOTH).filter(S2Util::returnsValue);
+            if (methodHandle.isEmpty() && !proxy) {
+                methodHandle = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD);
             }
         }
         return methodHandle;
     }
 
-    /** 값을 돌려주는 메서드만 속성으로 본다 — 이름이 같다고 void 메서드(read(), cancel())를 부르면 읽기만 했는데 대상이 바뀐다 */
+    private static Optional<MethodHandle> valueMethod(Class<?> clazz, String methodName) {
+        return S2Cache.getMethodHandle(new MethodKey(clazz, methodName), LookupType.METHOD).filter(S2Util::returnsValue);
+    }
+
+    /** 값을 돌려주는 메서드만 속성으로 본다 — 이름이 같다고 void 메서드(read(), getData())를 부르면 읽기만 했는데 대상이 바뀐다 */
     private static boolean returnsValue(MethodHandle handle) {
         return handle.type().returnType() != void.class;
     }

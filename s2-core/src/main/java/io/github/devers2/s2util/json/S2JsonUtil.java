@@ -1193,7 +1193,9 @@ public final class S2JsonUtil {
                 if (Double.isInfinite(d)) {
                     throw error("Number out of double range (use USE_BIG_DECIMAL_FOR_FLOATS)");
                 }
-                return exactDecimals && d != 0 ? (Number) new BigDecimal(text) : (Number) d;
+                // 0 은 자릿수("0.00")를 지키되, -0.0 과 지수 때문에 0 이 된 값("0e-99999999")은 double 로 둔다
+                boolean plainZero = d == 0 && text.charAt(0) == '0' && text.indexOf('e') < 0 && text.indexOf('E') < 0;
+                return exactDecimals && (d != 0 || plainZero) ? (Number) new BigDecimal(text) : (Number) d;
             } catch (NumberFormatException e) {
                 throw new S2JsonException("Invalid number", start, e);
             }

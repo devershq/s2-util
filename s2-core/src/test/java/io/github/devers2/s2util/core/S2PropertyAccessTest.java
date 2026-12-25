@@ -127,9 +127,14 @@ class S2PropertyAccessTest {
     public static class Notice {
         private boolean read = true;
         private String title = "제목";
+        private String data = "내용";
 
         public void read() {
             read = false;
+        }
+
+        public void getData() {
+            data = null;
         }
 
         public String title() {
@@ -150,6 +155,7 @@ class S2PropertyAccessTest {
         Notice notice = new Notice();
         assertEquals(true, S2Util.getValue(notice, "read"));
         assertEquals("제목", S2Util.getValue(notice, "title"));
+        assertEquals("내용", S2Util.getValue(notice, "data"));
         assertEquals(true, S2Copier.from(notice).to(new HashMap<String, Object>()).get("read"));
         assertTrue(notice.read, "reading must not change the object");
 

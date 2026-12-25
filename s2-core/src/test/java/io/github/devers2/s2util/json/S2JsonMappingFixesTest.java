@@ -237,6 +237,8 @@ class S2JsonMappingFixesTest {
         Price price = new Price(new BigDecimal("12345678901234567.89"));
         assertEquals(price, S2JsonUtil.fromJson(S2JsonUtil.toJson(price), Price.class));
         assertEquals(new BigDecimal("10.10"), S2JsonUtil.fromJson("{\"amount\":10.10}", Price.class).amount());
+        assertEquals(new BigDecimal("0.00"), S2JsonUtil.fromJson("{\"amount\":0.00}", Price.class).amount());
+        assertEquals(new BigDecimal("0.0"), S2JsonUtil.fromJson("{\"amount\":0e-99999999}", Price.class).amount());
         assertEquals(List.of(new BigDecimal("1.10")), S2JsonUtil.fromJsonList("[1.10]", BigDecimal.class));
         assertEquals(9007199254740993L, S2JsonUtil.fromJson("{\"id\":9007199254740993.0}", Id.class).id());
 

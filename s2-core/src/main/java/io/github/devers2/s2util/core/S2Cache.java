@@ -507,9 +507,12 @@ public class S2Cache {
         /** 생성 함수가 예외를 던졌거나 아직 읽는 중이면 false */
         volatile boolean loaded;
 
-        void complete(V loadedValue) {
-            value = loadedValue;
-            loaded = true;
+        /** 이어받은 쪽과 거의 동시에 끝나면 먼저 끝난 쪽의 값만 남긴다. 문이 열린 뒤에 바꾸면 기다리던 스레드가 덜 만들어진 객체를 볼 수 있다 */
+        synchronized void complete(V loadedValue) {
+            if (!loaded) {
+                value = loadedValue;
+                loaded = true;
+            }
         }
     }
 
