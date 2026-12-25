@@ -604,12 +604,13 @@ public class S2Cache {
         if (!(Thread.currentThread() instanceof ForkJoinWorkerThread)) {
             return done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS);
         }
+        AtomicBoolean timedOut = new AtomicBoolean(false);
         try {
             ForkJoinPool.managedBlock(new ForkJoinPool.ManagedBlocker() {
                 @Override
                 public boolean block() throws InterruptedException {
-                    done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS);
-                    return true;
+                    timedOut.set(!done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS));
+                    return true; // 시간이 지났어도 더 기다리지 않는다
                 }
 
                 @Override
@@ -617,10 +618,10 @@ public class S2Cache {
                     return done.getCount() == 0;
                 }
             });
+            return !timedOut.get();
         } catch (RejectedExecutionException e) {
-            done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS); // 풀이 스레드를 더 만들 수 없음
+            return done.await(MAX_LOAD_WAIT_MS, TimeUnit.MILLISECONDS); // 풀이 스레드를 더 만들 수 없음
         }
-        return done.getCount() == 0;
     }
 
     /** 자리({@link DynamicCacheEntry#loads})를 맡은 스레드가 읽고, 기다리는 스레드에 결과를 넘긴다. */
