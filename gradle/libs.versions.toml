@@ -32,7 +32,7 @@ jakarta-persistence-api = "3.2.0"
 jakarta-validation-api = "3.1.1"
 hibernate-validator = "8.0.6.Final"
 hibernate-core = "7.4.15.Final"
-h2 = "2.3.232"
+h2 = "2.6.260"
 expressly = "5.0.0"
 
 [libraries]
