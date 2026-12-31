@@ -405,7 +405,7 @@ s2-util uses `MAJOR.MINOR.PATCH` versions.
 - **PATCH** (`2.2.x`): bug fixes only. No API removal and no behavior change you have to act on.
 - **MINOR** (`2.x`): new features. Breaking changes belong in major versions as a rule, but **during 2.x a minor release may also include breaking changes** when they are needed to fix incorrect or unsafe behavior.
   Every such change is listed with migration notes under **⚠️ Compatibility** and **⚠️ Behavior changes** in the [CHANGELOG](./CHANGELOG.md) — read those sections before upgrading a minor version.
-- **2.2.0 is such a release**: the validator classes are no longer `Serializable`, and several behaviors change (for example, nonexistent dates such as `2024-02-30` are now rejected). See the [CHANGELOG](./CHANGELOG.md).
+- **2.2.0 and 2.3.0 are such releases**: the breaking changes of 2.3.0 are in its **Changed** and **Removed** sections in the CHANGELOG. In 2.2.0 the validator classes are no longer `Serializable`, and several behaviors change (for example, nonexistent dates such as `2024-02-30` are now rejected). See the [CHANGELOG](./CHANGELOG.md).
 - Use `s2.validator.js` from the same release as the server-side library. The script warns in the console when the rules JSON is newer than it supports.
 
 ---
