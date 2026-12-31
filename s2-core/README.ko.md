@@ -66,7 +66,7 @@
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2:s2-core:2.3.0'
+    implementation 'io.github.devers2:s2-core:2.3.1'
 }
 ```
 
@@ -76,7 +76,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-core</artifactId>
-    <version>2.3.0</version>
+    <version>2.3.1</version>
 </dependency>
 ```
 
@@ -139,7 +139,7 @@ ExecutorService executor = S2ThreadUtil.getCommonExecutor();
 
 ---
 
-s2-core Version: 2.3.0 (2026-12-23)
+s2-core Version: 2.3.1 (2026-12-31)
 
 [//]: # 'S2_DEPS_INFO_START'
 

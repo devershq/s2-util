@@ -4,6 +4,12 @@
 
 All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-validator-plugin` are recorded here.
 
+## [2.3.1] - Unreleased
+
+### Fixed
+
+- **Error Prone no longer reports `CheckReturnValue` for `S2Validator.of(target)…validate()`** when the result is not used. This call throws on failure (or passes the errors to the handler), so ignoring the result is correct. The same applies to `check(value, label)…validate()`. A chain that never calls `validate()` and `check(value)…validate()`, which only returns `false`, are still reported. With `of(target, false)` nothing is thrown, so always check the result. Runtime behavior is unchanged.
+
 ## [2.3.0] - 2026-12-31
 
 ### Added

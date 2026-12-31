@@ -116,6 +116,7 @@ dependencies {
     testImplementation(libs.spring6.context)
     testImplementation(libs.spring.boot3.autoconfigure)
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.errorprone.annotations) // 반환값 검사 표시를 컴파일러로 읽는 시험
     testImplementation(libs.hibernate.validator) // S2BeanValidation 과 실제 Bean Validation 판정 비교
     testImplementation(libs.expressly) // Hibernate Validator 메시지 보간(EL) 구현
     testImplementation(libs.graaljs.polyglot)
