@@ -4,7 +4,7 @@
 
 `s2-util`(`s2-core`, `s2-validator`, `s2-jpa`)과 `s2-validator-plugin`의 주요 변경 사항을 기록합니다.
 
-## [2.3.0] - 미배포(Maven Central 배포 때 날짜를 적음)
+## [2.3.0] - 2026-12-31
 
 ### 추가
 
