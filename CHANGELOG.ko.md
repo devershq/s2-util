@@ -4,6 +4,12 @@
 
 `s2-util`(`s2-core`, `s2-validator`, `s2-jpa`)과 `s2-validator-plugin`의 주요 변경 사항을 기록합니다.
 
+## [2.3.1] - 미배포
+
+### 수정
+
+- **`S2Validator.of(target)…validate()` 의 반환값을 쓰지 않아도 Error Prone 이 `CheckReturnValue` 로 지적하지 않습니다.** 이 호출은 실패하면 예외를 던지거나 처리기에 오류를 넘기므로 반환값을 쓰지 않는 것이 맞습니다. `check(값, 라벨)…validate()` 도 같습니다. `validate()` 를 부르지 않은 체인과, `false` 만 돌려주는 `check(값)…validate()` 는 지금처럼 지적합니다. `of(target, false)` 는 예외를 던지지 않으니 반환값을 꼭 확인하십시오. 실행 동작은 그대로입니다.
+
 ## [2.3.0] - 2026-12-31
 
 ### 추가

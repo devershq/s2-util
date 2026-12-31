@@ -22,6 +22,7 @@ package io.github.devers2.s2util.validation;
 
 import java.util.Locale;
 
+import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.google.errorprone.annotations.CheckReturnValue;
 
 /**
@@ -294,11 +295,26 @@ public interface S2RuleStep<T> extends S2RuleMessageStep {
         <V> LabeledCheckRuleStep<T> rule(java.util.function.Predicate<V> logic, String errorMessageKey);
 
         /**
+         * Executes validation immediately. Throws {@link S2ValidationException} on failure, so the result may be ignored.
+         *
+         * <p>
+         * <b>[한국어 설명]</b>
+         * </p>
+         * 즉시 검증합니다. 실패하면 {@link S2ValidationException}을 던지므로 반환값을 쓰지 않아도 됩니다.
+         *
+         * @return {@code true} if valid | 유효한 경우 true
+         */
+        @Override
+        @CanIgnoreReturnValue
+        boolean validate();
+
+        /**
          * Executes validation with specific locale.
          *
          * @param locale Target locale | 대상 로케일
          * @return {@code true} if valid | 유효한 경우 true
          */
+        @CanIgnoreReturnValue
         boolean validate(Locale locale);
     }
 }

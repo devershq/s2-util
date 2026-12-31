@@ -61,7 +61,7 @@
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2:s2-jpa:2.3.0'
+    implementation 'io.github.devers2:s2-jpa:2.3.1'
 }
 ```
 
@@ -71,7 +71,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-jpa</artifactId>
-    <version>2.3.0</version>
+    <version>2.3.1</version>
 </dependency>
 ```
 
@@ -224,7 +224,7 @@ String clause = String.format("AND m.name = %s", userName);  // SQL 인젝션!
 
 ---
 
-s2-jpa Version: 2.3.0 (2026-12-23)
+s2-jpa Version: 2.3.1 (2026-12-31)
 
 [//]: # 'S2_DEPS_INFO_START'
 

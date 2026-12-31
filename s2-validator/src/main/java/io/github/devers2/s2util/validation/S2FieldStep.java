@@ -25,6 +25,7 @@ import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.google.errorprone.annotations.CheckReturnValue;
 
 /**
@@ -287,8 +288,20 @@ public interface S2FieldStep<T> {
         /**
          * Executes validation immediately and returns the result.
          *
+         * <p>
+         * Throws {@link S2ValidationException} on failure, so the result may be ignored. When the chain was started with
+         * {@code S2Validator.of(target, false)}, nothing is thrown: always check the result.
+         * </p>
+         *
+         * <p>
+         * <b>[한국어 설명]</b>
+         * </p>
+         * 실패하면 {@link S2ValidationException}을 던지므로 반환값을 쓰지 않아도 됩니다.
+         * {@code S2Validator.of(target, false)}로 시작했으면 예외를 던지지 않으니 반환값을 꼭 확인하십시오.
+         *
          * @return {@code true} if all rules passed | 규칙을 모두 통과한 경우 true
          */
+        @CanIgnoreReturnValue
         boolean validate();
 
         /**
@@ -297,6 +310,7 @@ public interface S2FieldStep<T> {
          * @param handler Consumer that handles validation errors | 에러 발생 시 호출될 핸들러
          * @return {@code true} if all rules passed | 규칙을 모두 통과한 경우 true
          */
+        @CanIgnoreReturnValue
         boolean validate(Consumer<S2Validator.S2ValidationError> handler);
 
         /**
@@ -305,6 +319,7 @@ public interface S2FieldStep<T> {
          * @param locale Locale for error message resolution | 에러 메시지 처리를 위한 로케일
          * @return {@code true} if all rules passed | 규칙을 모두 통과한 경우 true
          */
+        @CanIgnoreReturnValue
         boolean validate(Locale locale);
 
         /**
@@ -314,6 +329,7 @@ public interface S2FieldStep<T> {
          * @param locale  Locale for error message resolution | 에러 메시지 처리를 위한 로케일
          * @return {@code true} if all rules passed | 규칙을 모두 통과한 경우 true
          */
+        @CanIgnoreReturnValue
         boolean validate(Consumer<S2Validator.S2ValidationError> handler, Locale locale);
     }
 

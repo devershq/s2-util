@@ -255,7 +255,10 @@ public class S2Validator<T> {
      *
      * @param <T>                   The type of the target object
      * @param target                The object to validate
-     * @param failFastWithException If true, failure throws an exception; if false, returns boolean
+     * @param failFastWithException If true, failure throws an exception; if false, nothing is thrown, so always check the
+     *                              result of {@code validate()} (static analysis does not report an ignored result)
+     *                              | true 면 실패할 때 예외를 던짐. false 면 던지지 않으므로 {@code validate()}의 반환값을 꼭
+     *                              확인해야 함(정적 분석이 알려 주지 않음)
      * @return A fluent step to define fields and rules
      */
     @CheckReturnValue
