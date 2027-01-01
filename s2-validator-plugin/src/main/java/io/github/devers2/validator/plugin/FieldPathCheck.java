@@ -101,9 +101,11 @@ final class FieldPathCheck {
 
             ValidationError error = checkPath(path, targetClassName, method,
                     fieldCall.getName().getBegin().map(pos -> pos.line).orElse(0));
+            if (error != null && !"field".equals(fieldCall.getNameAsString()) && wildcard < 0) {
+                error = checkInRow(error, fieldCall, targetClassName);
+            }
             if (error != null) {
-                if (model.mayHaveMoreFields(error.targetClass)
-                        || model.subclassMayHaveField(error.targetClass, error.missingField)) {
+                if (mayExistAtRuntime(error)) {
                     // 소스에 보이지 않는 필드가 실행 시에는 있을 수 있으므로 빌드를 막지 않고 경고만 한다
                     warnings.add(new CriterionCheck.CriterionIssue(error.lineNumber, fieldCall.getNameAsString() + "(" + written
                             + "): '" + error.missingField + "' 필드를 " + error.targetClass
@@ -136,17 +138,79 @@ final class FieldPathCheck {
      * @return The error for the first missing part, or null | 처음 없는 부분의 오류, 없으면 null
      */
     private ValidationError checkPath(String path, String targetClass, String methodName, int line) {
+        PathEnd end = follow(model, path, targetClass);
+        return end.missing() == null ? null : new ValidationError(path, end.missing(), end.owner(), methodName, line);
+    }
+
+    /**
+     * 대상 객체에 없는 조건 필드를 행에서 찾는다. 행 규칙의 조건({@code field("items[].qty").when("type", …)})은 실행할 때 행의
+     * {@code type} 을 먼저 보고, 없으면 대상 객체에서 찾는다.
+     *
+     * @param error 대상 객체에서 찾지 못한 오류
+     * @return 행에 있거나 행의 타입을 알 수 없으면 null
+     */
+    private ValidationError checkInRow(ValidationError error, MethodCallExpr condition, String targetClass) {
+        MethodCallExpr field = owningField(condition);
+        if (field == null) {
+            return error;
+        }
+        String fieldName = model.constantString(field.getArguments().get(0));
+        if (fieldName == null) {
+            return null; // 행 규칙인지 알 수 없다
+        }
+        if (!fieldName.contains("[]")) {
+            return error;
+        }
+        String rowClass = rowClass(model, fieldName, targetClass);
+        ValidationError inRow = rowClass == null ? null : checkPath(error.fieldName, rowClass, error.methodName, error.lineNumber);
+        // 둘 다 없으면 행 기준으로 알린다. 대상 객체에 있을 수도 있는 필드면 그쪽 오류를 두어 경고로 그치게 한다
+        return inRow != null && mayExistAtRuntime(error) ? error : inRow;
+    }
+
+    /** 소스에는 없지만 실제 값에는 있을 수 있는 필드인지(상위 타입의 소스가 없거나, 이 필드를 가진 하위 클래스가 있음) */
+    private boolean mayExistAtRuntime(ValidationError error) {
+        return model.mayHaveMoreFields(error.targetClass) || model.subclassMayHaveField(error.targetClass, error.missingField);
+    }
+
+    /** {@code rule}·{@code when}·{@code and} 호출 앞의 가장 가까운 {@code .field(이름, …)}, 없으면 null */
+    static MethodCallExpr owningField(MethodCallExpr call) {
+        Expression scope = call.getScope().orElse(null);
+        while (scope instanceof MethodCallExpr current) {
+            if ("field".equals(current.getNameAsString()) && !current.getArguments().isEmpty()) {
+                return current;
+            }
+            scope = current.getScope().orElse(null);
+        }
+        return null;
+    }
+
+    /** 행 규칙({@code items[].qty})의 행 클래스, 소스로 알 수 없으면 null */
+    static String rowClass(SourceModel model, String fieldName, String targetClass) {
+        return follow(model, fieldName.substring(0, fieldName.indexOf("[]") + 2), targetClass).type();
+    }
+
+    /**
+     * 경로를 따라간 결과.
+     *
+     * @param missing 처음 없는 부분, 다 있거나 더 볼 수 없으면 null
+     * @param owner   없는 부분을 찾은 클래스
+     * @param type    경로 끝의 클래스, 소스로 알 수 없으면 null
+     */
+    record PathEnd(String missing, String owner, String type) {
+    }
+
+    static PathEnd follow(SourceModel model, String path, String targetClass) {
         String currentClass = targetClass;
         for (String part : path.split("\\.", -1)) {
             int bracket = part.indexOf('[');
             String name = bracket < 0 ? part : part.substring(0, bracket);
             Map<String, SourceModel.FieldRef> fields = model.getFields(currentClass);
             if (fields == null) {
-                return null;
+                return new PathEnd(null, null, null);
             }
             SourceModel.FieldRef field = fields.get(name);
             if (field == null) {
-                return new ValidationError(path, name, currentClass, methodName, line);
+                return new PathEnd(name, currentClass, null);
             }
             Type type = field.type();
             for (int i = 0; type != null && bracket >= 0 && i < part.length(); i++) {
@@ -156,10 +220,10 @@ final class FieldPathCheck {
             }
             currentClass = type == null ? null : model.toCheckableClassName(type);
             if (currentClass == null) {
-                return null;
+                return new PathEnd(null, null, null);
             }
         }
-        return null;
+        return new PathEnd(null, null, currentClass);
     }
 
     /** 발견된 유효성 점검 오류 정보를 담는 내부 클래스 */

@@ -144,6 +144,9 @@ final class CriterionCheck {
                     checkRuleCriterion(call, ruleType, line, errors, warnings);
                 }
             } else if (("when".equals(name) || "and".equals(name)) && call.getArguments().size() >= 2) {
+                if ("when".equals(name)) {
+                    checkConditionScope(call, line, warnings);
+                }
                 String operator = s2Constant(call.getArguments().get(1), "S2Operator", ALL_OPERATORS);
                 if (operator != null) {
                     checkConditionValue(call, operator, line, errors);
@@ -346,36 +349,78 @@ final class CriterionCheck {
     }
 
     /**
-     * 비교 대상 필드가 대상 DTO 에 있는지 확인합니다(경고). 행 규칙({@code items[].end})의 상대 이름과 경로가 있는 이름은 건너뜁니다.
-     * | Warns when the comparison field is not in the target DTO; skips row rules and dotted paths.
+     * 비교 대상 필드가 대상 DTO 에 있는지 확인합니다(경고). 행 규칙({@code items[].end})의 비교 대상은 실행할 때처럼 행에서 먼저 찾고,
+     * 없으면 대상 객체에서 찾습니다.
+     * | Warns when the comparison field is not in the target DTO. For a row rule ({@code items[].end}) the row is searched
+     * first and then the target, as at runtime.
      */
     private void checkComparisonField(MethodCallExpr ruleCall, String target, int line, List<CriterionIssue> warnings) {
         String ownField = owningFieldName(ruleCall);
-        if (ownField == null || ownField.contains("[") || ownField.contains(".") || target.contains(".")
-                || target.contains("[")) {
-            return;
-        }
-        String targetClass = model.findTargetClassForCall(ruleCall);
+        String targetClass = ownField == null ? null : model.findTargetClassForCall(ruleCall);
         if (targetClass == null) {
             return;
         }
-        Set<String> fields = model.getAllFieldNames(targetClass);
-        if (fields != null && !fields.contains(target)) {
-            warnings.add(new CriterionIssue(line, "'" + ownField + "'의 비교 대상 필드 '" + target + "'가 " + targetClass
+        int wildcard = target.indexOf("[].");
+        FieldPathCheck.PathEnd end;
+        if (ownField.contains("[]")) {
+            String rowClass = FieldPathCheck.rowClass(model, ownField, targetClass);
+            if (rowClass == null) {
+                return;
+            }
+            // "items[].start" 는 그 행의 start
+            end = FieldPathCheck.follow(model, wildcard < 0 ? target : target.substring(wildcard + 3), rowClass);
+            if (end.missing() != null && wildcard < 0 && FieldPathCheck.follow(model, target, targetClass).missing() == null) {
+                return;
+            }
+        } else if (wildcard < 0) {
+            end = FieldPathCheck.follow(model, target, targetClass);
+        } else {
+            return;
+        }
+        if (end.missing() != null) {
+            warnings.add(new CriterionIssue(line, "'" + ownField + "'의 비교 대상 필드 '" + target + "'가 " + end.owner()
                     + "에 없습니다 (바깥 객체 필드를 참조하는 NESTED/EACH 하위 검증기라면 무시해도 됩니다)"));
         }
     }
 
     /** 규칙 호출 앞의 가장 가까운 {@code .field("이름")}의 이름, 소스로 알 수 없으면 null | Name of the nearest preceding .field("name"), or null */
     private String owningFieldName(MethodCallExpr ruleCall) {
-        Expression scope = ruleCall.getScope().orElse(null);
-        while (scope instanceof MethodCallExpr call) {
-            if ("field".equals(call.getNameAsString()) && !call.getArguments().isEmpty()) {
-                return model.constantString(call.getArguments().get(0));
-            }
-            scope = call.getScope().orElse(null);
+        MethodCallExpr field = FieldPathCheck.owningField(ruleCall);
+        return field == null ? null : model.constantString(field.getArguments().get(0));
+    }
+
+    /**
+     * 조건은 바로 앞 규칙이 아니라 {@code field(...)} 의 규칙 전체에 걸린다. {@code rule(A).when(...).rule(B)} 처럼 앞뒤에 모두 규칙이 있으면
+     * 앞 규칙에만 건 것으로 잘못 읽었을 수 있어 경고한다(같은 필드에서 한 번만).
+     */
+    private void checkConditionScope(MethodCallExpr when, int line, List<CriterionIssue> warnings) {
+        MethodCallExpr field = FieldPathCheck.owningField(when);
+        if (field == null || !startsAtValidator(when) && model.findTargetClassForCall(when) == null) {
+            return;
         }
-        return null;
+        boolean ruleBefore = false;
+        for (Expression before = when.getScope().orElseThrow(); before != field; before = ((MethodCallExpr) before).getScope().orElseThrow()) {
+            String name = ((MethodCallExpr) before).getNameAsString();
+            if ("when".equals(name)) {
+                return; // 앞의 when 에서 이미 보았다
+            }
+            ruleBefore |= "rule".equals(name);
+        }
+        if (!ruleBefore) {
+            return;
+        }
+        Node after = when;
+        while (after.getParentNode().orElse(null) instanceof MethodCallExpr next && next.getScope().orElse(null) == after
+                && !"field".equals(next.getNameAsString())) {
+            if ("rule".equals(next.getNameAsString())) {
+                String name = String.valueOf(field.getArguments().get(0));
+                warnings.add(new CriterionIssue(line, "when(" + when.getArguments().get(0) + ", …) 은 field(" + name
+                        + ")의 규칙 전체에 걸려, 앞에 적은 규칙도 조건이 맞을 때만 실행됩니다. 일부 규칙에만 걸려면 field(" + name
+                        + ")를 한 번 더 적어 나누고, 전체에 거는 것이 맞으면 when 을 field 바로 뒤로 옮기십시오"));
+                return;
+            }
+            after = next;
+        }
     }
 
     private static boolean isLiteral(Expression expr) {

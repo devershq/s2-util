@@ -95,10 +95,14 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
      `NESTED`/`EACH`, `when(field, GT, "abc")`, a non-list for `IN`, `when(field, List.of(...))` (use `IN`), a value for `EMPTY`
    - Also fails what the runtime gets **silently wrong**: a value for a rule that takes none (`.rule(EMAIL, "...")` is
      ignored; `null` for a message key is fine), and a `JUMIN`/`BIZRNO` value other than true/false (treated as off)
-   - Warning: the comparison field of `EQUALS_FIELD`/`DATE_AFTER`/`DATE_BEFORE` is not in the DTO (a NESTED/EACH
-     sub-validator may refer to an outer field, so this is only a warning)
+   - Warning: the comparison field of `EQUALS_FIELD`/`DATE_AFTER`/`DATE_BEFORE` (paths such as `period.from` included) is
+     not in the DTO (a NESTED/EACH sub-validator may refer to an outer field, so this is only a warning)
    - Warning: a `when`/`and` condition field is missing from a DTO that is used as a field type of another DTO (it can be a
      sub-validator target) — on a top-level DTO a condition-field typo still fails the build
+   - The condition and comparison fields of a row rule (`items[].end`) are looked up in the row and in the DTO, as at runtime
+   - Warning: a field has `.rule(...)`, then `.when(...)`, then another `.rule(...)` — the condition applies to every rule
+     of the field, so the earlier rule runs only when the condition holds too. Put a rule that must always run in a
+     separate `.field(...)` of the same name
    - Values passed as variables, constants or method calls are skipped (the name of a comparison field may be a constant) and checked by the runtime when the validator is built
 
 ---

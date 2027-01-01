@@ -122,4 +122,32 @@ public class CriterionCheckTest {
         assertTrue(result.getOutput().contains("'password'가 com.example.Member에 없습니다"), result.getOutput());
         assertTrue(Files.readString(projectDir.resolve("build/s2-validator/checkS2Validators.txt")).contains("password"));
     }
+
+    /** 조건은 필드의 규칙 전체에 걸리므로, 앞 규칙은 늘 실행된다고 잘못 읽기 쉬운 순서를 알린다(빌드는 막지 않음) */
+    @Test
+    void aConditionBetweenRulesIsPointedOut() throws IOException {
+        String body = """
+                    void warn(S2Validator<Member> draft) {
+                        S2Validator.<Member>builder()
+                            .field("pw").rule(REQUIRED).ko("필수").when("age", 20).rule(MAX_LENGTH, 10).when("age", 21).rule(MIN_LENGTH, 2)
+                            .field("pwCheck").rule(REQUIRED).when("age", 20).and("pw", "x").when("age", 21).rule(MAX_LENGTH, 10)
+                            .build();
+                    }
+                    void quiet() {
+                        S2Validator.<Member>builder()
+                            .field("pw").rule(MAX_LENGTH, 10)
+                            .field("pw").when("age", 20).rule(REQUIRED).rule(MIN_LENGTH, 2)
+                            .field("pwCheck").rule(REQUIRED).rule(MAX_LENGTH, 10).when("age", 20).when("age", 21)
+                            .field("age").rule(REQUIRED)
+                            .build();
+                        mock.field("a").rule(x).when("b", 1).rule(y);
+                    }
+                """;
+        String output = setUp(body).build().getOutput();
+        assertTrue(output.contains("문제가 2건"), output);
+        for (int line : new int[] { 11, 12 }) {
+            assertTrue(output.contains("Line " + line + ":"), "line " + line + " not reported:\n" + output);
+        }
+        assertTrue(output.contains("when(\"age\", …) 은 field(\"pw\")의 규칙 전체에 걸려"), output);
+    }
 }

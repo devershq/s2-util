@@ -1,6 +1,7 @@
 package io.github.devers2.validator.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -99,6 +100,62 @@ public class FieldPathTest {
         assertEquals(-1, output.indexOf("'address.city'"), output);
         // Each error points at its own line of the chain | 오류마다 체인 안의 자기 줄을 가리킴
         assertTrue(output.contains("Line 13:") && output.contains("Line 19:"), output);
+    }
+
+    /** 행 규칙의 조건·비교 대상은 실행할 때처럼 행에서 먼저 찾고, 없으면 대상 객체에서 찾는다 */
+    @Test
+    void rowRulesLookUpConditionsAndComparisonsInTheRowFirst() throws IOException {
+        Files.writeString(projectDir.resolve("settings.gradle"), "rootProject.name = 'row-sample'\n");
+        Files.writeString(projectDir.resolve("build.gradle"),
+                "plugins {\n    id 'java'\n    id 'io.github.devers2.validator'\n}\n");
+        Path pkg = Files.createDirectories(projectDir.resolve("src/main/java/com/example"));
+        Files.writeString(pkg.resolve("Order.java"), """
+                package com.example;
+                import java.util.*;
+                public class Order {
+                    String type;
+                    String day;
+                    Period period;
+                    List<Line> lines;
+                    List<Map<String, Object>> rows;
+                    public static class Line { String sku; String kind; String start; String end; Period period; }
+                    public static class Period { String from; String to; }
+                }
+                """);
+        String valid = """
+                                .field("lines[].sku").when("kind", "A").and("type", "B").rule(S2RuleType.REQUIRED)
+                                .field("lines[].sku").when("period.from", "A").rule(S2RuleType.REQUIRED)
+                                .field("rows[].a").when("anything", "A").rule(S2RuleType.DATE_AFTER, "anything")
+                                .field("lines[].end").rule(S2RuleType.DATE_AFTER, "start").rule(S2RuleType.DATE_AFTER, "day")
+                                .field("lines[].end").rule(S2RuleType.DATE_AFTER, "lines[].start")
+                                .field("lines[].period.to").rule(S2RuleType.DATE_AFTER, "period.from")
+                                .field("period.to").rule(S2RuleType.DATE_AFTER, "period.from")
+                """;
+        String typos = """
+                                .field("lines[].end").rule(S2RuleType.DATE_AFTER, "strat")
+                                .field("lines[].end").rule(S2RuleType.DATE_AFTER, "lines[].begin")
+                                .field("period.to").rule(S2RuleType.DATE_AFTER, "period.form")
+                """;
+        Path rules = pkg.resolve("Rules.java");
+        String source = "package com.example;\npublic class Rules {\n    Object rules() {\n        return S2Validator.<Order>builder()\n%s"
+                + "                .build();\n    }\n}\n";
+        GradleRunner runner = GradleRunner.create().withProjectDir(projectDir.toFile()).withPluginClasspath()
+                .withArguments("checkS2Validators");
+
+        Files.writeString(rules, source.formatted(valid));
+        String output = runner.build().getOutput();
+        assertFalse(output.contains("Criterion"), output);
+
+        Files.writeString(rules, source.formatted(typos));
+        output = runner.build().getOutput();
+        assertTrue(output.contains("문제가 3건"), output);
+        assertTrue(output.contains("'strat'가 com.example.Order.Line에 없습니다"), output);
+        assertTrue(output.contains("'lines[].begin'가 com.example.Order.Line에 없습니다"), output);
+        assertTrue(output.contains("'period.form'가 com.example.Order.Period에 없습니다"), output);
+
+        Files.writeString(rules, source.formatted(valid.replace("\"kind\"", "\"knid\"")));
+        output = runner.buildAndFail().getOutput();
+        assertTrue(output.contains("1개의 잘못된 필드명") && output.contains("'knid'"), output);
     }
 
     /** 실행할 때 거부하는 이름을 빌드에서도 알린다. 대상이 Map 이어도 같고, 다른 라이브러리의 field 는 보지 않는다 */
