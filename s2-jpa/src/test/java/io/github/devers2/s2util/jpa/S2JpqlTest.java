@@ -1,6 +1,8 @@
 package io.github.devers2.s2util.jpa;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -206,6 +208,23 @@ public class S2JpqlTest {
         verify(entityManager).createQuery(sqlCaptor.capture(), eq(Member.class));
         org.junit.jupiter.api.Assertions.assertEquals(
                 "SELECT m FROM Member m\n WHERE m.memo = 'it''s  \r\n\r\n  b'\n AND m.age > 1", sqlCaptor.getValue());
+    }
+
+    @Test
+    @DisplayName("bindClause: 템플릿에 없는 키는 조건이 빠진 채 전체 행을 조회하지 않고 예외로 알린다")
+    void aClauseKeyMissingFromTheTemplateIsAnError() {
+        String jpql = "SELECT m FROM Member m WHERE 1=1 {{= name }} {{=age}}";
+        var error = assertThrows(IllegalArgumentException.class, () -> S2Jpql.from(entityManager).type(Member.class).query(jpql)
+                .bindClause("naem", "김", "AND m.name = :name"));
+        assertTrue(error.getMessage().contains("{{=naem}}") && error.getMessage().contains("[age, name]"), error.getMessage());
+        // 조건이 거짓이어도 알린다 — 그 조건을 쓰는 요청이 올 때까지 오타가 숨지 않도록
+        assertThrows(IllegalArgumentException.class, () -> S2Jpql.from(entityManager).type(Member.class).query(jpql)
+                .bindClause("nmae", false, () -> "m.name = :name", "AND "));
+
+        // 정렬 키는 없어도 된다(조건을 함께 쓰는 건수 쿼리에는 정렬 자리가 없다)
+        S2Jpql.from(entityManager).type(Member.class).query(jpql)
+                .bindClause("name", "김", "AND m.name = :name").bindOrderBy("order", "m.id").build();
+        verify(entityManager).createQuery("SELECT m FROM Member m WHERE 1=1 AND m.name = :name", Member.class);
     }
 
     @Test

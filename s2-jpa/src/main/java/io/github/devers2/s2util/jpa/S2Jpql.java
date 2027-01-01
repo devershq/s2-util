@@ -76,6 +76,11 @@ import io.github.devers2.s2util.log.S2Logger;
  * }</pre>
  *
  * <p>
+ * A {@code bindClause} key that is not in the template throws {@link IllegalArgumentException}: a misspelled key would
+ * drop the condition and return rows that do not match.
+ * </p>
+ *
+ * <p>
  * <b>⚠️ CRITICAL SECURITY WARNING:</b>
  * </p>
  * <p>
@@ -118,6 +123,11 @@ import io.github.devers2.s2util.log.S2Logger;
  * <li><b>정렬 구문 검증:</b> {@link #bindOrderBy(String, String)}는 입력 문자열을 화이트리스트 기반(ASC/DESC 체크 및 정규식 분리)으로 파싱하여,
  * 정렬 구문을 이용한 악성 쿼리 삽입을 원천 차단합니다.</li>
  * </ul>
+ *
+ * <p>
+ * 템플릿에 없는 키를 {@code bindClause} 에 쓰면 {@link IllegalArgumentException} 을 던집니다. 키를 잘못 적으면 조건이 빠져 조건에 맞지
+ * 않는 행까지 조회되기 때문입니다.
+ * </p>
  *
  * <p>
  * <b>⚠️ 치명적인 보안 경고:</b>
@@ -332,7 +342,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, boolean condition, String clause, String prefix, String suffix) {
-        super.bindWhen(key, condition, clause, prefix, suffix);
+        super.bindWhen(requireKey(key), condition, clause, prefix, suffix);
         return this;
     }
 
@@ -374,7 +384,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     @Override
     public S2Jpql<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier, String prefix,
             String suffix) {
-        super.bindWhen(key, condition, clauseSupplier, prefix, suffix);
+        super.bindWhen(requireKey(key), condition, clauseSupplier, prefix, suffix);
         return this;
     }
 
@@ -406,7 +416,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, boolean condition, String clause, String prefix) {
-        super.bindWhen(key, condition, clause, prefix);
+        super.bindWhen(requireKey(key), condition, clause, prefix);
         return this;
     }
 
@@ -446,7 +456,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier, String prefix) {
-        super.bindWhen(key, condition, clauseSupplier, prefix);
+        super.bindWhen(requireKey(key), condition, clauseSupplier, prefix);
         return this;
     }
 
@@ -477,7 +487,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, boolean condition, String clause) {
-        super.bindWhen(key, condition, clause);
+        super.bindWhen(requireKey(key), condition, clause);
         return this;
     }
 
@@ -516,7 +526,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
      */
     @Override
     public S2Jpql<T> bindClause(String key, boolean condition, Supplier<?> clauseSupplier) {
-        super.bindWhen(key, condition, clauseSupplier);
+        super.bindWhen(requireKey(key), condition, clauseSupplier);
         return this;
     }
 
@@ -550,7 +560,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, String clause, String prefix, String suffix) {
         boolean condition = isValid(conditionValue);
-        super.bindWhen(key, condition, clause, prefix, suffix);
+        super.bindWhen(requireKey(key), condition, clause, prefix, suffix);
         return this;
     }
 
@@ -593,7 +603,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier, String prefix,
             String suffix) {
         boolean condition = isValid(conditionValue);
-        super.bindWhen(key, condition, clauseSupplier, prefix, suffix);
+        super.bindWhen(requireKey(key), condition, clauseSupplier, prefix, suffix);
         return this;
     }
 
@@ -626,7 +636,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, String clause, String prefix) {
         boolean condition = isValid(conditionValue);
-        super.bindWhen(key, condition, clause, prefix);
+        super.bindWhen(requireKey(key), condition, clause, prefix);
         return this;
     }
 
@@ -667,7 +677,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier, String prefix) {
         boolean condition = isValid(conditionValue);
-        super.bindWhen(key, condition, clauseSupplier, prefix);
+        super.bindWhen(requireKey(key), condition, clauseSupplier, prefix);
         return this;
     }
 
@@ -699,7 +709,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, String clause) {
         boolean condition = isValid(conditionValue);
-        super.bindWhen(key, condition, clause);
+        super.bindWhen(requireKey(key), condition, clause);
         return this;
     }
 
@@ -739,7 +749,7 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
     @Override
     public S2Jpql<T> bindClause(String key, Object conditionValue, Supplier<?> clauseSupplier) {
         boolean condition = isValid(conditionValue);
-        super.bindWhen(key, condition, clauseSupplier);
+        super.bindWhen(requireKey(key), condition, clauseSupplier);
         return this;
     }
 
@@ -1128,6 +1138,20 @@ public class S2Jpql<T> extends S2Template implements Executor<T> {
             case START -> stringValue + "%";
             case END -> "%" + stringValue;
         };
+    }
+
+    /** 템플릿의 {@code {{=키}}} 들. render() 와 같은 기준으로 찾는다 */
+    private static final java.util.regex.Pattern TEMPLATE_KEY = java.util.regex.Pattern.compile("\\{\\{=(.*?)}}", java.util.regex.Pattern.DOTALL);
+
+    /** 조건절의 키가 템플릿에 있는지 본다. 없으면 그 조건이 조용히 빠져 조건에 맞지 않는 행까지 모두 조회된다 */
+    private String requireKey(String key) {
+        java.util.Set<String> keys = TEMPLATE_KEY.matcher(template).results().map(m -> m.group(1).strip())
+                .collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new));
+        if (key == null || !keys.contains(key.strip())) {
+            throw new IllegalArgumentException("[S2Jpql] The query template has no {{=" + key + "}}, so the clause would be dropped"
+                    + " and rows that do not match would be returned. Keys in the template: " + keys);
+        }
+        return key;
     }
 
     /**
