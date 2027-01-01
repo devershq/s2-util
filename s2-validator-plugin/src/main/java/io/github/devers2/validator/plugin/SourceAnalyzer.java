@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -82,16 +82,17 @@ final class SourceAnalyzer {
             CompilationUnit cu = model.parse(javaFile);
             if (usesValidator) {
                 fieldPaths.analyze(cu, javaFile, errors, criterionWarnings);
-                chainingErrors.addAll(ChainingCheck.analyze(cu));
+                chainingErrors.addAll(ChainingCheck.analyze(cu, model));
                 criteria.analyze(cu, criterionErrors, criterionWarnings);
             }
             if (usesBind) {
-                bindWarnings.addAll(BindUsageCheck.analyze(cu));
+                bindWarnings.addAll(BindUsageCheck.analyze(cu, model));
             }
         } catch (Exception e) {
             // S2Validator 를 쓰는 파일을 읽지 못하면 그 파일은 검사되지 않으므로 경고로 알린다(이전에는 DEBUG 라 조용히 건너뜀)
             logger.warn("⚠️ S2Validator 를 쓰는 파일을 해석하지 못해 검사하지 못했습니다: {} ({}) | Could not parse a file that uses "
                     + "S2Validator, so it was not checked", javaFile.getFileName(), firstLine(e.getMessage()));
+            result.unread = firstLine(e.getMessage());
         }
         return result;
     }
@@ -116,6 +117,8 @@ final class SourceAnalyzer {
         final List<BindUsageCheck.BindValidatorWarning> bindValidatorWarnings;
         final List<CriterionCheck.CriterionIssue> criterionErrors;
         final List<CriterionCheck.CriterionIssue> criterionWarnings;
+        /** 파일을 해석하지 못한 까닭, 해석했으면 null */
+        String unread;
 
         FileAnalysisResult(List<FieldPathCheck.ValidationError> fieldErrors, List<ChainingCheck.ChainingError> chainingErrors,
                 List<BindUsageCheck.BindValidatorWarning> bindValidatorWarnings, List<CriterionCheck.CriterionIssue> criterionErrors,

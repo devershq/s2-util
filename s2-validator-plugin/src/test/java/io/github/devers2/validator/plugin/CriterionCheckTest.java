@@ -66,7 +66,7 @@ public class CriterionCheckTest {
                 ".rule(MAX_LENGTH, \"x\")",
                 ".rule(S2RuleType.MAX_LENGTH, -1)",
                 ".rule(S2RuleType.MIN_SIZE, \" -1 \")",
-                ".rule(S2RuleType.DATE_AFTER, \"2026-01-01\")",
+                ".rule(S2RuleType.DATE_AFTER, \"2026.01.01.\")",
                 ".when(\"type\", List.of(\"A\", \"B\"))",
                 ".when(\"type\", \"A\").and(\"type\", S2Operator.NE, new String[] { \"B\" })");
         StringBuilder body = new StringBuilder("    void bad() {\n");
@@ -82,7 +82,7 @@ public class CriterionCheckTest {
             assertTrue(output.contains("Line " + line + ":"), "line " + line + " not reported:\n" + output);
         }
         assertTrue(output.contains("정규식 문법 오류"), output);
-        assertTrue(output.contains("런타임은 조용히 무시"), output);
+        assertTrue(output.contains("규칙은 기준값을 받지 않습니다(실행할 때 거부됨)"), output);
         assertTrue(output.contains("0 이상의 정수 기준값"), output);
     }
 

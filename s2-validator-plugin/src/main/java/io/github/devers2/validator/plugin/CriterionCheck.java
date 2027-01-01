@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -112,17 +112,18 @@ final class CriterionCheck {
     private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern
             .compile("[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?");
 
-    /** 런타임(S2Rule)이 날짜로 보는 글자의 앞부분: yyyyMMdd, yyyy-MM-dd, yyyy.MM.dd | Text the runtime reads as a date */
+    /** 런타임(S2Rule)이 날짜로 보는 글자의 앞부분: yyyyMMdd, yyyy-MM-dd, yyyy.MM.dd(일 뒤의 점 포함) | Text the runtime reads as a date */
     private static final java.util.regex.Pattern DATE_TEXT = java.util.regex.Pattern
-            .compile("\\d{4}[-.]?\\d{2}[-.]?\\d{2}(?:[T ].*)?");
+            .compile("\\d{4}[-.]?\\d{2}[-.]?\\d{2}\\.?(?:[T ].*)?");
 
     /**
      * 규칙 기준값과 조건 값을 검사합니다. 값이 소스에 리터럴로 적힌 경우만 판단하며, 변수·상수·메서드 호출은 런타임 검사에 맡깁니다
      * (비교 대상 필드의 이름은 {@link SourceModel#constantString} 으로 값을 아는 상수도 봅니다).
      * <ul>
-     * <li>오류(빌드 실패): 기준값 타입 불일치, 필요한 기준값 누락, 기준값을 받지 않는 규칙에 준 값(런타임은 조용히 무시), 문법이 틀린 정규식,
-     * 검증번호 스위치의 잘못된 값(런타임은 조용히 끔), 조건 연산자에 맞지 않는 값</li>
-     * <li>경고: 비교 대상 필드가 대상 DTO 에 없음. NESTED/EACH 하위 검증기는 바깥 객체 필드를 참조할 수 있어 오류로 단정하지 않습니다.</li>
+     * <li>오류(빌드 실패): 기준값 타입 불일치, 필요한 기준값 누락, 기준값을 받지 않는 규칙에 준 값, 문법이 틀린 정규식,
+     * 검증번호 스위치의 잘못된 값, {@code build()} 로 끝나지 않은 하위 검증기, 조건 연산자에 맞지 않는 값. 모두 실행할 때도 거부됩니다.</li>
+     * <li>경고: 비교 대상 필드가 대상 DTO 에 없음. NESTED/EACH 하위 검증기는 바깥 객체 필드를 참조할 수 있어 오류로 단정하지 않습니다.
+     * 이 JDK 가 모르는 정규식 문자 속성도 더 새 JDK 에서 실행하면 맞을 수 있어 경고만 합니다.</li>
      * </ul>
      * | Checks rule criteria and condition values written as literals; variables, constants and method calls are left
      * to the runtime check (the name of a comparison field may also be a constant whose value is known). Mismatches fail
@@ -140,7 +141,7 @@ final class CriterionCheck {
             int line = call.getName().getBegin().map(pos -> pos.line).orElse(0);
             if ("rule".equals(name) && !call.getArguments().isEmpty()) {
                 String ruleType = s2Constant(call.getArguments().get(0), "S2RuleType", RULE_CRITERIA.keySet());
-                if (ruleType != null) {
+                if (ruleType != null && model.mayBeRuleChain(call)) {
                     checkRuleCriterion(call, ruleType, line, errors, warnings);
                 }
             } else if (("when".equals(name) || "and".equals(name)) && call.getArguments().size() >= 2) {
@@ -149,8 +150,10 @@ final class CriterionCheck {
                 }
                 String operator = s2Constant(call.getArguments().get(1), "S2Operator", ALL_OPERATORS);
                 if (operator != null) {
-                    checkConditionValue(call, operator, line, errors);
-                } else if (call.getArguments().size() == 2 && isList(call.getArguments().get(1)) && startsAtValidator(call)) {
+                    if (model.mayBeRuleChain(call)) {
+                        checkConditionValue(call, operator, line, errors);
+                    }
+                } else if (call.getArguments().size() == 2 && isList(call.getArguments().get(1)) && model.startsAtValidator(call)) {
                     errors.add(listForSingleValue(call, "EQ", line));
                 }
             }
@@ -181,21 +184,21 @@ final class CriterionCheck {
         CriterionKind kind = RULE_CRITERIA.get(ruleType);
         Expression value = call.getArguments().size() >= 2 ? call.getArguments().get(1) : null;
         boolean missing = value == null || value instanceof NullLiteralExpr;
-        String rule = "rule(" + ruleType + (value != null ? ", " + value : "") + ")";
+        boolean chain = kind == CriterionKind.VALIDATOR && value instanceof MethodCallExpr; // 하위 검증기 체인은 길고 줄 번호로 찾을 수 있다
+        String rule = "rule(" + ruleType + (value != null ? ", " + (chain ? "…" : value) : "") + ")";
 
         switch (kind) {
             case NONE -> {
                 if (!missing && isLiteral(value)) {
                     errors.add(new CriterionIssue(line, rule + ": " + ruleType
-                            + " 규칙은 기준값을 받지 않습니다(런타임은 조용히 무시). 메시지 키만 지정하려면 null 을 넘기십시오."));
+                            + " 규칙은 기준값을 받지 않습니다(실행할 때 거부됨). 메시지 키만 지정하려면 null 을 넘기십시오."));
                 }
             }
             case SWITCH -> {
                 if (!missing && isLiteral(value) && !(value instanceof BooleanLiteralExpr)
                         && !(value instanceof StringLiteralExpr str && Set.of("true", "false")
                                 .contains(str.getValue().trim().toLowerCase(java.util.Locale.ROOT)))) {
-                    errors.add(new CriterionIssue(line, rule + ": 검증번호 검사 여부는 true/false 여야 합니다"
-                            + "(다른 값은 런타임이 조용히 '끔'으로 처리)."));
+                    errors.add(new CriterionIssue(line, rule + ": 검증번호 검사 여부는 true/false 여야 합니다(다른 값은 실행할 때 거부됨)."));
                 }
             }
             case INTEGER, NUMBER, REGEX, FIELD, VALIDATOR -> {
@@ -204,11 +207,16 @@ final class CriterionCheck {
                     return;
                 }
                 String target = kind == CriterionKind.FIELD ? model.constantString(value) : null;
-                String problem = target != null ? comparisonNameProblem(target, value) : literalProblem(kind, value);
+                String problem = target != null ? comparisonNameProblem(target, value)
+                        : kind == CriterionKind.VALIDATOR && !isLiteral(value) ? subValidatorProblem(value) : literalProblem(kind, value);
+                String unknownProperty = kind == CriterionKind.REGEX ? unknownCharacterProperty(value) : null;
                 if (problem != null) {
                     errors.add(new CriterionIssue(line, rule + ": " + problem));
                 } else if (target != null) {
                     checkComparisonField(call, target, line, warnings);
+                } else if (unknownProperty != null) {
+                    warnings.add(new CriterionIssue(line, rule + ": 이 검사를 실행한 JDK " + Runtime.version().feature()
+                            + " 가 모르는 정규식 문자 속성입니다(" + unknownProperty + "). 앱을 실행하는 JDK 에 있는 속성이면 무시해도 됩니다"));
                 }
             }
         }
@@ -249,17 +257,43 @@ final class CriterionCheck {
                 if (!(value instanceof StringLiteralExpr || value instanceof TextBlockLiteralExpr)) {
                     yield "정규식 문자열이 필요합니다. 받은 값: " + value;
                 }
-                try {
-                    java.util.regex.Pattern.compile(text);
-                    yield null;
-                } catch (java.util.regex.PatternSyntaxException e) {
-                    yield "정규식 문법 오류: " + e.getDescription();
-                }
+                String syntaxError = regexError(text);
+                yield syntaxError == null || UNKNOWN_PROPERTY.matcher(syntaxError).find() ? null : "정규식 문법 오류: " + syntaxError;
             }
             case FIELD -> NOT_A_FIELD_NAME + value;
             case VALIDATOR -> "하위 검증기(S2Validator)가 필요합니다. 받은 값: " + value;
             default -> null;
         };
+    }
+
+    /** JDK 가 {@code \\p{…}} 의 이름을 모를 때의 문구(새 JDK 에서 늘어난 이름일 수 있다) */
+    private static final java.util.regex.Pattern UNKNOWN_PROPERTY = java.util.regex.Pattern
+            .compile("^Unknown (?:character|Unicode) ");
+
+    private static String regexError(String regex) {
+        try {
+            java.util.regex.Pattern.compile(regex);
+            return null;
+        } catch (java.util.regex.PatternSyntaxException e) {
+            return e.getDescription();
+        }
+    }
+
+    private static String unknownCharacterProperty(Expression value) {
+        String error = value instanceof StringLiteralExpr || value instanceof TextBlockLiteralExpr ? regexError(literalText(value)) : null;
+        return error != null && UNKNOWN_PROPERTY.matcher(error).find() ? error : null;
+    }
+
+    /** 하위 검증기로 준 것이 완성된 검증기가 아니면 이유를, 맞거나 소스로 알 수 없으면 null 을 반환. 모두 {@code rule(S2RuleType, Object)} 라 컴파일된다 */
+    private String subValidatorProblem(Expression value) {
+        MethodCallExpr chain = SourceModel.chainOf(value);
+        if (chain == null || !model.startsAtValidator(chain)) {
+            return null;
+        }
+        if (!"builder".equals(SourceModel.firstCall(chain).getNameAsString())) {
+            return "하위 검증기는 S2Validator.builder()…build() 로 만듭니다. of()·check() 는 값 하나를 바로 검증하는 체인입니다(실행할 때 거부됨).";
+        }
+        return ChainingCheck.reachesTerminal(chain, "build") ? null : "하위 검증기의 체인이 build() 로 끝나지 않았습니다(실행할 때 거부됨).";
     }
 
     private static final String NOT_A_FIELD_NAME = "비교 대상 필드 이름(문자열)이 필요합니다. 받은 값: ";
@@ -339,15 +373,6 @@ final class CriterionCheck {
                                 || "asList".equals(call.getNameAsString()) && SourceModel.isTypeName(call.getScope().get(), "Arrays"));
     }
 
-    /** {@code S2Validator} 에서 이어진 체인인지. {@code when} 은 다른 라이브러리에도 있는 이름이다 */
-    static boolean startsAtValidator(MethodCallExpr call) {
-        Expression start = call;
-        while (start instanceof MethodCallExpr current) {
-            start = current.getScope().orElse(null);
-        }
-        return start != null && SourceModel.isTypeName(start, "S2Validator");
-    }
-
     /**
      * 비교 대상 필드가 대상 DTO 에 있는지 확인합니다(경고). 행 규칙({@code items[].end})의 비교 대상은 실행할 때처럼 행에서 먼저 찾고,
      * 없으면 대상 객체에서 찾습니다.
@@ -395,7 +420,7 @@ final class CriterionCheck {
      */
     private void checkConditionScope(MethodCallExpr when, int line, List<CriterionIssue> warnings) {
         MethodCallExpr field = FieldPathCheck.owningField(when);
-        if (field == null || !startsAtValidator(when) && model.findTargetClassForCall(when) == null) {
+        if (field == null || !model.startsAtValidator(when) && model.findTargetClassForCall(when) == null) {
             return;
         }
         boolean ruleBefore = false;

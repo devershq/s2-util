@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -70,7 +70,7 @@ final class FieldPathCheck {
             }
             String targetClassName = model.findTargetClassForCall(fieldCall);
             // field·when 은 다른 라이브러리에도 있는 이름이라 S2Validator 에서 이어진 것만 본다
-            if (targetClassName == null && !CriterionCheck.startsAtValidator(fieldCall)) {
+            if (targetClassName == null && !model.startsAtValidator(fieldCall)) {
                 continue;
             }
             // 상수로 준 이름은 틀린 값만으로 찾기 어려우므로 적힌 식도 알린다: field(UserFields.NAME)

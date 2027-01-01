@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -60,13 +60,15 @@ final class BindUsageCheck {
      * 결과가 다른 메서드의 인자로 전달되거나 {@code return}되는 경우는 호출된 곳에서 검증할 수도 있어
      * 판단하지 않고 건너뜁니다(과잉 오탐 방지). 파일 하나를 벗어난 연결까지는 추적하지 않습니다.
      *
-     * @param cu 탐색 대상 파일의 CompilationUnit
+     * @param cu    탐색 대상 파일의 CompilationUnit
+     * @param model 이름이 라이브러리의 것인지 알려 줄 소스 모델
      * @return 발견된 경고 목록 (없으면 빈 목록)
      */
-    static List<BindValidatorWarning> analyze(CompilationUnit cu) {
+    static List<BindValidatorWarning> analyze(CompilationUnit cu, SourceModel model) {
         List<BindValidatorWarning> warnings = new ArrayList<>();
 
-        List<MethodCallExpr> acquisitionCalls = cu.findAll(MethodCallExpr.class, BindUsageCheck::isValidatorAcquisitionCall);
+        List<MethodCallExpr> acquisitionCalls = cu.findAll(MethodCallExpr.class,
+                call -> model.startsChain(call, SourceModel.Library.BIND_VALIDATOR));
 
         for (MethodCallExpr acquisitionCall : acquisitionCalls) {
             String target = describeBoundValidator(acquisitionCall);
@@ -112,19 +114,6 @@ final class BindUsageCheck {
         }
 
         return warnings;
-    }
-
-    /**
-     * 검증기를 Spring 환경에 바인딩하는 지점({@code S2BindValidator.bind(...)})인지 확인합니다.
-     *
-     * @param call 검사할 메서드 호출 표현식
-     * @return 검증기 바인딩 호출이면 true
-     */
-    private static boolean isValidatorAcquisitionCall(MethodCallExpr call) {
-        if (call.getScope().isEmpty()) {
-            return false;
-        }
-        return "bind".equals(call.getNameAsString()) && SourceModel.isTypeName(call.getScope().get(), "S2BindValidator");
     }
 
     /**

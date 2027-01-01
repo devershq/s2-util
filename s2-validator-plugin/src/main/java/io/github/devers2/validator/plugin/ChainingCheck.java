@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -55,14 +55,16 @@ final class ChainingCheck {
      * <li>체인이 변수에 저장된 경우, 같은 스코프 안에서 해당 변수에 대해 종단 메서드 호출이 있는지 확인한다.</li>
      * </ol>
      *
-     * @param cu 분석 대상 파일의 CompilationUnit
+     * @param cu    분석 대상 파일의 CompilationUnit
+     * @param model 이름이 라이브러리의 것인지 알려 줄 소스 모델
      * @return 발견된 불완전 체이닝 오류 목록 (없으면 빈 목록)
      */
-    static List<ChainingError> analyze(CompilationUnit cu) {
+    static List<ChainingError> analyze(CompilationUnit cu, SourceModel model) {
         List<ChainingError> errors = new ArrayList<>();
 
-        // S2Validator.of / S2Validator.builder / S2Validator.check 호출 찾기
-        List<MethodCallExpr> starterCalls = cu.findAll(MethodCallExpr.class, ChainingCheck::isChainingStarterCall);
+        // S2Validator.of / S2Validator.builder / S2Validator.check 호출 찾기 (static import 한 of / builder / check 포함)
+        List<MethodCallExpr> starterCalls = cu.findAll(MethodCallExpr.class,
+                call -> model.startsChain(call, SourceModel.Library.VALIDATOR));
 
         for (MethodCallExpr starterCall : starterCalls) {
             String starterName = starterCall.getNameAsString();
@@ -109,21 +111,6 @@ final class ChainingCheck {
     }
 
     /**
-     * 주어진 메서드 호출이 {@code S2Validator} 체이닝의 시작점인지 확인합니다.
-     * ({@code S2Validator.of(...)}, {@code S2Validator.builder()}, {@code S2Validator.check(...)})
-     *
-     * @param call 검사할 메서드 호출 표현식
-     * @return 체이닝 시작점이면 true
-     */
-    private static boolean isChainingStarterCall(MethodCallExpr call) {
-        if (call.getScope().isEmpty()) {
-            return false;
-        }
-        String name = call.getNameAsString();
-        return SourceModel.isTypeName(call.getScope().get(), "S2Validator") && ("of".equals(name) || "builder".equals(name) || "check".equals(name));
-    }
-
-    /**
      * 주어진 체이닝 시작 호출로부터 체인 최상위(최외곽) {@link MethodCallExpr}를 찾습니다.
      *
      * @param startCall 체인 시작 호출
@@ -143,7 +130,7 @@ final class ChainingCheck {
     }
 
     /** 최상위 호출에서 체인을 거슬러 올라가며 종단 메서드 호출이 있는지 확인합니다. */
-    private static boolean reachesTerminal(MethodCallExpr outermost, String expectedTerminal) {
+    static boolean reachesTerminal(MethodCallExpr outermost, String expectedTerminal) {
         MethodCallExpr current = outermost;
         while (current != null) {
             if (expectedTerminal.equals(current.getNameAsString())) {

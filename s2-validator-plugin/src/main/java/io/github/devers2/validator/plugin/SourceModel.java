@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -73,6 +73,7 @@ import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
+import com.github.javaparser.ast.expr.SuperExpr;
 import com.github.javaparser.ast.expr.SwitchExpr;
 import com.github.javaparser.ast.expr.TextBlockLiteralExpr;
 import com.github.javaparser.ast.expr.ThisExpr;
@@ -169,6 +170,15 @@ final class SourceModel {
     /** 스캔 소스의 상위 타입 → 바로 아래 하위 타입들({@link #nestableClasses} 와 함께 만든다) */
     private final Map<String, Set<String>> subclasses = new HashMap<>();
 
+    /** 스캔 소스의 제네릭 타입 선언들({@code BulkRequest<T>}) */
+    private final Map<String, TypeDeclaration<?>> genericTypes = new HashMap<>();
+
+    /** 제네릭 타입 이름 → 소스 어디서든 그 타입 인자로 쓰인 클래스들({@code BulkRequest<Item>} 의 Item) */
+    private final Map<String, Set<String>> typeArguments = new HashMap<>();
+
+    /** 해석하지 못한 소스의 내용. 어떤 필드가 있는지 모르므로 거기 나오는 이름은 필드 타입일 수 있는 것으로 본다 */
+    private final List<String> unreadSources = new ArrayList<>();
+
     /** java.lang types usable without an import; never DTOs in the scanned sources | import 없이 쓰는 java.lang 타입. 스캔 소스의 DTO 가 아님 */
     private static final Set<String> JAVA_LANG_TYPES = Set.of(
             "Object", "String", "CharSequence", "Number", "Integer", "Long", "Short", "Byte", "Double", "Float",
@@ -200,7 +210,7 @@ final class SourceModel {
         while (current != null) {
             String name = current.getNameAsString();
             if ("builder".equals(name) || "of".equals(name)) {
-                if (current.getScope().filter(scope -> isTypeName(scope, "S2Validator")).isPresent()) {
+                if (startsChain(current, Library.VALIDATOR)) {
                     Optional<NodeList<Type>> typeArgs = current.getTypeArguments();
                     if (typeArgs.isPresent() && !typeArgs.get().isEmpty()) {
                         return toCheckableClassName(typeArgs.get().get(0));
@@ -396,6 +406,15 @@ final class SourceModel {
 
     /** 있는지 없는지 소스로 알 수 없는 선언 */
     private static final Node UNKNOWN = new Parameter(new UnknownType(), "unknown");
+
+    /** 식이 나타내는 체인: 메서드 호출 그 자체, 또는 다시 대입하지 않는 변수에 담은 메서드 호출. 그 밖에는 null */
+    static MethodCallExpr chainOf(Expression expression) {
+        if (expression instanceof NameExpr use && findVariable(use, use.getNameAsString()) instanceof VariableDeclarator variable
+                && keepsInitialValue(variable)) {
+            return variable.getInitializer().filter(MethodCallExpr.class::isInstance).map(MethodCallExpr.class::cast).orElse(null);
+        }
+        return expression instanceof MethodCallExpr call ? call : null;
+    }
 
     /** 상수가 다른 상수를 가리키는 것을 따라가는 최대 횟수(서로를 가리키는 상수에서 멈추게) */
     private static final int MAX_CONSTANT_DEPTH = 8;
@@ -771,7 +790,11 @@ final class SourceModel {
             }
             FieldRef ref = new FieldRef(method.getType());
             for (String property : getterProperties(method.getNameAsString())) {
-                own.putIfAbsent(property, ref);
+                FieldRef known = own.putIfAbsent(property, ref);
+                if (known != null && known.type() != null && !known.type().asString().equals(method.getType().asString())) {
+                    // 실행할 때는 getter 가 먼저라 필드의 타입(Optional<Address> 등)을 따라가면 있는 필드를 없다고 한다
+                    own.put(property, new FieldRef(null));
+                }
             }
         });
         // Lombok 은 boolean isActive 필드에 isActive()·setActive() 를 만들어 속성 이름이 active 가 된다(소스에는 메서드가 없음)
@@ -782,6 +805,11 @@ final class SourceModel {
                 own.putIfAbsent(Character.toLowerCase(name.charAt(2)) + name.substring(3), new FieldRef(v.getType()));
             }
         }));
+        // Lombok 이 만드는 이름을 다 알 수 없다: @Accessors(prefix) 는 앞글자를 뗀 이름, @Delegate 는 다른 클래스의 메서드
+        if (type.getAnnotationByName("Accessors").filter(a -> a.toString().contains("prefix")).isPresent() || type.getFields().stream()
+                .anyMatch(f -> f.getAnnotationByName("Accessors").isPresent() || f.getAnnotationByName("Delegate").isPresent())) {
+            incompleteClasses.add(fullClassName);
+        }
         names.putAll(own);
         fieldCache.put(fullClassName, names);
         if (loggedDTOs.add(fullClassName)) {
@@ -812,10 +840,12 @@ final class SourceModel {
         }
     }
 
-    /** {@code Object} 와 JDK 인터페이스({@code Serializable}, {@code Comparable} 등)는 소스가 없어도 더할 필드가 없다. */
+    /**
+     * {@code Object} 와 JDK 인터페이스({@code Serializable}, {@code Comparable} 등)는 소스가 없어도 더할 필드가 없다. {@code Map} 은 키를 필드로 읽는다.
+     */
     private static boolean isJdkTypeWithoutFields(CompilationUnit cu, String name, boolean isInterface) {
         Class<?> type = jdkType(cu, name);
-        return type == Object.class || isInterface && type != null && type.isInterface();
+        return type == Object.class || isInterface && type != null && type.isInterface() && !Map.class.isAssignableFrom(type);
     }
 
     /** 그 파일에서 이름이 가리키는 JDK 타입. JDK 타입이 아니면 null */
@@ -1001,6 +1031,128 @@ final class SourceModel {
                 || expression instanceof FieldAccessExpr access && typeName.equals(access.getNameAsString());
     }
 
+    private static final String LIBRARY_PACKAGE = "io.github.devers2.s2util.";
+
+    /** 검사하는 라이브러리 클래스와, 그 클래스에서 체인을 시작하는 static 메서드 */
+    enum Library {
+        VALIDATOR("validation", "S2Validator", "of", "builder", "check"),
+        BIND_VALIDATOR("validation.spring", "S2BindValidator", "bind");
+
+        private final String simpleName;
+        private final String fullName;
+        private final Set<String> starters;
+
+        Library(String subPackage, String simpleName, String... starters) {
+            this.simpleName = simpleName;
+            this.fullName = LIBRARY_PACKAGE + subPackage + "." + simpleName;
+            this.starters = Set.of(starters);
+        }
+    }
+
+    /**
+     * 체인을 시작하는 라이브러리 호출인지: {@code S2Validator.of(…)}, 전체 이름을 적은 것, static import 한 {@code of(…)}.
+     * 프로젝트에 있는 같은 이름의 클래스({@code common.S2Validator})나 직접 만든 {@code of(…)} 는 아니다.
+     */
+    boolean startsChain(MethodCallExpr call, Library library) {
+        return library.starters.contains(call.getNameAsString())
+                && call.getScope().map(scope -> isLibraryType(scope, library)).orElseGet(() -> isStaticImport(call, library));
+    }
+
+    /** {@code S2Validator} 의 체인인지: 변수나 다른 메서드의 결과가 아니라 {@code S2Validator.of(…)} 등에서 바로 이어진 호출 */
+    boolean startsAtValidator(MethodCallExpr call) {
+        return startsChain(firstCall(call), Library.VALIDATOR);
+    }
+
+    /** 체인의 맨 앞 호출: {@code S2Validator.of(a).field("b").validate()} 의 {@code S2Validator.of(a)} */
+    static MethodCallExpr firstCall(MethodCallExpr call) {
+        MethodCallExpr first = call;
+        while (first.getScope().orElse(null) instanceof MethodCallExpr scope) {
+            first = scope;
+        }
+        return first;
+    }
+
+    /**
+     * 규칙 체인의 호출일 수 있는지. {@code rule(S2RuleType.REQUIRED, "문구")} 처럼 이름과 첫 인자가 같아도 프로젝트가 만든 메서드면 아니다:
+     * 앞에 아무것도 없이 부른 것({@code this.} 포함), 클래스 이름이나 스캔 소스에 있는 타입의 변수에서 바로 부른 것.
+     */
+    boolean mayBeRuleChain(MethodCallExpr call) {
+        Expression scope = call.getScope().orElse(null);
+        if (scope == null || scope instanceof ThisExpr || scope instanceof SuperExpr) {
+            return false;
+        }
+        Node variable = scope instanceof NameExpr name ? findVariable(name, name.getNameAsString()) : null;
+        if (variable != null) {
+            String type = toCheckableClassName(typeOfVariable(variable, 0));
+            return type == null || !isInSources(type);
+        }
+        String name = scope instanceof NameExpr simple ? simple.getNameAsString()
+                : scope instanceof FieldAccessExpr qualified ? qualified.getNameAsString() : "";
+        return name.isEmpty() || !Character.isUpperCase(name.charAt(0)); // 소문자면 물려받은 필드일 수 있다
+    }
+
+    private boolean isLibraryType(Expression expression, Library library) {
+        if (!isTypeName(expression, library.simpleName)) {
+            return false;
+        }
+        String resolved = resolveFullClassName(expression, expression.toString());
+        if (library.fullName.equals(resolved)) {
+            return true;
+        }
+        // import 도 선언도 못 찾은 이름은 라이브러리 패키지의 별표 import 로 본다
+        return resolved != null && expression instanceof NameExpr && !isInSources(resolved)
+                && getCU(expression).getImports().stream().noneMatch(i -> !i.isAsterisk() && resolved.equals(i.getNameAsString()));
+    }
+
+    /** 이름만 적은 호출이 라이브러리에서 static import 한 것인지. 감싸는 타입에 같은 이름의 메서드가 있으면 Java 는 그쪽을 부른다 */
+    private boolean isStaticImport(MethodCallExpr call, Library library) {
+        CompilationUnit cu = getCU(call);
+        List<ImportDeclaration> imports = cu == null ? List.of() : cu.getImports().stream().filter(ImportDeclaration::isStatic).toList();
+        String method = "." + call.getNameAsString();
+        List<String> single = imports.stream().filter(i -> !i.isAsterisk()).map(ImportDeclaration::getNameAsString)
+                .filter(name -> name.endsWith(method)).toList();
+        boolean imported = single.isEmpty()
+                ? imports.stream().anyMatch(i -> i.isAsterisk() && library.fullName.equals(i.getNameAsString()))
+                        && imports.stream().filter(ImportDeclaration::isAsterisk).map(ImportDeclaration::getNameAsString)
+                                .noneMatch(type -> !type.startsWith(LIBRARY_PACKAGE) && mayHaveMethod(declarationOf(type), method.substring(1)))
+                : single.equals(List.of(library.fullName + method));
+        if (!imported) {
+            return false;
+        }
+        for (Node node = call.getParentNode().orElse(null); node != null; node = node.getParentNode().orElse(null)) {
+            if (node instanceof TypeDeclaration<?> || node instanceof ObjectCreationExpr creation && creation.getAnonymousClassBody().isPresent()) {
+                if (declaresMethod(node, method.substring(1), new HashSet<>())) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean mayHaveMethod(TypeDeclaration<?> type, String name) {
+        return type == null || declaresMethod(type, name, new HashSet<>());
+    }
+
+    /** 타입이 선언했거나 소스가 있는 상위 타입에서 물려받은, 그 이름의 메서드가 있는지 */
+    private boolean declaresMethod(Node type, String name, Set<Node> visited) {
+        if (!visited.add(type)) {
+            return false;
+        }
+        List<BodyDeclaration<?>> members = type instanceof TypeDeclaration<?> declaration ? declaration.getMembers()
+                : ((ObjectCreationExpr) type).getAnonymousClassBody().orElseGet(NodeList::new);
+        if (members.stream().anyMatch(member -> member instanceof MethodDeclaration method && name.equals(method.getNameAsString()))) {
+            return true;
+        }
+        for (ClassOrInterfaceType superType : superTypesOf(type)) {
+            String superName = resolveFullClassName(superType, superType.getNameWithScope());
+            TypeDeclaration<?> declaration = superName == null ? null : declarationOf(superName);
+            if (declaration != null && declaresMethod(declaration, name, visited)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private final Map<String, Boolean> inSources = new HashMap<>();
 
     /** 스캔 소스에 선언된 타입인지 */
@@ -1023,10 +1175,28 @@ final class SourceModel {
         }
     }
 
-    /** 다른 DTO 의 필드 타입으로 쓰여 하위 검증기(NESTED/EACH) 대상이 될 수 있는 클래스인지 */
+    /** 다른 DTO 의 필드 타입으로 쓰여 하위 검증기(NESTED/EACH) 대상이 될 수 있는 클래스인지. 필드 타입은 상위 타입이고 값이 이 클래스일 수도 있다 */
     boolean isNestableClass(String className) {
         scanAllSources();
-        return nestableClasses.contains(className);
+        Set<String> seen = new HashSet<>();
+        List<String> queue = new ArrayList<>(List.of(className));
+        while (!queue.isEmpty()) {
+            String name = queue.remove(queue.size() - 1);
+            if (!seen.add(name)) {
+                continue;
+            }
+            if (nestableClasses.contains(name)) {
+                return true;
+            }
+            subclasses.forEach((superName, names) -> {
+                if (names.contains(name)) {
+                    queue.add(superName);
+                }
+            });
+        }
+        String simpleName = className.substring(className.lastIndexOf('.') + 1);
+        return unreadSources.stream()
+                .anyMatch(source -> java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(simpleName) + "\\b").matcher(source).find());
     }
 
     /**
@@ -1067,7 +1237,72 @@ final class SourceModel {
                     logger.debug("필드 타입 수집 실패: {}", root, e);
                 }
             }
+            // BulkRequest<T> 가 T 를 필드로 담으면 BulkRequest<Item> 의 Item 도 필드 타입이다
+            typeArguments.forEach((generic, arguments) -> {
+                if (holdsTypeVariable(generic, new HashSet<>())) {
+                    nestableClasses.addAll(arguments);
+                }
+            });
         }
+    }
+
+    /** 제네릭 타입이 자기 타입 변수의 값을 필드로(목록·맵·다른 제네릭 타입 안, 물려받은 필드 포함) 담는지 */
+    private boolean holdsTypeVariable(String generic, Set<String> visited) {
+        TypeDeclaration<?> type = genericTypes.get(generic);
+        if (type == null || !visited.add(generic)) {
+            return false;
+        }
+        Set<String> variables = ((NodeWithTypeParameters<?>) type).getTypeParameters().stream().map(p -> p.getNameAsString())
+                .collect(Collectors.toSet());
+        if (valueTypes(type).stream().anyMatch(value -> holdsVariable(value, variables, visited))) {
+            return true;
+        }
+        // 소스가 없는 상위 타입은 어떤 필드가 있는지 모른다
+        return type instanceof ClassOrInterfaceDeclaration clazz && clazz.getExtendedTypes().stream()
+                .anyMatch(superType -> holdsVariable(superType, variables, visited)
+                        || mentions(superType, variables) && !isInSources(resolveFullClassName(superType, superType.getNameWithScope())));
+    }
+
+    private boolean holdsVariable(Type type, Set<String> variables, Set<String> visited) {
+        for (Type current = type; current != null; current = containedType(current)) {
+            if (!(current instanceof ClassOrInterfaceType named)) {
+                continue;
+            }
+            if (variables.contains(named.getNameWithScope())) {
+                return true;
+            }
+            if (mentions(named, variables) && containedType(named) == null) {
+                String name = resolveFullClassName(named, named.getNameWithScope());
+                return name != null && holdsTypeVariable(name, visited);
+            }
+        }
+        return false;
+    }
+
+    /** 타입 인자에 이 타입 변수가 나오는지 */
+    private static boolean mentions(ClassOrInterfaceType type, Set<String> variables) {
+        return type.getTypeArguments().stream().flatMap(NodeList::stream)
+                .flatMap(argument -> argument.findAll(ClassOrInterfaceType.class).stream())
+                .anyMatch(name -> variables.contains(name.getNameWithScope()));
+    }
+
+    /** DTO 의 값으로 읽히는 타입들: 필드, 레코드 구성 요소, getter 의 반환값 */
+    private static List<Type> valueTypes(TypeDeclaration<?> type) {
+        List<Type> types = new ArrayList<>();
+        type.getFields().forEach(f -> f.getVariables().forEach(v -> types.add(v.getType())));
+        if (type instanceof RecordDeclaration record) {
+            record.getParameters().forEach(p -> types.add(p.getType()));
+        }
+        type.getMethods().stream().filter(m -> !m.isStatic() && m.getParameters().isEmpty() && m.getNameAsString().startsWith("get"))
+                .forEach(m -> types.add(m.getType()));
+        return types;
+    }
+
+    /** 목록·배열·맵·{@code Optional} 이 담는 타입, 그 밖에는 null */
+    private static Type containedType(Type type) {
+        return type instanceof ClassOrInterfaceType optional && "Optional".equals(optional.getNameAsString())
+                ? optional.getTypeArguments().filter(arguments -> arguments.size() == 1).map(arguments -> arguments.get(0)).orElse(null)
+                : elementType(type);
     }
 
     private void collectFieldTypes(Path file) {
@@ -1076,23 +1311,46 @@ final class SourceModel {
             CompilationUnit cu = parsed.containsKey(file) ? parsed.get(file) : parseUncached(file);
             for (TypeDeclaration<?> type : cu.findAll(TypeDeclaration.class)) {
                 collectSuperTypes(type);
-                List<Type> types = new ArrayList<>();
-                type.getFields().forEach(f -> f.getVariables().forEach(v -> types.add(v.getType())));
-                if (type instanceof RecordDeclaration record) {
-                    record.getParameters().forEach(p -> types.add(p.getType()));
+                // List<Item>·Item[]·Map<String, Item> 은 요소 타입까지 내려간다
+                valueTypes(type).forEach(value -> addContained(value, nestableClasses));
+                if (type instanceof NodeWithTypeParameters<?> generic && !generic.getTypeParameters().isEmpty()) {
+                    type.getFullyQualifiedName().ifPresent(name -> genericTypes.put(name, type));
+                    // T extends Item 이면 실제 값은 Item 이다
+                    generic.getTypeParameters().forEach(variable -> variable.getTypeBound().forEach(bound -> addContained(bound,
+                            typeArguments.computeIfAbsent(type.getFullyQualifiedName().orElse(""), key -> new HashSet<>()))));
                 }
-                for (Type t : types) {
-                    // List<Item>·Item[]·Map<String, Item> 은 요소 타입까지 내려간다
-                    for (Type current = t; current != null; current = elementType(current)) {
-                        String name = toCheckableClassName(current);
-                        if (name != null) {
-                            nestableClasses.add(name);
-                        }
+                // 소스가 없는 제네릭 클래스를 상속하면 그 클래스가 타입 인자를 필드로 담을 수 있다
+                if (type instanceof ClassOrInterfaceDeclaration clazz && !clazz.isInterface()) {
+                    clazz.getExtendedTypes().stream().filter(superType -> superType.getTypeArguments().isPresent())
+                            .filter(superType -> !isInSources(resolveFullClassName(superType, superType.getNameWithScope())))
+                            .forEach(superType -> superType.getTypeArguments().get().forEach(argument -> addContained(argument, nestableClasses)));
+                }
+            }
+            for (ClassOrInterfaceType use : cu.findAll(ClassOrInterfaceType.class)) {
+                if (use.getTypeArguments().isPresent() && containedType(use) == null) {
+                    String generic = toCheckableClassName(use);
+                    if (generic != null) {
+                        use.getTypeArguments().get().forEach(argument -> addContained(argument,
+                                typeArguments.computeIfAbsent(generic, key -> new HashSet<>())));
                     }
                 }
             }
         } catch (Exception e) {
             logger.debug("필드 타입 수집 실패: {}", file, e);
+            try {
+                unreadSources.add(new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException unreadable) {
+                logger.debug("파일 읽기 실패: {}", file, unreadable);
+            }
+        }
+    }
+
+    private void addContained(Type type, Set<String> names) {
+        for (Type current = type; current != null; current = containedType(current)) {
+            String name = toCheckableClassName(current);
+            if (name != null) {
+                names.add(name);
+            }
         }
     }
 

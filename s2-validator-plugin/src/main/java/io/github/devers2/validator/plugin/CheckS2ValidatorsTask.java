@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -117,6 +117,22 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
         getSourceFiles().from(getSourceRoots());
         getCheckedSourceFiles().from(getProjectDirectory().dir("src/main/java"));
         getResultFile().convention(project.getLayout().getBuildDirectory().file("s2-validator/checkS2Validators.txt"));
+        // 해석하지 못해 검사하지 못한 파일이 있으면 바뀐 것이 없어도 다시 실행해 그 경고를 매번 보여 준다
+        getOutputs().upToDateWhen(task -> !((CheckS2ValidatorsTask) task).lastRunSkippedFiles());
+    }
+
+    private static final String NOT_CHECKED = "NOT CHECKED ";
+
+    private boolean lastRunSkippedFiles() {
+        Path result = getResultFile().get().getAsFile().toPath();
+        if (!Files.isRegularFile(result)) {
+            return false;
+        }
+        try {
+            return Files.readAllLines(result, java.nio.charset.StandardCharsets.UTF_8).stream().anyMatch(line -> line.startsWith(NOT_CHECKED));
+        } catch (IOException e) {
+            return true; // 지난 결과를 모르므로 다시 검사한다
+        }
     }
 
     /**
@@ -226,7 +242,7 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
             File srcDir = new File(projectDir, "src/main/java");
             if (!srcDir.exists()) {
                 getLogger().info("ℹ️  src/main/java 디렉토리가 없습니다. 검증 생략.");
-                writeResult(0, Map.of(), Map.of(), projectDir);
+                writeResult(0, Map.of(), Map.of(), Map.of(), projectDir);
                 return;
             }
 
@@ -235,6 +251,7 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
             Map<String, List<BindUsageCheck.BindValidatorWarning>> bindWarningsByFile = new LinkedHashMap<>();
             Map<String, List<CriterionCheck.CriterionIssue>> criterionErrorsByFile = new LinkedHashMap<>();
             Map<String, List<CriterionCheck.CriterionIssue>> criterionWarningsByFile = new LinkedHashMap<>();
+            Map<String, String> uncheckedFiles = new LinkedHashMap<>();
             int totalFiles = 0;
             int validatorFiles = 0;
 
@@ -265,14 +282,17 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
                     if (!result.criterionWarnings.isEmpty()) {
                         criterionWarningsByFile.put(javaFile.toString(), result.criterionWarnings);
                     }
+                    if (result.unread != null) {
+                        uncheckedFiles.put(javaFile.toString(), result.unread);
+                    }
                 }
             }
 
             // 필드명 오류 결과 출력
             if (errorsByFile.isEmpty()) {
                 getLogger().lifecycle(
-                        ANSI_GREEN + ANSI_BOLD + "✅ [S2Validator Field Check Success] " + ANSI_RESET + "{}개 파일 스캔 완료",
-                        totalFiles);
+                        ANSI_GREEN + ANSI_BOLD + "✅ [S2Validator Field Check Success] " + ANSI_RESET + "{}개 파일 스캔 완료{}",
+                        totalFiles, uncheckedFiles.isEmpty() ? "" : " (해석하지 못해 검사하지 못한 파일 " + uncheckedFiles.size() + "개 제외)");
             } else {
                 getLogger().error("");
                 getLogger().error(ANSI_RED + ANSI_BOLD + "[S2Validator Field Check Error]" + ANSI_RESET);
@@ -351,7 +371,7 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
                         String.format("S2Validator 정적 분석 실패: %s 발견되었습니다.", String.join(", ", messages)));
             }
 
-            writeResult(totalFiles, bindWarningsByFile, criterionWarningsByFile, projectDir);
+            writeResult(totalFiles, bindWarningsByFile, criterionWarningsByFile, uncheckedFiles, projectDir);
 
         } catch (IllegalStateException e) {
             throw e;
@@ -372,12 +392,17 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
      * @param totalFiles              Number of scanned files | 스캔한 파일 수
      * @param warningsByFile          Bind usage warnings by file | 파일별 bind 사용 경고
      * @param criterionWarningsByFile Criterion warnings by file | 파일별 기준값 경고
+     * @param uncheckedFiles          Files that could not be parsed and why; the next run reads them back | 해석하지 못한 파일과 까닭. 다음 실행이 다시 읽는다
      * @param projectDir     Project directory for relative paths | 상대 경로 기준 프로젝트 디렉터리
      * @throws java.io.IOException If writing fails | 쓰기 실패 시
      */
     private void writeResult(int totalFiles, Map<String, List<BindUsageCheck.BindValidatorWarning>> warningsByFile,
-            Map<String, List<CriterionCheck.CriterionIssue>> criterionWarningsByFile, File projectDir) throws java.io.IOException {
-        StringBuilder sb = new StringBuilder("S2Validator check passed: ").append(totalFiles).append(" files\n");
+            Map<String, List<CriterionCheck.CriterionIssue>> criterionWarningsByFile, Map<String, String> uncheckedFiles, File projectDir)
+            throws java.io.IOException {
+        StringBuilder sb = new StringBuilder("S2Validator check passed: ").append(totalFiles - uncheckedFiles.size()).append(" files\n");
+        uncheckedFiles.forEach((file, reason) -> sb.append(NOT_CHECKED)
+                .append(projectDir.toPath().relativize(Path.of(file)).toString().replace('\\', '/'))
+                .append(" (").append(reason).append(")\n"));
         warningsByFile.forEach((file, warnings) -> warnings.forEach(w -> sb.append("WARN ")
                 .append(projectDir.toPath().relativize(Path.of(file)).toString().replace('\\', '/'))
                 .append(':').append(w.lineNumber).append(" bind(").append(w.target).append(") - ").append(w.reason)

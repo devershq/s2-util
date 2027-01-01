@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -60,14 +60,15 @@ public class S2ValidatorPlugin implements Plugin<Project> {
     /**
      * Applies the plugin to the specified project.
      * <p>
-     * Registers the {@code checkS2Validators} task and configures dependencies on
-     * standard Gradle tasks like {@code check}, {@code compileJava}, and {@code JavaExec}.
+     * Registers the {@code checkS2Validators} task and makes {@code check} and {@code compileJava} depend on it. Tasks that
+     * run the application ({@code bootRun}, {@code run}) need the compiled classes, so the check runs before them too.
      * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 지정된 프로젝트에 플러그인을 적용합니다.
+     * 지정된 프로젝트에 플러그인을 적용합니다. {@code checkS2Validators} 태스크를 등록하고 {@code check} 와 {@code compileJava} 앞에서 실행되게
+     * 합니다. 앱을 실행하는 태스크({@code bootRun}, {@code run})는 컴파일된 클래스가 필요하므로 그 앞에서도 실행됩니다.
      *
      * @param project The Gradle project | Gradle 프로젝트 인스턴스
      */
@@ -94,9 +95,7 @@ public class S2ValidatorPlugin implements Plugin<Project> {
             // 'compileJava' 태스크 실행 전 자동으로 검증 수행 (빌드, 실행 등 컴파일이 필요한 모든 경우 포함)
             project.getTasks().named("compileJava").configure(task -> task.dependsOn("checkS2Validators"));
         });
-
-        // 'bootRun' 등 JavaExec 타입의 실행 태스크 실행 전에도 검증 수행 (withType은 지연 조회라 순서 무관하게 안전함)
-        project.getTasks().withType(org.gradle.api.tasks.JavaExec.class)
-                .configureEach(task -> task.dependsOn("checkS2Validators"));
+        // JavaExec 전체에는 걸지 않는다: bootRun·run 은 compileJava 를 거쳐 이미 검사되고, src/main/java 에 소스를 만드는 JavaExec 에 걸면
+        // 그 태스크가 검사보다 먼저여야 하는데(검사가 그 소스를 읽음) 검사를 기다리는 순환이 된다
     }
 }
