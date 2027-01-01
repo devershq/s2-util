@@ -127,6 +127,9 @@ UserDto result = S2Copier.from(sourceMap)
 // result.id = "user002", result.name = "Bob", result.age = 25
 ```
 
+> **Copying to a `Map` takes every field of the source**, including `private` fields without a getter and the fields of superclasses. Leave out values that must
+> not reach a response or a log, such as a password hash, with `exclude("passwordHash")`, or copy to a DTO that has only the fields you need.
+
 ---
 
 ## 3. Deep Copy with Circular Reference Protection

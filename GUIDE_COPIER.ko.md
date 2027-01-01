@@ -124,6 +124,9 @@ UserDto result = S2Copier.from(sourceMap)
 // result.id = "user002", result.name = "Bob", result.age = 25
 ```
 
+> **`Map` 으로 복사하면 원본의 모든 필드가 담깁니다.** getter 가 없는 `private` 필드와 상위 클래스의 필드도 들어갑니다. 비밀번호 해시처럼 응답이나 로그로
+> 나가면 안 되는 값은 `exclude("passwordHash")` 로 빼거나, 필요한 필드만 있는 DTO 로 복사하십시오.
+
 ---
 
 ## 3. 깊은 복사와 순환참조 방지
