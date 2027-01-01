@@ -1,8 +1,8 @@
-# S2Copier: Zero-Reflection Copy Guide 📋
+# S2Copier: Object Copy Guide 📋
 
 🌐 **English** | [한국어](./GUIDE_COPIER.ko.md)
 
-> **Optimized with `MethodHandle` for maximum throughput between Entities and DTOs.**
+> **Copies between DTOs, entities, maps and records in one line**, with exclusions, name mapping, null skipping, deep copy and type conversion.
 
 ---
 
@@ -45,6 +45,9 @@ User user = S2Copier.from(sourceUser)
 // User.id, password, secret are NOT copied
 ```
 
+> For a `Map` target, both the source field names and the keys work. A name that looks like a typo of an existing field (`"passwrod"`) is reported once
+> in a WARN log: that setting does nothing, so the password is copied.
+
 ### 2-2. Field Mapping
 
 ```java
@@ -58,6 +61,9 @@ UserDto dto = S2Copier.from(entity)
 
 // Now entity.id → dto.userId
 ```
+
+> **For the same field, the later setting wins.** `exclude("id").map("userId", "id")` fills `id` from `userId`; in the other order `id` is not copied.
+> If a mapped name does not exist in the source or the target, the target's value is left as it is and a WARN is logged once.
 
 ### 2-3. Null-Aware Copying
 
@@ -85,6 +91,13 @@ S2Copier.from(updateDto)
 > methods of records and annotations. A method that computes a value without a field, such as `fullName()`, cannot be told apart
 > from one that changes the source, such as `cancel()`; to copy it, name it with `map("fullName", "fullName")` or make it
 > `getFullName()`. A method that was not called is reported once in a WARN log; `exclude` it if its value is not wanted.
+
+> **A new object of the same class** (`from(user).to(User.class)`) gets the values stored in the fields, without going through getters and setters. A getter
+> that hides part of a value (`getPhone()` → `010-****-1234`) does not change what the copy holds. Getters and setters are used when copying to another class
+> or into an existing object.
+
+> **The source is one object.** An `Optional` stands for the value inside (`IllegalArgumentException` when empty). A list, an array or a string has no properties
+> to copy and throws `IllegalArgumentException`; copy its elements: `list.stream().map(item -> S2Copier.from(item).to(ItemDto.class)).toList()`
 
 ### 2-4. Map ↔ DTO Conversion
 
@@ -146,6 +159,8 @@ UserDetail userDetail = S2Copier.from(source)
 // Simple string fields are shallow copied (reference copy)
 // Collection fields are deep copied (independent copy)
 ```
+
+> The names may be those of the source or of the target (not paths). An earlier `deep()` no longer applies, so only the listed fields are deeply copied.
 
 ### 3-3. How Deep Copy Works
 
@@ -217,7 +232,8 @@ assert aCopy.getRef().getRef() == aCopy; // Circular reference preserved correct
 
 ### 3-5. Safety Mechanism: MAX_DEPTH Limit
 
-A **MAX_DEPTH limit (100)** provides a secondary safeguard against unexpectedly deep object graphs:
+A **MAX_DEPTH limit (500)** provides a secondary safeguard against unexpectedly deep object graphs. A level that goes through a list counts as two
+(about 250 levels for a tree whose nodes hold a list of children):
 
 ```java
 // If nesting exceeds MAX_DEPTH, exception is thrown
@@ -393,6 +409,8 @@ public void auditUserChange(User original, User modified) {
 }
 ```
 
+> On a JPA entity, `deep()` follows every association to the end and loads the lazy ones. With bidirectional associations this can run many SQL queries and reach the depth limit (3-5), so leave out the associations you do not record with `exclude("orders")`, or pick only the ones you do with `deepOnly("roles")`.
+
 ### 6-3. Form Submission Safety
 
 ```java
@@ -461,10 +479,14 @@ public ResponseEntity<?> patchUser(
 ❌ Shallow references are sufficient
 ❌ Dealing with extremely large object graphs
 ❌ In tight loops or high-frequency operations
-❌ When circular references are very deep (> 100 levels)
+❌ When objects are nested very deep (> 500 levels, or 250 through lists)
 ```
 
 ### 7-3. Optimization Tips
+
+Copying one DTO with 10 fields takes about 1µs (measured on Java 17 and 21; Spring's `BeanUtils.copyProperties` takes about 0.2µs under the same conditions).
+For the few hundred objects of one request the difference does not show. In a loop that moves hundreds of thousands of objects, call the setters yourself or use
+a code generator such as MapStruct.
 
 ```java
 // ✓ Better: Only deep copy what you need
@@ -513,9 +535,9 @@ public MyClass() {}
 ### 8-2. "Maximum deep copy depth exceeded"
 
 ```
-Error: S2RuntimeException - Maximum deep copy depth exceeded (MAX_DEPTH=100)
+Error: S2RuntimeException - Maximum deep copy depth exceeded (MAX_DEPTH=500)
 
-Cause: Object nesting exceeds 100 levels
+Cause: Object nesting exceeds 500 levels (a level through a list counts as two)
 
 Solution:
 Use deepOnly() instead of deep()

@@ -1,8 +1,8 @@
-# S2Copier: 고성능 객체 복사 가이드 📋
+# S2Copier: 객체 복사 가이드 📋
 
 🌐 [English](./GUIDE_COPIER.md) | **한국어**
 
-> **`MethodHandle`로 최적화되어 리플렉션 고유의 병목 없이 데이터를 매핑합니다.**
+> **DTO·엔티티·Map·레코드 사이의 복사를 한 줄로 씁니다.** 제외, 이름 매핑, null 무시, 깊은 복사, 타입 변환을 지원합니다.
 
 ---
 
@@ -45,6 +45,9 @@ User user = S2Copier.from(sourceUser)
 // 복사되지 않음: id, password, secret
 ```
 
+> 대상이 `Map` 이면 원본 필드명과 키 둘 다 쓸 수 있습니다. 있는 필드의 이름을 잘못 적은 것으로 보이면(`"passwrod"`) WARN 로그를 한 번 남깁니다 —
+> 그 설정은 아무 일도 하지 않으므로 비밀번호가 그대로 복사됩니다.
+
 ### 2-2. 필드명 매핑
 
 ```java
@@ -58,6 +61,9 @@ UserDto dto = S2Copier.from(entity)
 
 // entity.id는 dto.userId로 매핑됨
 ```
+
+> **같은 필드의 설정은 나중에 적은 것을 따릅니다.** `exclude("id").map("userId", "id")` 는 `id` 에 `userId` 를 넣고, 순서를 바꾸면 `id` 를 복사하지 않습니다.
+> 매핑에 적은 이름이 원본이나 대상에 없으면 대상의 값을 그대로 두고 WARN 로그를 한 번 남깁니다.
 
 ### 2-3. null 무시
 
@@ -83,6 +89,12 @@ S2Copier.from(updateDto)
 > **원본의 메서드는 getter 만 부릅니다.** `getName()`·`isActive()`, 필드와 이름이 같은 접근자(`name()`), 레코드와 애너테이션의 메서드입니다.
 > 필드 없이 값을 계산하는 `fullName()` 은 원본을 바꾸는 `cancel()` 과 구별할 수 없으므로, 복사하려면 `map("fullName", "fullName")` 으로 이름을 적거나
 > `getFullName()` 으로 만드십시오. 부르지 않은 메서드는 WARN 로그로 한 번 알리며, 복사할 값이 아니면 `exclude` 로 뺍니다.
+
+> **같은 클래스로 새로 만들 때**(`from(user).to(User.class)`)는 getter·setter 를 거치지 않고 필드에 저장된 값을 그대로 옮깁니다. 값을 가려서 돌려주는
+> getter(`getPhone()` → `010-****-1234`)가 있어도 복제본에는 원래 값이 들어갑니다. 다른 클래스로 복사하거나 있는 객체에 넣을 때는 getter·setter 를 씁니다.
+
+> **원본은 객체 하나입니다.** `Optional` 은 안의 값을 원본으로 씁니다(비어 있으면 `IllegalArgumentException`). 목록·배열·문자열은 복사할 속성이 없어
+> `IllegalArgumentException` 이므로 요소마다 복사하십시오: `list.stream().map(item -> S2Copier.from(item).to(ItemDto.class)).toList()`
 
 ### 2-4. Map과 DTO 상호 변환
 
@@ -143,6 +155,8 @@ UserDetail userDetail = S2Copier.from(source)
 
 // 단순 문자열은 얕은 복사, 컬렉션은 깊은 복사
 ```
+
+> 필드 이름은 원본과 대상 어느 쪽 이름이든 됩니다(경로는 안 됨). 앞에서 부른 `deep()` 은 취소되어, 적은 필드만 깊게 복사합니다.
 
 ### 3-3. 깊은 복사 동작 방식
 
@@ -212,7 +226,8 @@ assert aCopy.getRef().getRef() == aCopy;
 
 ### 3-5. 안전 메커니즘: MAX_DEPTH 제한
 
-**MAX_DEPTH 제한(100)**은 예상치 못한 깊은 객체 그래프에 대한 2차 보호를 제공합니다:
+**MAX_DEPTH 제한(500)**은 예상치 못한 깊은 객체 그래프에 대한 2차 보호를 제공합니다. 목록을 거치면 한 단계가 둘로 셉니다
+(자식 목록을 가진 트리는 약 250단계까지):
 
 ```java
 // 중첩이 MAX_DEPTH를 초과하면 예외 발생
@@ -387,6 +402,8 @@ public void auditUserChange(User original, User modified) {
 }
 ```
 
+> JPA 엔티티에 `deep()` 을 쓰면 연관을 끝까지 따라가며 지연 로딩 연관도 읽습니다. 양방향 연관이 있으면 SQL 이 많이 나가고 깊이 제한(3-5)에 걸릴 수 있으니, 기록하지 않을 연관은 `exclude("orders")` 로 빼거나 기록할 것만 `deepOnly("roles")` 로 고르십시오.
+
 ### 6-3. 폼 제출 안전성
 
 ```java
@@ -455,10 +472,14 @@ public ResponseEntity<?> patchUser(
 ❌ 얕은 참조로 충분할 때
 ❌ 매우 큰 객체 그래프를 다룰 때
 ❌ 타이트 루프 또는 고빈도 작업
-❌ 순환참조가 매우 깊을 때 (> 100 레벨)
+❌ 객체가 매우 깊게 이어질 때 (> 500 단계, 목록을 거치면 250 단계)
 ```
 
 ### 7-3. 최적화 팁
+
+필드 10개짜리 DTO 하나를 복사하는 데 1µs 안팎이 걸립니다(Java 17·21 에서 잰 값. 같은 조건의 Spring `BeanUtils.copyProperties` 는 약 0.2µs).
+요청 하나에서 수백 개를 복사하는 정도로는 차이가 드러나지 않습니다. 수십만 개를 한꺼번에 옮기는 반복문에서는 setter 로 직접 옮기거나
+MapStruct 처럼 코드를 생성하는 도구를 쓰십시오.
 
 ```java
 // ✓ 좋음: 필요한 것만 깊게 복사
@@ -507,9 +528,9 @@ public MyClass() {}
 ### 8-2. "Maximum deep copy depth exceeded"
 
 ```
-Error: S2RuntimeException - Maximum deep copy depth exceeded (MAX_DEPTH=100)
+Error: S2RuntimeException - Maximum deep copy depth exceeded (MAX_DEPTH=500)
 
-[한국어] 원인: 객체 중첩이 100 레벨 초과
+[한국어] 원인: 객체 중첩이 500 단계 초과 (목록을 거치는 단계는 둘로 셈)
 
 Solution / 해결책:
 Use deepOnly() instead of deep()

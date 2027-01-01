@@ -18,6 +18,16 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - s2-validator-plugin: warns about `.rule(…).when(…).rule(…)` on one field. The condition applies to every rule of the field, so the earlier rule runs only when the condition holds too (manual 3-2). Comparison fields given as a path (`period.from`) or used in row rules (`items[].end`) are checked as well.
 - **`S2DateUtil.isValidDate(value, pattern)` returns `false` for an invalid value instead of throwing.** Previously it threw, so it could not be used in an `if` as its name suggests. Code that relied on the exception and ignored the result now continues silently; pass `true` as the third argument there. An invalid pattern still throws `IllegalArgumentException`.
 - `S2DateUtil.parseToZonedDateTime` throws `DateTimeException` for an unknown zone name (`"Asia/Soul"`). Previously it returned `null`, which looked the same as an invalid date-time. A date-time that cannot be parsed still gives `null`.
+- **`MPHONE_NO` and `TEL_NO` also accept digits only (`01012345678`, `0212345678`).** A value that passed may have no hyphens, so store the numbers in one form. To require hyphens use `REGEX` (manual 3-1). `TEL_NO` also accepts nationwide numbers (`1588-1234`) and numbers such as `0507-1234-5678`, and rejects area codes that do not exist (`099-999-9999`).
+- **A rule given a criterion it does not use throws `IllegalArgumentException` when the validator is built.** That is a value for a rule that takes none (`rule(EMAIL, "err.email")` — the message key is the third argument) or a value other than `true`/`false` for `JUMIN` and `BIZRNO`. It used to be dropped silently. A message set on a `NESTED` or `EACH` rule is not used and is now logged as a WARN.
+- **`s2.validator.js`: an error the application set with `setCustomValidity` stops the submission.** It used to be cleared and the form submitted. It goes away when the user edits that input; clear one that is settled in another way with `setCustomValidity('')`.
+- **`s2.validator.js`: a number with a comma every three digits (`1,000,000`) is read as a number** (`MIN_VALUE`, `MAX_VALUE` and numeric `when` comparisons). The browser used to stop amounts that the server accepts in a `@NumberFormat` field. `when` reads them on the server too. `MIN_VALUE` and `MAX_VALUE` on the server still reject the string `"1,000"`, so add `NUMBER` to stop it in the browser too.
+- `DATE` also accepts what `<input type="datetime-local">` sends (`2026-01-02T10:30`), and `JUMIN` rejects a birth date that has not come yet (by the date in Korea). `INTERNATIONAL_TEL_NO` accepts spaces and hyphens between the digits (`+82 10-1234-5678`); it used to reject the example in its own message. The message of `PASSWORD_ANSWR` states the length (10 to 80).
+- **`S2Copier.from(…)` throws `IllegalArgumentException` for a list, an array, a string or an empty `Optional`.** It used to return an object with every field empty. Copy a list element by element. For an `Optional` with a value, the value is copied.
+- **`S2Copier` copies the stored field values as they are when it creates a new object of the same class.** It used to go through getters and setters, so a getter that hides part of a value (`010-****-5678`) put the hidden form into the copy. `final` collection fields are filled too, and such a copy is 2 to 3 times faster.
+- For the same field, the later setting of `S2Copier` wins. `deepOnly(…)` after `deep()` deep-copies only the listed fields (before: everything), and `exclude("id").map("userId", "id")` puts `userId` into `id` (before: `null`). A setting whose name looks like a typo of an existing field is logged once as a WARN.
+- A deep copy by `S2Copier` throws `S2PropertyAccessException` for a lazy collection whose session is closed. It used to copy an empty list, as if there were no data.
+- s2-validator-plugin: a sub-validator without `build()` (`rule(NESTED, S2Validator.builder()…)`) is an error (it is rejected at run time). Statically imported `of`, `builder`, `check` and `bind` are checked too, and a file that could not be parsed is reported on every build (before: on the first one only).
 - **`s2.validator.js` changed in this version.** To keep browsers from using the old file they have stored, turn on content-hash addresses or change `?v=` in the address (manual 6-2). Load it from the same address everywhere on a page.
 
 ### Removed
@@ -29,12 +39,42 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 
 - **Error Prone no longer reports `CheckReturnValue` for `S2Validator.of(target)…validate()`** when the result is not used. This call throws on failure (or passes the errors to the handler), so ignoring the result is correct. The same applies to `check(value, label)…validate()`. A chain that never calls `validate()` and `check(value)…validate()`, which only returns `false`, are still reported. With `of(target, false)` nothing is thrown, so always check the result. Runtime behavior is unchanged.
 - `S2DateUtil.isValidDate`: a nonexistent month or day passed when the pattern did not have year, month and day (`2024-13` with `yyyy-MM`, `02-30` with `MM-dd`).
+- **In a `Map` with flattened keys (form parameters, `{"items[0].qty": "3"}`), `items[].qty` and the `MIN_SIZE`, `NESTED` and `EACH` rules of `items` did not run**, so invalid values passed.
+- `{0|은}` in a per-field code of `messages.properties` (`valid.err.required.joinForm.email`) made a `th:errors` page fail with a 500 error.
+- `s2.validator.js`:
+  - In a form with an input named `elements`, `matches` or `dataset`, validation was skipped or the form was never submitted.
+  - When a form's `submit` handler sent the data itself and called `form.reset()`, "required" errors appeared, and `reset()` after a stopped submission did not clear the errors.
+  - The error on a password confirmation stayed after the password was changed to match. The same goes for every rule that looks at another field, such as end dates and conditional rules.
+  - With `data-s2-live="blur"`, an error message that appeared pushed the submit button away and the first click was lost.
+  - Calling `validate()` in a form's `submit` handler ran the renderer of `setRenderer` twice.
+  - With broken rules JSON the form was stopped without any sign on the page. The clicked button now shows a message.
+  - The count rules of a list did not run in a form with rows (`items[0].qty`).
+- `S2Copier`:
+  - A field with a varargs setter (`setTags(String... tags)`) caused an exception.
+  - A field of a generic superclass (`T id` of `Base<Long>`) received an unconverted value and failed later with `ClassCastException`.
+  - The copy of an entity whose bytecode Hibernate enhanced (the default in Quarkus) was not saved, nor was a value written to a field without a setter. The same applies to `S2Util.setValue`.
+  - Fields added to an object that extends a list (`class Page extends ArrayList`) were not read and were lost in a deep copy. The same applies to `S2Util.getValue`.
+  - Copying a proxy made from an interface (a Spring Data projection) to a `Map` gave only the key `h`.
+  - A deep copy failed for a tree of child lists deeper than 50 levels. The depth limit is now 500 instead of 100, which allows about 250 levels.
+- `S2DateUtil.dateFormat` read digits that start with a two-digit year as a four-digit year (`900105` → `9001-05-01`). They are now returned as they are.
+- The Korean postpositions `(으)로부터` and `(이)라고` were not chosen automatically.
+- `S2ResourceBundle.setDefaultBasename` and `setValidationBundle` did not find bundles separated by commas (`"messages/app,messages/common"`).
+- `S2ThreadUtil.getCommonExecutor()` (Java 17): `get()` of a task submitted after the shutdown never returned. As on Java 21 and later, it now throws `RejectedExecutionException`.
+- `S2Cache.getRealClass(X.class)` returned `Class` instead of `X`.
+- The Javadoc was missing the 28 usage examples written in `@apiNote`.
 - s2-validator-plugin: the `when`/`and` condition of a row rule (`items[].price`) may name a field of the row without failing the build. Previously condition fields were looked up only in the DTO, so a validator that works at runtime was reported as an error.
+- s2-validator-plugin: other working code was reported as an error.
+  - Methods of your own class with the same name (`S2Validator`), and helper methods named `rule(…)` or `when(…)`
+  - A sub-validator condition on a field of the outer object, when that object holds the inner one through a generic parent, a supertype, an `Optional` or a getter
+  - A DTO whose field and getter have different types, a DTO that implements `Map`, and Lombok `@Accessors(prefix = …)`
+  - A `JavaExec` task that generates sources in `src/main/java` caused a circular task dependency (the README explains the setup)
 - **Corrected examples in the docs. If you copied any of them, check your code.** The build now compiles and runs the examples in the docs.
   - `GUIDE_COPIER` 6-3 and 6-4 (update APIs): the `id` of the request body was copied into the loaded entity. Saving usually fails with an error, but with `spring.jpa.open-in-view=false` and outside a transaction **it overwrites the other row that the `id` in the body points to**. Add `.exclude("id")`.
   - Age and password-confirmation examples: an empty value passed because `REQUIRED` was missing. Lambdas and `EQUALS_FIELD` do not run on an empty value.
   - Page examples: the form drawn again after an error had no rules JSON, which turned off browser validation, or the script was not found under a context path.
   - Paging examples: without a unique key in the sort, rows could be skipped or repeated between pages.
+- Added guidance the docs lacked: disabling the submit button, `form.submit()` skipping validation, the rules attribute in JSP, htmx `hx-post` on a button (manual chapter 6), when rules added with `@InitBinder` do not run (manual 2-C), the allow list for a sort that comes from a request (manual 7-1), and the plugin's multi-module setup and how to turn it off (plugin README).
+- The description of `S2Copier` performance ("zero-reflection", "maximum throughput") now follows measurements: about 1µs for a DTO with 10 fields, slower than Spring's `BeanUtils`.
 - The dependency section of the docs is now a table of "libraries for optional features". The previous `implementation` code looked as if all of them were required, and copying it could mix Spring versions and keep the app from starting.
 - Docs (manual 3-1): added that a list with nothing chosen passes `MIN_SIZE` (the behavior is unchanged).
 - Docs (manual 4-3): the example handler for user-facing exception messages now has a separate handler for `S2ValidationException`. With the previous example alone, users got the generic message instead of the validation message.

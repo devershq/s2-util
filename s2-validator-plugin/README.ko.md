@@ -29,7 +29,8 @@
    - 상속 지원: 부모 클래스의 필드와 인터페이스의 `default` getter 도 함께 검증
    - 소스로 모든 필드를 알 수 없으면 경고만: 소스가 없는 상위 클래스, 구현 클래스에 필드가 있을 수 있는 인터페이스·추상 클래스를 지나는 경로
    - getter 만 있는 속성(`getFullName()`, `isAdult()`, `code()`)도 실행 시처럼 필드로 인정
-   - 플러그인에 든 JavaParser 가 지원하는 최신 Java 문법까지 읽음(2.2.0 은 Java 25). S2Validator 를 쓰는 파일을 읽지 못하면 경고
+   - 플러그인에 든 JavaParser 가 지원하는 최신 Java 문법까지 읽음(2.4.0 은 Java 26). S2Validator 를 쓰는 파일을 읽지 못하면(예: 메서드 안에
+     선언한 `enum`) 그 파일은 검사하지 못하며, 고칠 때까지 빌드할 때마다 경고
    - 경로 검사: `address.city`, `items[0].name`, `products[].price`는 선언 타입을 따라 중첩 객체와 배열·컬렉션(`List`,
      `Set` 등)·맵 값의 요소 타입까지 부분마다 확인 (`Map`, 타입 변수, JDK 타입처럼 소스로 알 수 없는 지점에서는 멈춤)
    - 중첩 DTO: 다른 클래스 안에 선언한 `record`·static 클래스(`Join.Form`)도 검사
@@ -38,15 +39,16 @@
      `"a" + i`)과 소스가 없는 클래스의 상수는 건너뜀
 
 3. **다중 프로젝트 지원**
-   - 루트 Gradle 프로젝트 내의 모든 서브프로젝트 스캔
-   - 여러 모듈 간 DTO 클래스 찾기
-   - 복잡한 다중 모듈 빌드 전반에 걸친 통일된 검증
+   - 플러그인을 적용한 모듈의 소스를 검사하므로 검증기를 쓰는 **모듈마다 적용**([다중 모듈 빌드](#다중-모듈-빌드)). 루트에만 적용하면 하위 모듈은
+     검사하지 않음
+   - DTO 클래스는 빌드의 모든 모듈에서 찾음
 
 4. **설정 불필요**
    - 표준 Gradle 빌드 태스크 중 자동으로 검증 적용
    - `compileJava` 태스크 전에 실행: 무효한 코드 컴파일 방지
    - CI/CD 파이프라인을 위한 `check` 태스크 통합
-   - `bootRun` 및 기타 JavaExec 태스크 지원
+   - `bootRun`·`run` 처럼 앱을 실행하는 태스크는 컴파일을 거치므로 그 앞에서도 실행됨
+   - 끄는 방법과 소스를 만드는 태스크가 있을 때: [태스크 설정](#태스크-설정)
 
 5. **증분 빌드·빌드 캐시**
    - 검사 범위는 각 프로젝트의 `src/main/java` 입니다(sourceSets 에 추가한 소스 폴더·생성 코드는 검사하지 않음)
@@ -82,16 +84,18 @@
    - 종단 메서드 뒤에 더 이어지는 체인(`.build().validate(dto)`), 람다·`switch` 식이 돌려주는 체인, 필드에 담은 체인은 보고하지 않음
    - 오류 발생 파일, 줄 번호, 시작 메서드, 기대 종단 메서드를 명확히 보고
    - 즉시 빌드 실패: 죽은 코드가 프로덕션에 배포되는 것을 방지
+   - static import 한 `of(...)`·`builder()`·`check(...)` 도 검사하고, 프로젝트에 있는 같은 이름의 클래스(`common.S2Validator`)는 검사하지 않음
 
 10. **규칙 기준값·조건 값 검사**
    - 소스에 리터럴로 적힌 기준값이 규칙에 맞는지 검사 (규칙별 전용 메서드 없이 컴파일 시점에 잡음)
    - 빌드 실패: `.rule(MAX_LENGTH, "abc")`·`10.5`, `.rule(MIN_VALUE, "19살")`, 기준값 누락(`.rule(MAX_LENGTH)`), 문법이 틀린 `REGEX`,
-     `DATE_AFTER`/`DATE_BEFORE`에 필드 이름 대신 날짜, `NESTED`/`EACH`에 문자열, `when(field, GT, "abc")`, `IN`에 목록이 아닌 값,
-     `when(field, List.of(...))`(→ `IN`), `EMPTY`에 비교 값
-   - 런타임이 **조용히 틀리는** 경우도 빌드 실패: 기준값을 받지 않는 규칙에 준 값(`.rule(EMAIL, "...")`는 무시됨, 메시지 키용 `null`은
-     허용), `JUMIN`/`BIZRNO`의 true/false 가 아닌 값(끔으로 처리)
+     `DATE_AFTER`/`DATE_BEFORE`에 필드 이름 대신 날짜, `NESTED`/`EACH`에 문자열이나 `build()` 로 끝나지 않은 하위 검증기,
+     `when(field, GT, "abc")`, `IN`에 목록이 아닌 값, `when(field, List.of(...))`(→ `IN`), `EMPTY`에 비교 값, 기준값을 받지 않는 규칙에 준
+     값(`.rule(EMAIL, "...")`. 메시지 키용 `null`은 허용), `JUMIN`/`BIZRNO`의 true/false 가 아닌 값 — 모두 실행할 때도 거부됩니다
    - 경고: `EQUALS_FIELD`/`DATE_AFTER`/`DATE_BEFORE`의 비교 대상 필드(경로 `period.from` 포함)가 DTO 에 없음 (NESTED/EACH 하위 검증기는 바깥 필드를 참조할 수 있어 경고만)
-   - 경고: 다른 DTO 의 필드 타입으로 쓰이는 DTO(하위 검증기 대상이 될 수 있음)의 `when`/`and` 조건 필드가 없음 — 최상위 DTO 의 조건 필드 오타는 빌드 실패
+   - 경고: 다른 DTO 에 담기는 DTO(하위 검증기 대상이 될 수 있음)의 `when`/`and` 조건 필드가 없음 — 최상위 DTO 의 조건 필드 오타는 빌드 실패.
+     필드의 타입, 목록·맵·`Optional` 의 요소, `BulkRequest<Item>` 의 타입 인자, 상위 타입이 필드 타입인 클래스를 담기는 DTO 로 봅니다
+   - 경고: 검사를 실행한 JDK 가 모르는 정규식 문자 속성(`\p{IsEmoji}` 는 JDK 21 부터) — 앱을 실행하는 JDK 에는 있을 수 있음
    - 행 규칙(`items[].end`)의 조건·비교 대상 필드는 행과 DTO 양쪽에서 찾음(런타임과 같음)
    - 경고: 한 필드에 `.rule(...)` 을 적은 뒤 `.when(...)` 을 걸고 다시 `.rule(...)` 을 이음 — 조건은 그 필드의 규칙 전체에 걸려, 앞에 적은 규칙도 조건이 맞을 때만 실행됨.
      늘 실행할 규칙은 같은 이름의 `.field(...)` 로 나누십시오
@@ -107,6 +111,7 @@
 pluginManagement {
     repositories {
         mavenCentral()
+        gradlePluginPortal()   // 저장소를 적으면 기본값(Gradle Plugin Portal)이 없어지므로 함께 적습니다
     }
 }
 ```
@@ -118,6 +123,37 @@ plugins {
     id 'io.github.devers2.validator' version '2.4.0'
 }
 ```
+
+### 다중 모듈 빌드
+
+검증기를 쓰는 모듈마다 적용합니다. 루트에서 한꺼번에 적용하려면 다음과 같이 합니다.
+
+```groovy
+// 루트 build.gradle
+plugins {
+    id 'io.github.devers2.validator' version '2.4.0' apply false
+}
+
+subprojects {
+    plugins.withId('java') {
+        apply plugin: 'io.github.devers2.validator'
+    }
+}
+```
+
+### 태스크 설정
+
+```groovy
+tasks.named('checkS2Validators') {
+    // 검사를 끕니다
+    enabled = false
+
+    // 또는: src/main/java 에 소스를 만드는 태스크가 있으면 그 뒤에 검사합니다
+    dependsOn 'generateSources'
+}
+```
+
+검사는 빌드의 모든 모듈에서 `src/main/java` 를 읽습니다. 그 안에 소스를 만드는 태스크가 있는데 `dependsOn` 이 없으면, 그 태스크가 다른 모듈에 있어도 Gradle 이 암시적 의존성 오류("uses this output of task … without declaring an explicit or implicit dependency")로 빌드를 멈춥니다. 소스를 `build/` 아래에 만들면 필요 없습니다.
 
 ---
 
@@ -140,7 +176,7 @@ plugins {
 
 본 라이브러리는 **Apache License 2.0** 하에 제공됩니다. 사용자는 라이선스의 의무 사항(저작권 고지, 소스 코드 공개 범위 등)을 준수하는 조건 하에 자유롭게 사용, 수정 및 재배포가 가능합니다. 상세한 조건은 **[LICENSE](./LICENSE)** 파일을 반드시 확인해 주세요.
 
-- **저작권 2020 - 2026 devers2 (이승수, 대한민국 대전)**
+- **저작권 2020 - 2027 devers2 (이승수, 대한민국 대전)**
 - 문의: [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com)
 
 **제3자 라이브러리 고지:** 본 프로젝트는 외부 라이브러리를 사용합니다. 상세한 제3자 라이브러리 고지사항은 **[licenses/NOTICE](./licenses/NOTICE)** 파일을 참조해 주세요.

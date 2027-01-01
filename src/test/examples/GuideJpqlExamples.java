@@ -155,7 +155,7 @@ class GuideJpqlExamples {
     String keyword = name;
     String userInput = name;
     Integer price = 100;
-    String sort = "p.price, p.id";
+    String sort = "price,id";
 
     /** id 가 큰 것부터 넣어, 정렬에 고유 키가 없으면 id 순서가 어긋나게 한다 */
     @BeforeAll

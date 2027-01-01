@@ -1,4 +1,4 @@
-# s2-core — High-Performance Core Utility Toolkit (s2-util)
+# s2-core — Core Utility Toolkit (s2-util)
 
 🌐 **English** | [한국어](./README.ko.md)
 
@@ -12,16 +12,16 @@
 
 ## 📖 Overview
 
-The **s2-core** module is the foundational library of the `s2-util` project, providing high-performance core utility classes optimized for Java development. It leverages advanced technologies such as Method Handles for efficient reflection, **built-in optimized lightweight cache for zero-dependency caching (with optional Caffeine support)**, and adaptive thread factories for different Java versions. Core features include optimized data access/manipulation methods (`getValue()`, `setValue()`), string utilities, date/time handling, and type conversion.
+The **s2-core** module is the foundational library of the `s2-util` project, providing core utility classes. It leverages advanced technologies such as Method Handles for efficient reflection, **built-in optimized lightweight cache for zero-dependency caching (with optional Caffeine support)**, and adaptive thread factories for different Java versions. Core features include optimized data access/manipulation methods (`getValue()`, `setValue()`), string utilities, date/time handling, and type conversion.
 
 ---
 
 ## ✨ Key Features
 
-1. **High-Performance Reflection with Method Handles**
-   - Eliminates performance bottlenecks of standard Java reflection (`java.lang.reflect`)
-   - Cached MethodHandle calls can be inlined by the JIT
-   - Strategic caching of MethodHandles in ConcurrentHashMap for repeated access
+1. **Property Access with Method Handles**
+   - Reads and writes fields and getters/setters by name or path (`address.city`)
+   - How to reach a property is looked up once per class and kept as a MethodHandle, so no method is searched for on each call
+   - About 10-35ns per `getValue` and 35-65ns per `setValue` (measured on Java 17 and 21). Slower than calling the getter itself, so call it directly in loops that run millions of times
 
 2. **Intelligent Caching (Dual Mode)**
    - **Default**: Built-in `S2OptimisticCache` optimized for speed and simplicity (No external dependencies)
@@ -51,7 +51,7 @@ The **s2-core** module is the foundational library of the `s2-util` project, pro
    - **S2DateUtil**: Date/time parsing, formatting, timezone handling
 
 6. **Multi-Level Access Modes**
-   - **Public Mode**: Adheres to public contracts (Getter/Setter) with maximum performance
+   - **Public Mode**: Uses only public contracts (Getter/Setter)
    - **Private Mode**: Enables private member access when explicitly required
 
 ---
@@ -95,10 +95,10 @@ String firstRole = S2Util.getValue(user, "roles[0].name");
 S2Util.setValue(user, "address.city", "Seoul");
 ```
 
-#### High-Performance Reflection & Caching
+#### Property Access & Caching
 
 ```java
-// MethodHandle-based high-performance property access
+// Read a property by name (how to reach it is kept as a MethodHandle)
 Object value = S2Util.getValue(targetDto, "fieldName");
 
 // Zero-dependency built-in cache with automatic Caffeine acceleration when available

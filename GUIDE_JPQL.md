@@ -63,8 +63,8 @@ List<Product> products = S2Jpql.from(em)
     .bindClause("cond_price", price, "AND p.price >= :price")
         .bindParameter("price", price)
 
-    // Conditional order by
-    .bindOrderBy("sort", sort)
+    // Conditional order by (for a value from a request, pass the allowed names with their JPQL paths)
+    .bindOrderBy("sort", sort, Map.of("name", "p.name", "price", "p.price", "id", "p.id"))
 
     .build()
     .getResultList();
@@ -538,7 +538,6 @@ List<Product> results = S2Jpql.from(em)
 9. ✅ Put frequently used queries in reusable query-building methods
 
 10. ✅ Test pagination with boundary values
-    경계 값으로 페이징 테스트
 ```
 
 ---

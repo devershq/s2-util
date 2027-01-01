@@ -102,6 +102,7 @@ Prevent runtime errors caused by typos or field name mismatches. When using Gene
 pluginManagement {
     repositories {
         mavenCentral()
+        gradlePluginPortal()   // listing repositories drops the default (Gradle Plugin Portal), so list it too
     }
 }
 
@@ -349,9 +350,9 @@ class JoinController {
 
 [s2-core/README.md](./s2-core/README.md)
 
-The foundational library providing high-performance core utility classes. Features include:
+The foundational library with the core utility classes the other modules share. Features include:
 
-- **High-Performance Reflection**: Method Handle-based reflection with JIT optimization
+- **Property Access**: Read and write fields by name or path. How to reach a property is looked up once per class and kept as a MethodHandle
 - **Intelligent Caching**: Built-in optimized lightweight cache (concurrent-safe, zero-dependency) with optional Caffeine support for extreme high-concurrency environments
 - **Java Version-Adaptive Thread Factory**: Virtual Thread support (Java 21+) with platform thread fallback
 - **Optimized Data Access**: `getValue()` and `setValue()` with dot notation and bracket indexing support
@@ -370,7 +371,7 @@ A unified cross-platform validation library supporting both server and client wi
 - **Korea-specific Rules**: MPHONE_NO, TEL_NO, ZIP, BIZRNO, NWINO, JUMIN, PASSWORD_ANSWR
 - **Advanced Nested Object Support**: Dot notation (`user.address.street`) and bracket indexing (`items[0]`)
 - **Comprehensive i18n**: Message localization with `ko()`, `en()`, custom locales, and `S2ResourceBundle`
-- **Custom & Conditional Validation**: `CustomRule` interface and `when()`/`and()` conditional logic
+- **Custom & Conditional Validation**: lambda rules (`.rule((value, target) -> …)`) and `when()`/`and()` conditional logic
 - **Bean Validation Bridge**: annotations → browser rules (`S2BeanValidation`); S2 rules on top of the `@Valid` flow (`S2SpringValidator`)
 - **Spring Integration** (Optional): `S2BindValidator` with `BindingResult` for standard Spring error handling; `validateAll().toMap()` for REST
 
@@ -385,7 +386,7 @@ A Gradle build plugin for static source code analysis to validate `s2-validator`
 - **Static Analysis**: JavaParser AST parsing for accurate code analysis
 - **Compile-Time Field Validation**: Detects typos and non-existent fields before runtime
 - **Chaining Completeness Check (Dead Code Prevention)**: Detects missing terminal methods (`.validate()` / `.build()`) and fails the build immediately
-- **Multi-Project Support**: Scans all subprojects and modules
+- **Multi-Project Support**: Apply it to every module that uses a validator; DTOs are found in all modules
 - **Zero Configuration**: Automatically integrates with standard Gradle build tasks
 - **Smart Validation**: Skips validation for generic wildcards and incomplete type information
 - **Detailed Error Reporting**: Color-coded messages with file paths and line numbers

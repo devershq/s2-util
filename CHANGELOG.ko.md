@@ -18,6 +18,16 @@
 - s2-validator-plugin: 한 필드에 `.rule(…).when(…).rule(…)` 순서로 적으면 경고합니다. 조건은 그 필드의 규칙 전체에 걸려, 앞에 적은 규칙도 조건이 맞을 때만 실행됩니다(매뉴얼 3-2). 비교 대상 필드는 경로(`period.from`)와 행 규칙(`items[].end`)의 것도 검사합니다.
 - **`S2DateUtil.isValidDate(값, 패턴)` 은 값이 잘못되면 예외 대신 `false` 를 돌려줍니다.** 이전에는 예외를 던져 이름대로 `if` 에 쓸 수 없었습니다. 예외에 기대어 반환값을 보지 않던 코드는 이제 그냥 지나가므로, 셋째 인자에 `true` 를 주십시오. 패턴 자체가 잘못되면 지금처럼 `IllegalArgumentException` 입니다.
 - `S2DateUtil.parseToZonedDateTime` 은 지역 이름이 잘못되면(`"Asia/Soul"`) `DateTimeException` 을 던집니다. 이전에는 `null` 이라 일시가 잘못된 것과 구별할 수 없었습니다. 일시를 해석할 수 없으면 지금처럼 `null` 입니다.
+- **`MPHONE_NO`·`TEL_NO` 가 숫자만 적은 번호(`01012345678`, `0212345678`)도 받습니다.** 통과한 값에 하이픈이 없을 수 있으니 저장할 때 한 가지 모양으로 맞추십시오. 하이픈을 꼭 넣게 하려면 `REGEX` 를 쓰십시오(매뉴얼 3-1). `TEL_NO` 는 전국 대표번호(`1588-1234`)와 `0507-1234-5678` 같은 번호도 받고, 없는 지역번호(`099-999-9999`)는 거부합니다.
+- **쓰이지 않는 기준값을 준 규칙은 검증기를 만들 때 `IllegalArgumentException` 을 던집니다.** 기준값을 받지 않는 규칙에 값을 줬거나(`rule(EMAIL, "err.email")` — 메시지 키는 세 번째 인자) `JUMIN`·`BIZRNO` 에 `true`/`false` 가 아닌 값을 준 경우입니다. 이전에는 조용히 버렸습니다. `NESTED`·`EACH` 규칙에 단 메시지는 쓰이지 않는다고 WARN 로그로 알립니다.
+- **`s2.validator.js`: 애플리케이션이 `setCustomValidity` 로 건 오류가 남아 있으면 제출을 막습니다.** 이전에는 지우고 제출했습니다. 사용자가 그 칸을 고치면 사라지며, 다른 까닭으로 풀리는 오류는 `setCustomValidity('')` 로 지우십시오.
+- **`s2.validator.js`: 세 자리마다 쉼표를 넣은 수(`1,000,000`)를 숫자로 읽습니다**(`MIN_VALUE`·`MAX_VALUE` 와 `when` 의 숫자 비교). 이전에는 서버가 `@NumberFormat` 필드로 받는 금액을 브라우저가 막았습니다. 서버도 `when` 에서는 쉼표 수를 읽습니다. 서버의 `MIN_VALUE`·`MAX_VALUE` 는 지금처럼 문자열 `"1,000"` 을 거부하니, 브라우저에서도 막으려면 `NUMBER` 를 함께 쓰십시오.
+- `DATE` 는 `<input type="datetime-local">` 의 값(`2026-01-02T10:30`)도 받고, `JUMIN` 은 아직 오지 않은 생년월일(한국 날짜 기준)을 거부합니다. `INTERNATIONAL_TEL_NO` 는 숫자 사이의 공백·하이픈(`+82 10-1234-5678`)을 받습니다. 이전에는 자기 오류 문구에 적힌 예시도 거부했습니다. `PASSWORD_ANSWR` 의 문구에는 글자 수(10~80자)를 적었습니다.
+- **`S2Copier.from(…)` 에 목록·배열·문자열이나 빈 `Optional` 을 주면 `IllegalArgumentException` 을 던집니다.** 이전에는 모든 필드가 빈 객체가 나왔습니다. 목록은 요소마다 복사하십시오. 값이 든 `Optional` 은 안의 값을 복사합니다.
+- **`S2Copier` 로 같은 클래스의 새 객체를 만들면 필드에 저장된 값을 그대로 옮깁니다.** 이전에는 getter·setter 를 거쳐, 값을 가려서 돌려주는 getter(`010-****-5678`)가 있으면 가린 값이 복제본에 들어갔습니다. `final` 컬렉션 필드도 채우며, 복제가 2~3배 빨라졌습니다.
+- `S2Copier` 에서 같은 필드의 설정은 나중에 적은 것을 따릅니다. `deep()` 뒤의 `deepOnly(…)` 는 적은 필드만 깊게 복사하고(이전: 전부), `exclude("id").map("userId", "id")` 는 `id` 에 `userId` 를 넣습니다(이전: `null`). 있는 필드의 이름을 잘못 적은 것으로 보이는 설정은 WARN 로그로 한 번 알립니다.
+- `S2Copier` 의 깊은 복사는 세션이 닫힌 지연 로딩 목록을 만나면 `S2PropertyAccessException` 을 던집니다. 이전에는 빈 목록으로 복사해 자료가 없는 것처럼 보였습니다.
+- s2-validator-plugin: `build()` 로 끝나지 않은 하위 검증기(`rule(NESTED, S2Validator.builder()…)`)를 오류로 알립니다(실행하면 거부되는 코드). static import 한 `of`·`builder`·`check`·`bind` 도 검사하고, 해석하지 못한 파일은 빌드할 때마다 알립니다(이전에는 첫 빌드에서만).
 - **이번 버전은 `s2.validator.js` 가 바뀌었습니다.** 브라우저가 받아 둔 옛 파일을 계속 쓰지 않도록 내용 해시 주소를 켜거나 주소의 `?v=` 를 바꾸십시오(매뉴얼 6-2). 한 화면에서는 모두 같은 주소로 불러와야 합니다.
 
 ### 제거
@@ -29,12 +39,42 @@
 
 - **`S2Validator.of(target)…validate()` 의 반환값을 쓰지 않아도 Error Prone 이 `CheckReturnValue` 로 지적하지 않습니다.** 이 호출은 실패하면 예외를 던지거나 처리기에 오류를 넘기므로 반환값을 쓰지 않는 것이 맞습니다. `check(값, 라벨)…validate()` 도 같습니다. `validate()` 를 부르지 않은 체인과, `false` 만 돌려주는 `check(값)…validate()` 는 지금처럼 지적합니다. `of(target, false)` 는 예외를 던지지 않으니 반환값을 꼭 확인하십시오. 실행 동작은 그대로입니다.
 - `S2DateUtil.isValidDate`: 연·월·일이 다 있지 않은 패턴에서 없는 달·날이 통과하던 문제(`yyyy-MM` 의 `2024-13`, `MM-dd` 의 `02-30`).
+- **이름을 펼친 키로 담은 `Map`(폼 파라미터, `{"items[0].qty": "3"}`)에서 `items[].qty` 나 `items` 의 `MIN_SIZE`·`NESTED`·`EACH` 규칙이 실행되지 않던 문제.** 잘못된 값도 통과했습니다.
+- `messages.properties` 의 필드별 코드(`valid.err.required.joinForm.email`)에 `{0|은}` 을 쓰면 `th:errors` 화면이 500 오류가 나던 문제.
+- `s2.validator.js`:
+  - 이름이 `elements`·`matches`·`dataset` 인 입력칸이 있는 폼에서 검증이 빠지거나 늘 막히던 문제.
+  - 폼의 `submit` 처리기가 직접 보내고 `form.reset()` 하면 "필수 입력" 오류가 뜨고, 막힌 뒤의 `reset()` 은 오류를 지우지 않던 문제.
+  - 비밀번호를 고쳐 같아져도 확인 칸의 오류가 남던 문제. 종료일·조건부 규칙처럼 다른 칸을 보는 규칙이 모두 같습니다.
+  - `data-s2-live="blur"` 에서 나타난 오류 문구에 제출 버튼이 밀려 첫 클릭이 사라지던 문제.
+  - 폼의 `submit` 처리기에서 `validate()` 를 부르면 `setRenderer` 의 렌더러가 두 번 실행되던 문제.
+  - 규칙 JSON 이 깨지면 화면에 아무 표시 없이 제출만 막히던 문제. 이제 누른 버튼에 안내를 띄웁니다.
+  - 행을 가진 폼(`items[0].qty`)에서 목록의 개수 규칙이 실행되지 않던 문제.
+- `S2Copier`:
+  - 가변 인자 setter(`setTags(String... tags)`)가 있는 필드에서 예외가 나던 문제.
+  - 제네릭 상위 클래스의 필드(`Base<Long>` 의 `T id`)에 변환하지 않은 값을 넣어 나중에 `ClassCastException` 이 나던 문제.
+  - Hibernate 가 바이트코드를 강화한 엔티티(Quarkus 의 기본값)를 복제하면 복제본이 저장되지 않고, setter 없는 필드에 넣은 값도 저장되지 않던 문제. `S2Util.setValue` 도 같습니다.
+  - 목록을 상속한 객체(`class Page extends ArrayList`)에 더한 필드를 읽지 못하고 깊은 복사에서 잃던 문제. `S2Util.getValue` 도 같습니다.
+  - 인터페이스로 만든 프록시(Spring Data 프로젝션)를 `Map` 으로 복사하면 키가 `h` 하나뿐이던 문제.
+  - 자식 목록을 가진 트리가 50단계를 넘으면 깊은 복사가 실패하던 문제. 깊이 제한을 100에서 500으로 늘려 약 250단계까지 됩니다.
+- `S2DateUtil.dateFormat` 이 두 자리 연도로 시작하는 숫자를 네 자리 연도로 읽던 문제(`900105` → `9001-05-01`). 이제 받은 그대로 돌려줍니다.
+- 한국어 조사 `(으)로부터`·`(이)라고` 를 골라 주지 않던 문제.
+- `S2ResourceBundle.setDefaultBasename`·`setValidationBundle` 에 쉼표로 이어 적은 번들(`"messages/app,messages/common"`)을 찾지 못하던 문제.
+- `S2ThreadUtil.getCommonExecutor()`(Java 17): 닫힌 뒤에 낸 작업의 `get()` 이 끝나지 않던 문제. Java 21 이상과 같이 `RejectedExecutionException` 을 던집니다.
+- `S2Cache.getRealClass(X.class)` 가 `X` 가 아니라 `Class` 를 돌려주던 문제.
+- Javadoc 에 `@apiNote` 의 사용 예제 28곳이 통째로 빠져 있던 문제.
 - s2-validator-plugin: 행 규칙(`items[].price`)의 `when`/`and` 조건으로 행의 필드를 써도 빌드가 실패하지 않습니다. 이전에는 조건 필드를 DTO 에서만 찾아, 실행하면 잘 동작하는 검증기를 오류로 알렸습니다.
+- s2-validator-plugin: 그 밖에 잘 동작하는 코드를 오류로 알리던 문제.
+  - 이름이 같은 자체 클래스(`S2Validator`)의 메서드, `rule(…)`·`when(…)` 이라는 이름의 도우미 메서드
+  - 하위 검증기가 바깥 객체의 필드를 조건으로 쓰는데, 그 바깥 객체가 제네릭 부모·상위 타입·`Optional`·getter 로 하위 객체를 가진 경우
+  - 필드와 getter 의 타입이 다른 DTO, `Map` 을 구현한 DTO, Lombok `@Accessors(prefix = …)`
+  - `src/main/java` 에 소스를 만드는 `JavaExec` 태스크가 있으면 태스크 순환 오류가 나던 문제(README 에 설정 방법을 적음)
 - **문서 예제의 잘못을 고쳤습니다. 예제를 옮겨 쓴 코드가 있으면 확인하십시오.** 이제 빌드할 때 문서의 예제를 컴파일하고 실행해 확인합니다.
   - `GUIDE_COPIER` 6-3·6-4(수정 API): 요청 본문의 `id` 가 조회한 엔티티에 복사됐습니다. 보통은 저장할 때 오류가 나지만, `spring.jpa.open-in-view=false` 이고 트랜잭션 밖에서 저장하면 **본문의 `id` 가 가리키는 다른 행을 덮어씁니다.** `.exclude("id")` 를 넣으십시오.
   - 나이·비밀번호 확인 예제: `REQUIRED` 가 없어 빈 값이 통과했습니다. 람다·`EQUALS_FIELD` 는 값이 비면 실행되지 않습니다.
   - 화면 예제: 오류 뒤 다시 그린 폼에 규칙 JSON 이 없어 브라우저 검증이 꺼지거나, 컨텍스트 경로가 있으면 스크립트를 찾지 못했습니다.
   - 페이징 예제: 정렬에 고유한 키가 없어 페이지를 넘길 때 행이 빠지거나 겹칠 수 있었습니다.
+- 문서에 빠졌던 안내를 더했습니다: 제출 버튼 잠금, `form.submit()` 이 검증을 건너뜀, JSP 의 규칙 속성, 버튼에 단 htmx `hx-post`(매뉴얼 6장), `@InitBinder` 로 얹은 규칙이 실행되지 않는 경우(매뉴얼 2-C), 요청에서 온 정렬의 허용 목록(매뉴얼 7-1), 플러그인의 다중 모듈 설정과 끄는 방법(플러그인 README).
+- 문서의 `S2Copier` 성능 설명("리플렉션 프리 초고속")을 실측에 맞게 고쳤습니다. 필드 10개짜리 DTO 하나에 1µs 안팎이며 Spring `BeanUtils` 보다 느립니다.
 - 문서의 의존성 안내를 "선택 기능에 필요한 라이브러리" 표로 바꿨습니다. 이전의 `implementation` 코드는 모두 추가해야 하는 것처럼 보였고, 그대로 넣으면 Spring 버전이 섞여 앱이 뜨지 않을 수 있었습니다.
 - 문서(매뉴얼 3-1): 고르지 않은 목록이 `MIN_SIZE` 를 통과한다는 설명을 더했습니다(동작은 그대로).
 - 문서(매뉴얼 4-3): 사용자용 예외 문구 처리기 예제에 `S2ValidationException` 처리기를 더했습니다. 이전 예제만 쓰면 검증 문구("이름은 필수 입력 항목입니다.") 대신 일반 문구가 나갔습니다.

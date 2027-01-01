@@ -1,4 +1,4 @@
-# s2-core — 고성능 핵심 유틸리티 툴킷 (s2-util)
+# s2-core — 핵심 유틸리티 툴킷 (s2-util)
 
 🌐 [English](./README.md) | **한국어**
 
@@ -12,16 +12,16 @@
 
 ## 📖 개요 (Overview)
 
-**s2-core** 모듈은 Java 개발에 최적화된 고성능 핵심 유틸리티 클래스를 제공하는 `s2-util` 프로젝트의 기반 라이브러리입니다. 효율적인 리플렉션을 위한 Method Handles, **외부 의존성 없는 자체 고속 캐시(선택적 Caffeine 가속 지원)**, Java 버전에 적응하는 스레드 팩토리 등의 고급 기술을 활용합니다. 핵심 기능으로는 최적화된 데이터 접근/조작 메서드(`getValue()`, `setValue()`), 문자열 유틸리티, 날짜/시간 처리, 타입 변환 등이 있습니다.
+**s2-core** 모듈은 핵심 유틸리티 클래스를 제공하는 `s2-util` 프로젝트의 기반 라이브러리입니다. 효율적인 리플렉션을 위한 Method Handles, **외부 의존성 없는 자체 고속 캐시(선택적 Caffeine 가속 지원)**, Java 버전에 적응하는 스레드 팩토리 등의 고급 기술을 활용합니다. 핵심 기능으로는 최적화된 데이터 접근/조작 메서드(`getValue()`, `setValue()`), 문자열 유틸리티, 날짜/시간 처리, 타입 변환 등이 있습니다.
 
 ---
 
 ## ✨ 주요 기능 (Key Features)
 
-1. **Method Handles 기반 고성능 리플렉션**
-   - 표준 Java 리플렉션(`java.lang.reflect`)의 성능 병목 현상 제거
-   - JIT 컴파일러가 MethodHandle 호출을 네이티브에 준하는 성능으로 최적화
-   - 반복 접근을 위해 ConcurrentHashMap에 전략적 캐싱
+1. **Method Handles 기반 속성 접근**
+   - 필드와 getter·setter 를 이름이나 경로(`address.city`)로 읽고 쓰기
+   - 접근 방법은 클래스마다 한 번 찾아 MethodHandle 로 기억하므로, 호출할 때마다 메서드를 다시 찾지 않음
+   - 한 번에 `getValue` 10~35ns, `setValue` 35~65ns (Java 17·21 에서 잰 값). getter 를 직접 부르는 것보다는 느리므로 수백만 번 도는 반복문에서는 직접 호출
 
 2. **지능형 캐싱 (듀얼 모드)**
    - **기본 모드**: 속도와 단순성에 최적화된 내장 `S2OptimisticCache` (외부 의존성 없음)
@@ -51,7 +51,7 @@
    - **S2DateUtil**: 날짜/시간 파싱, 포맷팅, 타임존 처리
 
 6. **다단계 접근 모드**
-   - **Public 모드**: 최고 성능으로 공개 규약(Getter/Setter) 준수
+   - **Public 모드**: 공개 규약(Getter/Setter)만 사용
    - **Private 모드**: 명시적으로 필요한 경우 비공개 멤버 접근 허용
 
 ---
@@ -95,10 +95,10 @@ String firstRole = S2Util.getValue(user, "roles[0].name");
 S2Util.setValue(user, "address.city", "Seoul");
 ```
 
-#### 고성능 리플렉션 및 캐싱
+#### 속성 접근 및 캐싱
 
 ```java
-// MethodHandle 기반 고성능 프로퍼티 접근
+// 이름으로 속성 읽기 (접근 방법은 MethodHandle 로 기억)
 Object value = S2Util.getValue(targetDto, "fieldName");
 
 // 외부 의존성 없는 자체 고속 캐시 (Caffeine이 classpath에 있으면 자동 가속)
@@ -132,7 +132,7 @@ ExecutorService executor = S2ThreadUtil.getCommonExecutor();
 
 본 라이브러리는 **Apache License 2.0** 하에 제공됩니다. 사용자는 라이선스의 의무 사항(저작권 고지, 소스 코드 공개 범위 등)을 준수하는 조건 하에 자유롭게 사용, 수정 및 재배포가 가능합니다. 상세한 조건은 **[LICENSE](./LICENSE)** 파일을 반드시 확인해 주세요.
 
-- **저작권 2020 - 2026 devers2 (이승수, 대한민국 대전)**
+- **저작권 2020 - 2027 devers2 (이승수, 대한민국 대전)**
 - 문의: [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com)
 
 **제3자 라이브러리 고지:** 본 프로젝트는 외부 라이브러리를 사용합니다. 상세한 제3자 라이브러리 고지사항은 **[licenses/NOTICE](./licenses/NOTICE)** 파일을 참조해 주세요.

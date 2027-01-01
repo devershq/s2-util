@@ -102,6 +102,7 @@ dependencies {
 pluginManagement {
     repositories {
         mavenCentral()
+        gradlePluginPortal()   // 저장소를 적으면 기본값(Gradle Plugin Portal)이 없어지므로 함께 적습니다
     }
 }
 
@@ -349,9 +350,9 @@ class JoinController {
 
 [s2-core/README.ko.md](./s2-core/README.ko.md)
 
-고성능 핵심 유틸리티 클래스를 제공하는 기반 라이브러리입니다. 주요 기능:
+다른 모듈이 함께 쓰는 핵심 유틸리티 클래스를 담은 기반 라이브러리입니다. 주요 기능:
 
-- **고성능 리플렉션**: Method Handle 기반 리플렉션 (JIT 최적화)
+- **속성 접근**: 이름·경로로 필드를 읽고 쓰기. 접근 방법은 클래스마다 한 번 찾아 MethodHandle 로 기억
 - **지능형 캐싱**: 외부 의존성 없는 자체 고성능 동시성 경량 캐시 제공 (대규모 트래픽 환경을 위한 선택적 Caffeine 지원)
 - **자바 버전 적응형 스레드 팩토리**: 가상 스레드 지원 (Java 21+) 및 플랫폼 스레드 폴백
 - **최적화된 데이터 접근**: 점 표기법 및 대괄호 인덱싱 지원
@@ -370,7 +371,7 @@ class JoinController {
 - **한국 전용 규칙**: MPHONE_NO, TEL_NO, ZIP, BIZRNO, NWINO, JUMIN, PASSWORD_ANSWR
 - **고급 중첩 객체 지원**: 점 표기법 및 대괄호 인덱싱
 - **포괄적 i18n**: 로컬라이제이션 및 S2ResourceBundle 통합
-- **커스텀 및 조건부 검증**: CustomRule 인터페이스와 when()/and() 조건 로직
+- **커스텀 및 조건부 검증**: 람다 규칙(`.rule((value, target) -> …)`)과 when()/and() 조건 로직
 - **Bean Validation 연결**: 어노테이션 → 브라우저 규칙(`S2BeanValidation`), `@Valid` 흐름에 S2 규칙 얹기(`S2SpringValidator`)
 - **Spring 통합** (선택사항): BindingResult를 통한 표준 Spring 에러 처리, REST 용 `validateAll().toMap()`
 
@@ -385,7 +386,7 @@ class JoinController {
 - **정적 분석**: JavaParser AST 파싱으로 정확한 코드 분석
 - **컴파일 타임 필드 검증**: 런타임 이전에 오타와 존재하지 않는 필드 감지
 - **체이닝 완결성 검사 (죽은 코드 방지)**: 종단 메서드(`.validate()` / `.build()`) 누락으로 인한 미실행 코드 자동 감지 및 빌드 차단
-- **다중 프로젝트 지원**: 모든 서브프로젝트 및 모듈 스캔
+- **다중 프로젝트 지원**: 검증기를 쓰는 모듈마다 적용하며, DTO 는 모든 모듈에서 찾음
 - **설정 불필요**: 표준 Gradle 빌드 태스크 자동 통합
 - **스마트 검증**: 제네릭 와일드카드 및 불완전한 타입 정보는 검증 스킵
 - **상세 에러 보고**: 색상 코딩된 메시지와 파일 경로/줄 번호
@@ -414,7 +415,7 @@ s2-util 은 `주.부.수` 버전을 씁니다.
 
 본 라이브러리는 **Apache License 2.0** 하에 제공됩니다. 사용자는 라이선스의 의무 사항(저작권 고지, 소스 코드 공개 범위 등)을 준수하는 조건 하에 자유롭게 사용, 수정 및 재배포가 가능합니다. 상세한 조건은 **[LICENSE](./LICENSE)** 파일을 반드시 확인해 주세요.
 
-- **저작권 2020 - 2026 devers2 (이승수, 대한민국 대전)**
+- **저작권 2020 - 2027 devers2 (이승수, 대한민국 대전)**
 - 문의: [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com)
 
 **제3자 라이브러리 고지:** 본 프로젝트는 외부 라이브러리를 사용합니다. 상세한 제3자 라이브러리 고지사항은 **[licenses/NOTICE](./licenses/NOTICE)** 파일을 참조해 주세요.

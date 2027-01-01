@@ -508,7 +508,7 @@ public String signup(
 
 ### Asset Delivery
 
-- **Location:** `s2-validator.js` inside `s2-validator.jar`
+- **Location:** `s2.validator.js` inside `s2-validator.jar`
 - **Path:** `META-INF/resources/s2-util/js/s2.validator.js`
 - **Auto-binding:** Forms with `data-s2-rules` attribute are automatically monitored
 

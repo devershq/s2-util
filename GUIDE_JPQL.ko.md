@@ -61,8 +61,8 @@ List<Product> products = S2Jpql.from(em)
     .bindClause("cond_price", price, "AND p.price >= :price")
         .bindParameter("price", price)
 
-    // 조건부 ORDER BY
-    .bindOrderBy("sort", sort)
+    // 조건부 ORDER BY (요청에서 온 값이면 허용할 이름 → JPQL 경로를 함께 넘김)
+    .bindOrderBy("sort", sort, Map.of("name", "p.name", "price", "p.price", "id", "p.id"))
 
     .build()
     .getResultList();

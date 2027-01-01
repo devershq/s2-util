@@ -7,8 +7,8 @@ The following versions of this project are currently being supported with securi
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.0.x   | :white_check_mark: |
-| < 1.0   | :x:                |
+| 2.x (latest release) | :white_check_mark: |
+| < 2.0   | :x:                |
 
 ## Reporting a Vulnerability (보안 취약점 보고 방법)
 

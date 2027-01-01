@@ -76,7 +76,7 @@ Standard Bean Validation (Jakarta Validation / Hibernate Validator) is strong at
    - **Date**: DATE, DATE_AFTER, DATE_BEFORE
    - **Structure**: NESTED, EACH
    - **Text**: TEXT_INTACT, TEXT_COMBINE
-   - **Custom**: CustomRule for application-specific validation logic
+   - **Custom**: lambdas for application-specific validation logic (`.rule((value, target) -> …)`, server only)
 
 4. **Cross-Platform Validation**
    - Single configuration for server-side validation (Java)
@@ -166,6 +166,7 @@ You can optionally add the **`s2-validator-plugin`** Gradle plugin to perform AS
 pluginManagement {
     repositories {
         mavenCentral()
+        gradlePluginPortal()   // listing repositories drops the default (Gradle Plugin Portal), so list it too
     }
 }
 ```
@@ -626,21 +627,22 @@ When you add the optional **`s2-validator-plugin`** (see [Installation](#1-insta
   - Omitting `.build()` on `S2Validator.builder()` chains — validator is **never created**
   - Omitting `.validate()` on `S2Validator.check(...)` chains — check is **never performed**
 
-**Example — build fails immediately with clear error reporting:**
+**Example — build fails immediately with clear error reporting** (the plugin reports in Korean; here: line 42 uses a field
+`address` that `UserDTO` does not have, and the chain at line 28 never calls `.validate()`):
 
 ```
-> Task :compileJava FAILED
+> Task :checkS2Validators FAILED
 
 [S2Validator Field Check Error]
-❌ 1 file(s) contained invalid field names.
+❌ 1개 파일에서 잘못된 필드명이 발견되었습니다.
   📄 src/main/java/com/example/UserController.java
-    ⚠️  Line 42: 'address' (method: field) field not found in UserDTO
+    ⚠️  Line 42: 'address' (메서드: field) 필드가 UserDTO에 없습니다
 
 [S2Validator Chaining Error]
-🚫 1 file(s) contained 1 incomplete chaining error(s) (Dead Code).
-   Validation logic is NEVER executed unless properly terminated!
+🚫 1개 파일에서 종단 메서드 누락으로 인한 '죽은 코드(Dead Code)'가 1건 발견되었습니다.
+   체이닝이 완결되지 않으면 검증 로직이 실제로 실행되지 않습니다!
   📄 src/main/java/com/example/UserService.java
-    🚫 Line 28: S2Validator.of() chain does not end with .validate() (dead code)
+    🚫 Line 28: S2Validator.of() 체인이 .validate()로 끝나지 않았습니다 (죽은 코드)
 ```
 
 **Key behaviors:**
@@ -648,7 +650,7 @@ When you add the optional **`s2-validator-plugin`** (see [Installation](#1-insta
 - Zero configuration required — auto-activates on `compileJava`, `check`, and `bootRun` tasks
 - Supports class inheritance: checks fields declared in parent classes as well
 - Chaining completeness check: prevents dead validation code from reaching production
-- Works in multi-project builds
+- In a multi-module build, apply it to every module that uses a validator (DTOs are found in all modules)
 - Built against s2-validator 2.4.0 (every check on 2.0.0 or later, the field name check on 1.1.0 or later, rules added later are skipped); requires Java 17+, Gradle 8.0+
 
 For full plugin documentation, see the [`s2-validator-plugin` README](../s2-validator-plugin/README.md).

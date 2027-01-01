@@ -40,7 +40,7 @@
    - [7-1. Template-Based Dynamic JPQL](#7-1-template-based-dynamic-jpql)
    - [7-2. Pagination Support](#7-2-pagination-support)
    - [7-3. Security Architecture: SQL Injection Prevention](#7-3-security-architecture-sql-injection-prevention)
-8. [S2Copier: Zero-Reflection High-Performance Object Mapping](#8-s2copier-zero-reflection-high-performance-object-mapping)
+8. [S2Copier: Object Mapping](#8-s2copier-object-mapping)
    - [8-1. MethodHandle-Powered Mapping](#8-1-methodhandle-powered-mapping)
    - [8-2. Selective Updates & JPA Dirty Checking](#8-2-selective-updates--jpa-dirty-checking)
 9. [S2Core Toolkit: Essential Utilities](#9-s2core-toolkit-essential-utilities)
@@ -89,7 +89,7 @@ For minimal footprint, declare only the specific sub-modules your application re
 | **S2Validator**            | `io.github.devers2:s2-validator` | Automatically includes `s2-core` | Server-client synchronized validation engine  |
 | **S2BindValidator**        | `io.github.devers2:s2-validator` | Automatically includes `s2-core` | Seamless mapping to Spring `BindingResult`    |
 | **S2Jpql**                 | `io.github.devers2:s2-jpa`       | Automatically includes `s2-core` | Safe template-based dynamic query builder     |
-| **S2Copier**               | `io.github.devers2:s2-core`      | Zero external dependencies       | Fast reflection-free DTO/Entity object copy   |
+| **S2Copier**               | `io.github.devers2:s2-core`      | Zero external dependencies       | Object copy between DTOs, entities, maps      |
 | **S2Cache / S2ThreadUtil** | `io.github.devers2:s2-core`      | Zero external dependencies       | High-performance cache & virtual thread tools |
 
 ```groovy
@@ -125,6 +125,7 @@ dependencies {
 pluginManagement {
     repositories {
         mavenCentral()
+        gradlePluginPortal()   // listing repositories drops the default (Gradle Plugin Portal), so list it too
     }
 }
 ```
@@ -156,6 +157,8 @@ S2BindValidator.setValidationBundle("messages");
 .field("id", "User ID").rule(S2RuleType.REQUIRED, null, "err.required")
 ```
 
+Separate several bundles with commas (`"messages/app,messages/common"`). When more than one has the key, the first is used.
+
 ---
 
 ### 1-4. Spring Boot Auto-Configuration - [Optional]
@@ -180,6 +183,7 @@ s2:
   # messages_ko.properties
   valid.err.required={0|을} 꼭 입력하세요.
   ```
+  Errors shown by `th:errors` or `<form:errors>` can also be changed through Spring's per-field codes (`valid.err.required.joinForm.email`, `valid.err.required.email`). `{0|은}` works there too.
 - **Request language:** `S2BindValidator` reads `LocaleContextHolder`, so it follows Spring MVC's `LocaleResolver` (Accept-Language, cookie, session).
 - Lookup order: an explicit key (`.rule(type, value, key)`) in `MessageSource` → `bundle`, then the message set on the rule, then the built-in key (`valid.err.*`) in `MessageSource` → `bundle`, then the built-in message. So `valid.err.*` only changes the default text of rules without their own message.
 - The settings are the validator's global settings; they apply when the context starts and are reset when it closes. `@WebMvcTest` tests get them too. With several live contexts (the test context cache), message keys are looked up in each of them, the most recently created first.
@@ -324,6 +328,12 @@ String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result) { ..
 
 Messages use the request locale, and validation groups (hints) are ignored (use `when` conditions for role-specific rules). For the page's rules JSON use `adapter.getValidator().getRulesJson(locale)`.
 
+> [!WARNING]
+> Where Spring does not use `@InitBinder`, the S2 rules are **left out without any error**. Validate there in the controller yourself, with `JOIN_RULES.validateAll(form, locale)`.
+>
+> - The name in `@InitBinder("joinForm")` is the model name. For `@ModelAttribute("command") JoinForm` write `@InitBinder("command")`.
+> - For a list body (`@RequestBody List<@Valid JoinForm>`) Spring runs Bean Validation only.
+
 #### Collecting errors (`validateAll` — REST/JSON)
 
 `validate(target)` throws on the first error, while `validateAll` returns every error as an `S2ValidationResult`. `toMap()` has the same `{field: [messages]}` shape as the browser `s2.validator.js` returns, so it can be sent as is.
@@ -373,13 +383,16 @@ S2Validator.check(order.isPayable(), "Order")
 | **Basic Constraints**  | `REQUIRED`, `ASSERT_TRUE`, `ASSERT_FALSE`, `EQUALS_FIELD`                             |
 | **Length & Bounds**    | `LENGTH`, `MIN_LENGTH`, `MAX_LENGTH`, `MIN_BYTE`, `MAX_BYTE`, `MIN_SIZE`/`MAX_SIZE` (count)                          |
 | **Numeric Checks**     | `NUMBER`, `MIN_VALUE`, `MAX_VALUE`                                                    |
-| **Format Validation**  | `EMAIL`, `INTERNATIONAL_TEL_NO`, `PASSWORD`, `REGEX`                                  |
+| **Format Validation**  | `EMAIL`, `LOGIN_ID`, `INTERNATIONAL_TEL_NO`, `PASSWORD`, `REGEX`                      |
 | **Region-Specific** 🇰🇷 | `TEL_NO`, `MPHONE_NO`, `ZIP`, `BIZRNO`, `JUMIN`, `NWINO`, `PASSWORD_ANSWR`            |
 | **Date & Time**        | `DATE`, `DATE_AFTER`, `DATE_BEFORE`                                                   |
 | **Text & Content**     | `TEXT_INTACT`, `TEXT_COMBINE`, `EACH`, `NESTED`                                       |
 
 #### Key Security & Formatting Rules
 
+- **Criterion values**:
+  - A value given to a rule that takes none (`.rule(S2RuleType.EMAIL, "err.email")`) throws `IllegalArgumentException` when the validator is built. The message key is the third argument: `.rule(S2RuleType.EMAIL, null, "err.email")`.
+  - `JUMIN` and `BIZRNO` take only `true` or `false`.
 - **`ASSERT_TRUE` / `ASSERT_FALSE` (checkboxes and consent)**:
   - Empty values (an unchecked checkbox is not submitted) are judged too, so `ASSERT_TRUE` alone is enough for a required consent checkbox.
   - Adding `REQUIRED` as well produces two messages (required + must be checked) when unchecked.
@@ -394,6 +407,14 @@ S2Validator.check(order.isPayable(), "Order")
   - Length, byte, numeric, format and date rules are judged per element and every element must pass (empty elements are skipped). `String[]` parameter maps are validated as is.
   - `REQUIRED` passes only if at least one element is not empty (`["", " "]` is empty).
   - Check the count with `MIN_SIZE`/`MAX_SIZE` (e.g. pick 2 to 5 interests). A single value counts as one. Choosing nothing is an empty value and passes `MIN_SIZE`, so add `REQUIRED` when a choice is mandatory.
+  - In a form with rows (`items[0].qty`, `items[1].qty`), `field("items").rule(MIN_SIZE, 1)` counts the rows. With no row at all the browser treats the field as one that is not on the page and skips it, and the server judges it.
+- **Form parameter `Map`**:
+  - A `Map` with flattened keys (`{"items[0].qty": "3", "address.zip": "01234"}`) is validated like a nested one: `items[].qty`, `address.zip`, and `REQUIRED`, `MIN_SIZE`, `MAX_SIZE`, `NESTED` and `EACH`.
+- **`MIN_VALUE` / `MAX_VALUE` (numeric range)**:
+  - The browser also reads a value with a comma every three digits (`1,000,000`) as a number. On the server a `@NumberFormat(pattern = "#,###")` field already holds a number, so both give the same answer.
+  - If the field is a string on the server, `"1,000"` is not a number and is rejected. To stop commas in the browser too, add `NUMBER`.
+- **`DATE` (date format)**:
+  - Accepts `yyyyMMdd`, `yyyy-MM-dd`, `yyyy.MM.dd` and what `<input type="datetime-local">` sends (`2026-01-02T10:30`), and rejects days that do not exist (`2026-02-30`).
 - **`DATE_AFTER` / `DATE_BEFORE` (date comparison)**:
   - `LocalDate`, `LocalDateTime`, `ZonedDateTime`, `OffsetDateTime`, `Instant`, `java.util.Date`, `java.sql.Date`, `Timestamp` and strings can be compared with each other. A date without time is midnight; zoned values use the system time zone.
   - Strings accept `yyyyMMdd` (optional `-`/`.` separators) with an optional time (`T` or a space, then `HH:mm[:ss]`), so `<input type="datetime-local">` values are compared too.
@@ -408,8 +429,13 @@ S2Validator.check(order.isPayable(), "Order")
         .rule(S2RuleType.REGEX, "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&])[A-Za-z\\d@$!%*?&]{8,}$")
         .en("Password must include uppercase, lowercase, numbers, and special characters.");
     ```
+- **`MPHONE_NO` (mobile) / `TEL_NO` (phone number)**:
+  - Accept numbers with hyphens (`010-1234-5678`, `02-123-4567`) and digits only (`01012345678`, `021234567`). A value that passed may have hyphens or not, so store the numbers in one form.
+    To require hyphens use `REGEX`: `.rule(S2RuleType.REGEX, "^01[016789]-\\d{3,4}-\\d{4}$")`.
+  - `TEL_NO` accepts the area codes in use (02, 031-033, 041-044, 051-055, 061-064), mobile numbers, service numbers (030, 050, 060, 070, 080 and `0507-1234-5678`) and nationwide numbers (`1588-1234`). It rejects area codes that do not exist (`099-…`) and special numbers such as `114`.
+- **`PASSWORD_ANSWR` (password recovery answer)**: 10 to 80 characters of Korean or English letters, digits and spaces. To accept shorter answers use `REGEX` or `MIN_LENGTH`.
 - **`JUMIN` (Resident Registration Number)**:
-  - **Default (`.rule(S2RuleType.JUMIN)`)**: Validates 13 digits (hyphen allowed), a real calendar birth date (leap years, month/day validity), and the gender code (1–8, 9, 0). The check digit (last digit) is not verified.
+  - **Default (`.rule(S2RuleType.JUMIN)`)**: Validates 13 digits (hyphen allowed), a real calendar birth date (leap years, month/day validity, not later than today in Korea), and the gender code (1–8, 9, 0). The check digit (last digit) is not verified.
   - **Checksum (`.rule(S2RuleType.JUMIN, true)`)**: Additionally verifies the legacy Modulo 11 check digit for people born before October 2020.
   - **Why checksum is off by default**: Since October 2020, any newly issued or changed number gets random suffix digits regardless of birth date. A number cannot reveal when it was issued, so the check digit would reject valid numbers of people born earlier who were reissued a number.
 - **`BIZRNO` (Business Registration Number)**:
@@ -458,7 +484,7 @@ S2Validator.<PaymentDTO>builder()
 |---|---|
 | `EQ` (default) | Equal. For a checkbox group, it contains the value. A numeric value compares by magnitude (`1` = `"1.0"`), a string as text (`"01"` ≠ `"1"`), and a boolean also accepts what a checkbox sends (`on`, `1`, ...). `when(field, null)` and `when(field, "")` mean empty |
 | `NE` | Not equal (the negation of `EQ`, so an empty value also satisfies it) |
-| `GT` `GTE` `LT` `LTE` | Numeric comparison. Only plain numbers count, as with `MIN_VALUE`; empty or non-numeric values such as `"1,000"` do not satisfy it |
+| `GT` `GTE` `LT` `LTE` | Numeric comparison. Reads plain numbers and numbers with a comma every three digits (`"1,000,000"`); empty or non-numeric values do not satisfy it |
 | `IN` / `NOT_IN` | Equal to one of the listed values (collection or array) / to none of them. A checkbox group satisfies `IN` if it contains any |
 | `EMPTY` / `NOT_EMPTY` | Empty / present. Blank strings and unchecked groups are empty. A boolean `false` is not, so write `when(field, false)` |
 
@@ -557,7 +583,7 @@ Paired slash notations (such as `이/가`) often lead to typos and pairing error
 .field("role", "총괄").rule(S2RuleType.REQUIRED).ko("{0|으로} 배정할 참여자를 선택해주세요.") // -> "총괄로 배정할 참여자를 선택해주세요."
 ```
 
-Supported postpositions (give one, its pair is chosen automatically): 은/는, 이/가, 을/를, 과/와, (으)로, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)랑.
+Supported postpositions (give one, its pair is chosen automatically): 은/는, 이/가, 을/를, 과/와, (으)로, (으)로부터, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)라고, (이)랑.
 Write "이에요/예요" as `{0|이에}요` (한마디 → 한마디예요, 멍석 → 멍석이에요). A digit is judged by how it is read (3은, 2는); any other character that is not Hangul gets both forms (`ABC은(는)`).
 
 ### 4-3. User-facing Exception Messages (`S2Localizable`)
@@ -587,7 +613,7 @@ ResponseEntity<String> handle(S2ValidationException e) {
 
 - Without a separate `S2ValidationException` handler the user gets the generic message instead of the validation message.
   The language of a validation message is fixed when validating, so pass the request locale: `validate(locale)`.
-- Lookup: the application bundle (`S2ResourceBundle.setDefaultBasename`, to override any text), then the key's bundle;
+- Lookup: the application bundle (`S2ResourceBundle.setDefaultBasename`, to override any text; separate several with commas), then the key's bundle;
   `_ko_KR`, `_ko`, then the base file. It **never falls back to the server's default locale**, so an English request gets
   English even on a Korean server (unlike `ResourceBundle.getBundle`). Files are read as UTF-8 and cached.
 - Keys go only on failures a user can act on (retry, another file, a smaller file). Others get the generic
@@ -844,6 +870,12 @@ public String signupPage(Model model) {
 <script type="module" th:src="@{/s2-util/js/s2.validator.js}"></script>
 ```
 
+In JSP write the rules with `<c:out>`. Written as is (`data-s2-rules='${rules}'`), an apostrophe in a message ends the attribute there and the form is never submitted.
+
+```jsp
+<form id="signupForm" method="post" data-s2-rules="<c:out value='${rules}'/>">
+```
+
 #### 4. Validate on Server (POST)
 
 ```java
@@ -866,6 +898,16 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   - Use the **same URL** everywhere on a page. The browser treats different URLs as different modules, and validation runs twice. Replace the `import … from '/s2-util/js/s2.validator.js'` lines in this document with that URL too (in Thymeleaf, `import { S2Validator } from [[@{/s2-util/js/s2.validator.js}]];` inside `<script type="module" th:inline="javascript">`).
 - **Zero Frontend Dependencies**: Vanilla ES6 JavaScript without requiring external libraries (No jQuery/React/Vue lock-in).
 - **Auto-binding**: Automatically observes forms marked with `data-s2-rules` and handles validation on submit and real-time input.
+  - An error shown on a field that looks at another one (a password confirmation, an end date) also goes away as soon as editing that other field settles it. `form.reset()` clears the errors of the last validation too.
+  - If the rules cannot be read (broken JSON), the form is not submitted, the clicked button says "The form could not be checked, so it was not submitted.", and the reason is in the console.
+- **Submit from a script with `form.requestSubmit()`**: for `form.submit()` and jQuery's `$('#f').submit()` the browser fires no `submit` event, so the form is sent without validation (the same goes for HTML `required`).
+- **Disabling the button against double clicks**: a `submit` handler on the form runs before the validation, so a button disabled right away stays disabled when the validation stops the form. Disable it after the validation:
+  ```javascript
+  form.addEventListener('submit', (e) => {
+      setTimeout(() => { if (!e.defaultPrevented) button.disabled = true; }); // not when the validation stopped it
+  });
+  ```
+- **Errors the application finds (a taken user name)**: `input.setCustomValidity('This name is taken.')` shows the error together with those of the rules and stops the submission. It goes away when the user edits that input or you call `setCustomValidity('')`.
 - **Submitting without validation (`formnovalidate`)**: if the clicked submit button has `formnovalidate`, the form is submitted without validation (same as HTML). Use it for buttons that only send the input to the server to re-render the form, such as step navigation or adding a row: `<button type="submit" name="action" value="add" formnovalidate>`.
 - **Which values are validated**: the values the browser would submit.
   - Disabled inputs (also inside a disabled `fieldset`) are not submitted. If every input of a name is disabled, the field is treated like one that is not on the page: its rules, `REQUIRED` included, are skipped, and conditions and cross-field rules see no value. The server cannot know that the input was disabled and still validates the field, so give the rule a matching `when(...)` condition.
@@ -894,10 +936,13 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   Code that sends the form from its own `submit` event (jQuery `$(form).on('submit', …)`, htmx `hx-post`) runs before the automatic validation, so it sends invalid input too. Validate as above at the top of that handler; for htmx, stop the request in the event fired just before it:
   ```javascript
   document.body.addEventListener('htmx:beforeRequest', (e) => {
-      const form = e.detail.elt;
-      if (form.matches('form[data-s2-rules]') && Object.keys(S2Validator.validate(form)).length > 0) e.preventDefault();
+      const { elt, requestConfig } = e.detail;
+      const button = requestConfig.triggeringEvent?.submitter ?? elt;
+      const form = elt.matches('form, button') && elt.closest('form[data-s2-rules]'); // hx-post on the form or on a button in it
+      if (form && !button.formNoValidate && Object.keys(S2Validator.validate(form)).length > 0) e.preventDefault();
   });
   ```
+  Give a button in the form that does something other than saving (loading a list, for example) `formnovalidate`.
 - **Auto-Fallback for Hidden Fields**:
   If no `{fieldName}_error` proxy is found and no element of the field can show a tooltip (`type="hidden"`, `readonly`, `visibility:hidden`, or inside a `display:none` container or a closed `<details>`, such as a closed tab or accordion), S2Validator creates one temporary 1px transparent anchor so the browser can display a native tooltip instead of failing silently. The anchor is placed right after the hidden field, or after the outermost non-rendered container so that it is itself rendered. Radio/checkbox groups get one anchor per field. The anchor carries the message as `aria-label`, has no `name` (never submitted), and is removed on the next validation or user interaction. This applies to wildcard row fields (`items[].x`) as well.
 
@@ -926,7 +971,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   ```
 
 - **Live validation (`data-s2-live`, `setLiveMode`)**:
-  By default forms are validated on submit only. Add `data-s2-live="blur"` (validate when a field loses focus; a field with an error clears as soon as it is fixed) or `"input"` (on every input) to a form, or set the global default with `S2Validator.setLiveMode('blur')`. Live validation never moves focus or pops up bubbles: with a renderer it updates just that field through `showField`/`clearField`; with the native UI it only sets the field's validity (for `:invalid`/`:user-invalid` CSS) and the bubble appears on submit. Combine it with `classRenderer()` to show messages next to the fields right away. Submit still validates every field.
+  By default forms are validated on submit only. Add `data-s2-live="blur"` (validate when a field loses focus; a field with an error clears as soon as it is fixed) or `"input"` (on every input) to a form, or set the global default with `S2Validator.setLiveMode('blur')`. Live validation never moves focus or pops up bubbles: with a renderer it updates just that field through `showField`/`clearField`; with the native UI it only sets the field's validity (for `:invalid`/`:user-invalid` CSS) and the bubble appears on submit. Combine it with `classRenderer()` to show messages next to the fields right away. A check caused by pressing the mouse elsewhere runs after the button is released, so a message that appears does not push a button away from the click. Submit still validates every field.
   ```html
   <form th:data-s2-rules="${rules}" data-s2-live="blur"> ... </form>
   ```
@@ -961,11 +1006,12 @@ return S2Jpql.from(em).type(Product.class).query(jpql)
         .bindParameter("name", name, LikeMode.ANYWHERE)
     .bindClause("cond_price", price, "AND p.price >= :price")
         .bindParameter("price", price)
-    .bindOrderBy("sort", sort)
+    .bindOrderBy("sort", sort, Map.of("name", "p.name", "price", "p.price", "id", "p.id"))
     .build().getResultList();
 ```
 
-A `bindClause` key that is not in the template throws `IllegalArgumentException`, so the query never runs without that condition.
+- A `bindClause` key that is not in the template throws `IllegalArgumentException`, so the query never runs without that condition.
+- When the sort comes from a request, **pass the allowed names with their JPQL paths** as above (other names are ignored). `bindOrderBy("sort", sort)` checks the form only, so a user could sort by any field, such as a password hash, and infer its values.
 
 ### 7-2. Pagination Support
 
@@ -1006,14 +1052,16 @@ S2Jpql.from(em).type(Product.class).query(jpql)
 
 ---
 
-## 8. S2Copier: Zero-Reflection High-Performance Object Mapping
+## 8. S2Copier: Object Mapping
 
-Achieves maximum throughput between Entities and DTOs using cached `MethodHandle` call sites instead of standard slow Java reflection.
+Copies between DTOs, entities, maps and records in one line. How to reach a property is looked up once per class and kept as a `MethodHandle`.
+One DTO with 10 fields takes about 1µs, slower than Spring's `BeanUtils.copyProperties` (about 0.2µs; measured on Java 17 and 21). In a loop that moves hundreds of
+thousands of objects, call the setters yourself. Details: [GUIDE_COPIER.md](./GUIDE_COPIER.md).
 
 ### 8-1. MethodHandle-Powered Mapping
 
 ```java
-// Fast property copy without reflection overhead
+// Copy the properties with the same name
 UserDTO dto = S2Copier.from(userEntity).to(UserDTO.class);
 ```
 
@@ -1055,7 +1103,8 @@ A missing property or a `null` along the path yields `null` (or the default valu
 - **Enterprise Mode (Caffeine)**: Seamlessly enables **Caffeine W-TinyLFU** when present on the classpath.
 - **Verification**: Check active cache engine via `S2Cache.isCaffeineEnabled()`.
 - **Your own caches**: `S2Cache.resolve(name, key, KeyType.class, ValueType.class, maxSize, expiryMs, loader)` with a fixed
-  constant `name`. `S2Cache.invalidate(name)` drops that cache and `S2Cache.invalidate(name, key)` a single key at once
+  constant `name`. **An empty result (`Optional.empty()`, an empty list) is remembered too**, so give an expiry to a value that
+  may appear later, or call `invalidate` when it is created. `S2Cache.invalidate(name)` drops that cache and `S2Cache.invalidate(name, key)` a single key at once
   (when the source was edited). Also call `invalidate(name)` when the
   application context stops (`@PreDestroy`): after a hot restart (Spring Boot DevTools, redeploy) a cache whose value
   type is a JDK class such as `List` would otherwise hand objects of the old class loader to the new code.
@@ -1092,7 +1141,7 @@ On Java 21+, even `newExecutor(1)` does not promise to run tasks in the order th
 - The common executor is shared by the whole application. Do not close it yourself (try-with-resources included).
 - A task running in the common executor **must not wait for another task submitted to it** (`join()`, `get()`). On Java 17 it has only as many threads as cores until its queue fills, so once every thread is waiting, nothing ever runs again. Java 21+ behaves the same when a concurrency cap is set.
   Submit the subtasks you wait for to a separate executor from `newExecutor(n)`. Passing the common executor to an `HttpClient` (`executor(...)`) and calling `send()` from a common-executor task is the same case: the responses are handled in that executor.
-- The Java 17 common executor runs tasks on the submitting thread when its queue is full. Memory stays safe but the submitter slows down, and tasks submitted after shutdown are silently discarded.
+- The Java 17 common executor runs tasks on the submitting thread when its queue is full. Memory stays safe but the submitter slows down, and tasks submitted after shutdown are rejected with a `RejectedExecutionException`.
 
 **Redeploying without restarting the JVM (a WAR on Tomcat, etc.)**
 
@@ -1135,7 +1184,7 @@ Object relaxed = S2JsonUtil.parse(text, Feature.ALLOW_JAVA_COMMENTS, Feature.ALL
   ```java
   Map<String, Object> config = S2JsonUtil.parseObject("{ name: 'Hong', // name\n retry: 0x3, }", Feature.JSON5);
   ```
-- **Failures are always `S2JsonException`**, never `null` or broken JSON; parse errors carry the character position and mapping errors the path (`$.items[1].qty`).
+- **JSON that is broken or cannot be mapped throws `S2JsonException`** (passing `null` instead of text is an error of the calling code: `IllegalArgumentException`). You never get `null` or broken JSON; parse errors carry the character position and mapping errors the path (`$.items[1].qty`).
 - Trailing content, nesting deeper than 512, numbers longer than 1,000 characters, circular references, NaN/Infinity (without `ALLOW_NON_NUMERIC_NUMBERS`), lossy number conversions (3.7 → `int`) and unsupported JDK types are rejected. So is an object that inherits state from a JDK class, such as your own exception, because that state (its message, for example) cannot be written; pass a DTO or a `Map`.
 - The supported types (strings, numbers, booleans, enums, `java.time`, `Date`, `UUID`, `URI`, `Locale`, `Optional`, arrays, collections, maps, records, POJOs/DTOs/VOs) are listed in the class Javadoc. Unknown JSON properties are ignored when mapping.
 - **Generics:** a type variable such as `T data` is resolved from a superclass that binds it (`class UserPage extends Page<User>`) or from a `Page<User>` field or record component. A value for an unbound type variable (`fromJson(json, Page.class)`) fails with `S2JsonException`; a `Page<?>` field keeps the parsed values (maps and so on).

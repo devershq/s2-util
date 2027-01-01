@@ -30,7 +30,8 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
    - Only a warning when the sources cannot show every field: a superclass without source, or a path through an interface or
      abstract class whose implementation may have the field
    - Properties with only a getter (`getFullName()`, `isAdult()`, `code()`) count as fields, as at runtime
-   - Reads the newest Java syntax its bundled JavaParser supports (Java 25 in 2.2.0); warns when a file that uses S2Validator cannot be parsed
+   - Reads the newest Java syntax its bundled JavaParser supports (Java 26 in 2.4.0). A file that uses S2Validator but cannot
+     be parsed (e.g. an `enum` declared inside a method) is not checked, and every build warns until it can be
    - Paths: `address.city`, `items[0].name` and `products[].price` are checked part by part, following the declared
      types into nested objects and the elements of arrays, collections (`List`, `Set`, ...) and map values (stops where
      the sources cannot tell the type: `Map`, type variables, JDK types)
@@ -41,15 +42,16 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
      runtime (parameters, method results, `"a" + i`) and constants of classes without source are skipped
 
 3. **Multi-Project Support**
-   - Scans all subprojects within the root Gradle project
-   - Finds DTO classes across multiple modules
-   - Unified validation across complex multi-module builds
+   - Checks the sources of the module it is applied to, so **apply it to every module** that uses a validator
+     ([Multi-module builds](#multi-module-builds)). Applied to the root only, it does not check the subprojects
+   - Finds DTO classes in every module of the build
 
 4. **Zero Configuration Required**
    - Automatically applies validation during standard Gradle build tasks
    - Executes before `compileJava` task: Prevents compilation of invalid code
    - Integrates with `check` task for CI/CD pipelines
-   - Supports `bootRun` and other JavaExec tasks
+   - Tasks that run the application, such as `bootRun` and `run`, compile first, so the check runs before them too
+   - How to turn it off, and what to do when a task generates sources: [Task configuration](#task-configuration)
 
 5. **Incremental Build & Build Cache**
    - Scans each project's `src/main/java` (extra source folders added to sourceSets and generated code are not checked)
@@ -87,18 +89,23 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
      expression, or is stored in a field is not reported
    - Reports offending file, line number, starter method, and expected terminal method
    - Build fails immediately: Prevents dead code from reaching production
+   - Statically imported `of(...)`, `builder()` and `check(...)` are checked too; a class of the project with the same name
+     (`common.S2Validator`) is not
 
 10. **Rule Criterion and Condition Value Check**
    - Checks that criteria written as literals fit the rule, catching them at compile time without per-rule methods
    - Fails the build: `.rule(MAX_LENGTH, "abc")`/`10.5`, `.rule(MIN_VALUE, "19살")`, a missing criterion
-     (`.rule(MAX_LENGTH)`), an invalid `REGEX`, a date instead of a field name for `DATE_AFTER`/`DATE_BEFORE`, a string for
-     `NESTED`/`EACH`, `when(field, GT, "abc")`, a non-list for `IN`, `when(field, List.of(...))` (use `IN`), a value for `EMPTY`
-   - Also fails what the runtime gets **silently wrong**: a value for a rule that takes none (`.rule(EMAIL, "...")` is
-     ignored; `null` for a message key is fine), and a `JUMIN`/`BIZRNO` value other than true/false (treated as off)
+     (`.rule(MAX_LENGTH)`), an invalid `REGEX`, a date instead of a field name for `DATE_AFTER`/`DATE_BEFORE`, a string or a
+     sub-validator that does not end with `build()` for `NESTED`/`EACH`, `when(field, GT, "abc")`, a non-list for `IN`,
+     `when(field, List.of(...))` (use `IN`), a value for `EMPTY`, a value for a rule that takes none (`.rule(EMAIL, "...")`;
+     `null` for a message key is fine), and a `JUMIN`/`BIZRNO` value other than true/false — the runtime rejects all of them
    - Warning: the comparison field of `EQUALS_FIELD`/`DATE_AFTER`/`DATE_BEFORE` (paths such as `period.from` included) is
      not in the DTO (a NESTED/EACH sub-validator may refer to an outer field, so this is only a warning)
-   - Warning: a `when`/`and` condition field is missing from a DTO that is used as a field type of another DTO (it can be a
-     sub-validator target) — on a top-level DTO a condition-field typo still fails the build
+   - Warning: a `when`/`and` condition field is missing from a DTO that another DTO holds (it can be a sub-validator target)
+     — on a top-level DTO a condition-field typo still fails the build. Held DTOs are field types, elements of lists, maps
+     and `Optional`, type arguments such as `Item` in `BulkRequest<Item>`, and classes whose supertype is a field type
+   - Warning: a regular expression character property unknown to the JDK that runs the check (`\p{IsEmoji}` needs JDK 21)
+     — the JDK that runs the application may know it
    - The condition and comparison fields of a row rule (`items[].end`) are looked up in the row and in the DTO, as at runtime
    - Warning: a field has `.rule(...)`, then `.when(...)`, then another `.rule(...)` — the condition applies to every rule
      of the field, so the earlier rule runs only when the condition holds too. Put a rule that must always run in a
@@ -115,6 +122,7 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
 pluginManagement {
     repositories {
         mavenCentral()
+        gradlePluginPortal()   // listing repositories drops the default (Gradle Plugin Portal), so list it too
     }
 }
 ```
@@ -126,6 +134,37 @@ plugins {
     id 'io.github.devers2.validator' version '2.4.0'
 }
 ```
+
+### Multi-module builds
+
+Apply the plugin to every module that uses a validator. To do that from the root:
+
+```groovy
+// root build.gradle
+plugins {
+    id 'io.github.devers2.validator' version '2.4.0' apply false
+}
+
+subprojects {
+    plugins.withId('java') {
+        apply plugin: 'io.github.devers2.validator'
+    }
+}
+```
+
+### Task configuration
+
+```groovy
+tasks.named('checkS2Validators') {
+    // Turn the check off
+    enabled = false
+
+    // Or: a task generates sources into src/main/java, so check after it
+    dependsOn 'generateSources'
+}
+```
+
+The check reads `src/main/java` in every module of the build. When a task generates sources there and `dependsOn` is missing, Gradle stops the build with an implicit dependency error ("uses this output of task … without declaring an explicit or implicit dependency"), even if the task is in another module. Generating into `build/` needs none of this.
 
 ---
 
@@ -148,7 +187,7 @@ The plugin does not depend on the s2-validator library (it reads your source cod
 
 This library is provided under the **Apache License 2.0**. You are free to use, modify, and distribute this software, provided that you comply with the obligations of the license (such as copyright notice and source code disclosure requirements). For detailed terms and conditions, please refer to the **[LICENSE](./LICENSE)** file.
 
-- **Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)**
+- **Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)**
 - Contact: [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com)
 
 **Third-party Notice:** This project uses external libraries. For detailed third-party license notices, please refer to the **[licenses/NOTICE](./licenses/NOTICE)** file.

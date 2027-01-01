@@ -76,7 +76,7 @@
    - **날짜**: DATE, DATE_AFTER, DATE_BEFORE
    - **구조**: NESTED, EACH
    - **텍스트**: TEXT_INTACT, TEXT_COMBINE
-   - **커스텀**: 애플리케이션 특화 검증 로직을 위한 CustomRule
+   - **커스텀**: 애플리케이션 특화 검증 로직은 람다로 작성(`.rule((value, target) -> …)`, 서버 전용)
 
 4. **크로스 플랫폼 검증 (Cross-Platform Validation)**
    - 서버 측 검증(Java)을 위한 단일 설정
@@ -166,6 +166,7 @@ dependencies {
 pluginManagement {
     repositories {
         mavenCentral()
+        gradlePluginPortal()   // 저장소를 적으면 기본값(Gradle Plugin Portal)이 없어지므로 함께 적습니다
     }
 }
 ```
@@ -629,7 +630,7 @@ public class MemberController {
 **예시 — 빌드가 즉시 실패하며 명확한 에러를 표시:**
 
 ```
-> Task :compileJava FAILED
+> Task :checkS2Validators FAILED
 
 [S2Validator Field Check Error]
 ❌ 1개 파일에서 잘못된 필드명이 발견되었습니다.
@@ -648,7 +649,7 @@ public class MemberController {
 - 별도 설정 없음 — `compileJava`, `check`, `bootRun` 태스크 실행 시 자동으로 동작
 - 클래스 상속 지원: 부모 클래스에 선언된 필드도 함께 검사
 - 체이닝 완결성 자동 검사: 누락된 검증 코드가 배포되는 것을 원천 차단
-- 멀티 프로젝트 빌드 환경에서도 동작
+- 다중 모듈 빌드에서는 검증기를 쓰는 모듈마다 적용(DTO 는 모든 모듈에서 찾음)
 - s2-validator 2.4.0 기준으로 만든 플러그인(2.0.0 이상에서 모든 검사, 1.1.0 이상에서 필드 이름 검사, 이후 추가된 규칙은 건너뜀), Java 17+, Gradle 8.0+ 필요
 
 플러그인 전체 문서는 [`s2-validator-plugin` README](../s2-validator-plugin/README.ko.md)를 참조하세요.
@@ -726,7 +727,7 @@ class JoinController {
 
 본 라이브러리는 **Apache License 2.0** 하에 제공됩니다. 사용자는 라이선스의 의무 사항(저작권 고지, 소스 코드 공개 범위 등)을 준수하는 조건 하에 자유롭게 사용, 수정 및 재배포가 가능합니다. 상세한 조건은 **[LICENSE](./LICENSE)** 파일을 반드시 확인해 주세요.
 
-- **저작권 2020 - 2026 devers2 (이승수, 대한민국 대전)**
+- **저작권 2020 - 2027 devers2 (이승수, 대한민국 대전)**
 - 문의: [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com)
 
 **제3자 라이브러리 고지:** 본 프로젝트는 외부 라이브러리를 사용합니다. 상세한 제3자 라이브러리 고지사항은 **[licenses/NOTICE](./licenses/NOTICE)** 파일을 참조해 주세요.

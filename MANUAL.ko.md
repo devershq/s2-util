@@ -40,7 +40,7 @@
    - [7-1. 템플릿 기반 동적 JPQL 작성](#7-1-템플릿-기반-동적-jpql-작성)
    - [7-2. 페이징 처리 (Pagination)](#7-2-페이징-처리-pagination)
    - [7-3. 보안 아키텍처: SQL Injection 원천 차단](#7-3-보안-아키텍처-sql-injection-원천-차단)
-8. [S2Copier: 리플렉션 프리 고성능 객체 복사](#8-s2copier-리플렉션-프리-고성능-객체-복사)
+8. [S2Copier: 객체 복사](#8-s2copier-객체-복사)
    - [8-1. MethodHandle 기반 객체 매핑](#8-1-methodhandle-기반-객체-매핑)
    - [8-2. 부분 업데이트 & JPA Dirty Checking 연동](#8-2-부분-업데이트--jpa-dirty-checking-연동)
 9. [S2Core 툴킷: 필수 핵심 유틸리티](#9-s2core-툴킷-필수-핵심-유틸리티)
@@ -89,7 +89,7 @@ dependencies {
 | **S2Validator**            | `io.github.devers2:s2-validator` | `s2-core` 자동 포함        | 서버-클라이언트 동기화 검증 엔진          |
 | **S2BindValidator**        | `io.github.devers2:s2-validator` | `s2-core` 자동 포함        | 스프링 표준 `BindingResult` 연동          |
 | **S2Jpql**                 | `io.github.devers2:s2-jpa`       | `s2-core` 자동 포함        | 템플릿 기반 안전한 동적 JPQL 빌더         |
-| **S2Copier**               | `io.github.devers2:s2-core`      | 외부 라이브러리 의존성 0개 | 리플렉션 프리 초고속 객체 매핑            |
+| **S2Copier**               | `io.github.devers2:s2-core`      | 외부 라이브러리 의존성 0개 | DTO·엔티티·Map·레코드 사이의 객체 복사    |
 | **S2Cache / S2ThreadUtil** | `io.github.devers2:s2-core`      | 외부 라이브러리 의존성 0개 | 지능형 캐시 및 가상 스레드(Java 21+) 관리 |
 
 ```groovy
@@ -125,6 +125,7 @@ dependencies {
 pluginManagement {
     repositories {
         mavenCentral()
+        gradlePluginPortal()   // 저장소를 적으면 기본값(Gradle Plugin Portal)이 없어지므로 함께 적습니다
     }
 }
 ```
@@ -156,6 +157,8 @@ S2BindValidator.setValidationBundle("messages");
 .field("id", "아이디").rule(S2RuleType.REQUIRED, null, "err.required")
 ```
 
+번들이 여러 개면 쉼표로 이어 적습니다(`"messages/app,messages/common"`). 같은 키가 있으면 앞의 것을 씁니다.
+
 ---
 
 ### 1-4. Spring Boot 자동 설정 (선택 사항)
@@ -180,6 +183,7 @@ s2:
   # messages_ko.properties
   valid.err.required={0|을} 꼭 입력하세요.
   ```
+  `th:errors`·`<form:errors>` 로 보여 주는 오류는 Spring 의 필드별 코드로도 바꿀 수 있습니다(`valid.err.required.joinForm.email`, `valid.err.required.email`). 여기에도 `{0|은}` 을 쓸 수 있습니다.
 - **요청 언어:** `S2BindValidator`가 `LocaleContextHolder`를 읽으므로 Spring MVC 의 `LocaleResolver`(Accept-Language, 쿠키, 세션)를 그대로 따릅니다.
 - 조회 순서: 명시 키(`.rule(type, value, key)`)를 `MessageSource` → `bundle` 에서 → 규칙에 지정한 메시지 → 내장 키(`valid.err.*`)를 `MessageSource` → `bundle` 에서 → 내장 메시지. 그래서 `valid.err.*` 는 규칙에 메시지를 달지 않은 규칙의 기본 문구만 바꿉니다.
 - 설정은 검증기의 전역 설정이며, 컨텍스트가 시작될 때 적용되고 닫힐 때 초기화됩니다. `@WebMvcTest` 시험에도 적용됩니다. 컨텍스트가 여럿 살아 있으면(시험의 컨텍스트 캐시) 메시지 키를 나중에 만든 컨텍스트부터 차례로 찾습니다.
@@ -324,6 +328,12 @@ String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result) { ..
 
 메시지는 요청 로케일을 쓰고, 검증 그룹(힌트)은 무시합니다(역할별 규칙은 `when` 조건). 화면용 규칙 JSON 은 `adapter.getValidator().getRulesJson(locale)`.
 
+> [!WARNING]
+> Spring 이 `@InitBinder` 를 쓰지 않는 곳에서는 S2 규칙이 **오류 없이 빠집니다**. 그런 곳에서는 컨트롤러에서 `JOIN_RULES.validateAll(form, locale)` 로 직접 검증하십시오.
+>
+> - `@InitBinder("joinForm")` 의 이름은 모델 이름입니다. `@ModelAttribute("command") JoinForm` 이면 `@InitBinder("command")` 로 맞춥니다.
+> - 목록 본문(`@RequestBody List<@Valid JoinForm>`)은 Spring 이 Bean Validation 만 부릅니다.
+
 #### 오류를 모아 반환하기 (`validateAll` — REST/JSON)
 
 `validate(target)`은 첫 오류에서 예외를 던지지만, `validateAll`은 모든 오류를 `S2ValidationResult`로 돌려줍니다. `toMap()`은 브라우저 `s2.validator.js`의 반환값과 같은 `{필드: [메시지]}` 형식이라 그대로 응답할 수 있습니다.
@@ -373,13 +383,16 @@ S2Validator.check(order.isPayable(), "주문")
 | **기본 제약 조건**     | `REQUIRED`, `ASSERT_TRUE`, `ASSERT_FALSE`, `EQUALS_FIELD`                                                                    |
 | **문자열 길이/바이트** | `LENGTH`, `MIN_LENGTH`, `MAX_LENGTH`, `MIN_BYTE`, `MAX_BYTE`, `MIN_SIZE`·`MAX_SIZE`(값 개수)                                                                 |
 | **수치 범위 검사**     | `NUMBER`, `MIN_VALUE`, `MAX_VALUE`                                                                                           |
-| **형식 및 포맷**       | `EMAIL`, `INTERNATIONAL_TEL_NO`, `PASSWORD`, `REGEX`                                                                        |
+| **형식 및 포맷**       | `EMAIL`, `LOGIN_ID`(아이디), `INTERNATIONAL_TEL_NO`, `PASSWORD`, `REGEX`                                                     |
 | **한국 특화 포맷** 🇰🇷  | `TEL_NO`(전화번호), `MPHONE_NO`(휴대폰), `ZIP`(우편번호), `BIZRNO`(사업자번호), `JUMIN`(주민번호), `NWINO`, `PASSWORD_ANSWR` |
 | **날짜 및 기간**       | `DATE`, `DATE_AFTER`, `DATE_BEFORE`                                                                                          |
 | **텍스트 및 컬렉션**   | `TEXT_INTACT`, `TEXT_COMBINE`, `EACH`, `NESTED`                                                                              |
 
 #### 주요 보안 및 특화 규칙 상세 정책
 
+- **기준값**:
+  - 기준값을 받지 않는 규칙에 값을 주면(`.rule(S2RuleType.EMAIL, "err.email")`) 검증기를 만들 때 `IllegalArgumentException` 이 납니다. 메시지 키는 세 번째 인자입니다: `.rule(S2RuleType.EMAIL, null, "err.email")`.
+  - `JUMIN`·`BIZRNO` 의 기준값은 `true`/`false` 만 됩니다.
 - **`ASSERT_TRUE` / `ASSERT_FALSE` (체크박스·동의)**:
   - 빈 값(체크하지 않아 전송되지 않은 체크박스)도 판정합니다. 따라서 필수 동의 체크박스는 `ASSERT_TRUE` 하나로 충분합니다.
   - `REQUIRED`를 함께 붙이면 체크하지 않았을 때 메시지가 2개(필수 입력 + 선택 필요) 나갑니다.
@@ -394,6 +407,14 @@ S2Validator.check(order.isPayable(), "주문")
   - 길이·바이트·숫자·형식·날짜 규칙은 요소마다 판정하며 모든 요소가 통과해야 합니다(빈 요소는 건너뜀). `String[]` 파라미터 맵도 그대로 검증됩니다.
   - `REQUIRED` 는 빈 값이 아닌 요소가 하나 이상 있어야 통과합니다(`["", " "]` 은 빈 값).
   - 개수는 `MIN_SIZE`·`MAX_SIZE` 로 검사합니다(예: 관심사 2~5개 선택). 단일 값은 1개로 셉니다. 하나도 고르지 않은 것은 빈 값이라 `MIN_SIZE` 를 통과하므로, 꼭 골라야 하면 `REQUIRED` 를 함께 쓰십시오.
+  - 행을 가진 폼(`items[0].qty`, `items[1].qty`)에서 `field("items").rule(MIN_SIZE, 1)` 은 행의 수를 셉니다. 행이 하나도 없으면 브라우저는 화면에 없는 필드로 보아 건너뛰고 서버가 판정합니다.
+- **폼 파라미터 `Map`**:
+  - 이름을 펼친 키로 담은 `Map`(`{"items[0].qty": "3", "address.zip": "01234"}`)도 중첩한 `Map` 과 같이 `items[].qty`·`address.zip` 과 `REQUIRED`·`MIN_SIZE`·`MAX_SIZE`·`NESTED`·`EACH` 로 검증합니다.
+- **`MIN_VALUE` / `MAX_VALUE` (숫자 범위)**:
+  - 브라우저는 세 자리마다 쉼표를 넣은 값(`1,000,000`)도 수로 읽습니다. 서버에서 `@NumberFormat(pattern = "#,###")` 필드는 이미 숫자이므로 같은 답이 나옵니다.
+  - 서버의 필드가 문자열이면 `"1,000"` 은 숫자가 아니어서 거부합니다. 브라우저에서도 쉼표를 막으려면 `NUMBER` 를 함께 쓰십시오.
+- **`DATE` (날짜 형식)**:
+  - `yyyyMMdd`·`yyyy-MM-dd`·`yyyy.MM.dd` 와 `<input type="datetime-local">` 이 보내는 값(`2026-01-02T10:30`)을 받고, 달력에 없는 날(`2026-02-30`)은 거부합니다.
 - **`DATE_AFTER` / `DATE_BEFORE` (날짜 비교)**:
   - `LocalDate`·`LocalDateTime`·`ZonedDateTime`·`OffsetDateTime`·`Instant`·`java.util.Date`·`java.sql.Date`·`Timestamp`와 문자열을 서로 섞어 비교할 수 있습니다. 시간이 없는 날짜는 그날 0시, 시간대가 있는 값은 시스템 시간대 기준입니다.
   - 문자열은 `yyyyMMdd`(`-`·`.` 구분자 선택)와 선택적 시간(`T` 또는 공백 뒤 `HH:mm[:ss]`)을 받으므로 `<input type="datetime-local">` 값도 비교됩니다.
@@ -408,8 +429,13 @@ S2Validator.check(order.isPayable(), "주문")
         .rule(S2RuleType.REGEX, "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&])[A-Za-z\\d@$!%*?&]{8,}$")
         .ko("비밀번호는 영문 대/소문자, 숫자, 특수문자를 모두 포함해야 합니다.");
     ```
+- **`MPHONE_NO` (휴대폰) / `TEL_NO` (전화번호)**:
+  - 하이픈을 넣은 번호(`010-1234-5678`, `02-123-4567`)와 숫자만 적은 번호(`01012345678`, `021234567`)를 받습니다. 통과한 값에 하이픈이 있을 수도 없을 수도 있으니 저장할 때 한 가지 모양으로 맞추십시오.
+    하이픈을 꼭 넣게 하려면 `REGEX` 를 쓰십시오: `.rule(S2RuleType.REGEX, "^01[016789]-\\d{3,4}-\\d{4}$")`.
+  - `TEL_NO` 는 실제로 쓰는 지역번호(02, 031~033, 041~044, 051~055, 061~064), 휴대폰, 서비스 번호(030·050·060·070·080 과 `0507-1234-5678`), 전국 대표번호(`1588-1234`)를 받습니다. 없는 지역번호(`099-…`)와 `114` 같은 특수번호는 거부합니다.
+- **`PASSWORD_ANSWR` (비밀번호 찾기 답변)**: 한글·영문·숫자·공백으로 10~80자입니다. 짧은 답도 받으려면 `REGEX` 나 `MIN_LENGTH` 를 쓰십시오.
 - **`JUMIN` (주민등록번호)**:
-  - **기본 (`.rule(S2RuleType.JUMIN)`)**: 13자리 숫자(하이픈 허용), 캘린더 생년월일(윤년, 2월 30일 등 유효 일자), 성별 코드(1~8, 9, 0)를 검증합니다. 검증번호(마지막 자리)는 검사하지 않습니다.
+  - **기본 (`.rule(S2RuleType.JUMIN)`)**: 13자리 숫자(하이픈 허용), 캘린더 생년월일(윤년, 2월 30일 등 유효 일자, 한국 날짜로 오늘보다 늦은 날은 거부), 성별 코드(1~8, 9, 0)를 검증합니다. 검증번호(마지막 자리)는 검사하지 않습니다.
   - **검증번호 검사 (`.rule(S2RuleType.JUMIN, true)`)**: 2020년 10월 이전 출생자에 한해 기존 Modulo 11 검증번호도 검사합니다.
   - **기본값이 끔인 이유**: 2020년 10월부터 주민등록번호를 신규로 부여받거나 변경하는 경우 출생일과 무관하게 뒷자리가 임의번호로 부여됩니다. 번호만으로는 부여 시점을 알 수 없어, 검증번호 검사는 그 전에 태어나 번호를 새로 받은 사람의 정상 번호를 거부할 수 있습니다.
 - **`BIZRNO` (사업자등록번호)**:
@@ -458,7 +484,7 @@ S2Validator.<PaymentDTO>builder()
 |---|---|
 | `EQ` (기본) | 같음. 체크박스 그룹이면 해당 값을 포함. 비교 값이 숫자면 크기로 비교(`1` = `"1.0"`), 문자열이면 글자로 비교(`"01"` ≠ `"1"`), 불리언이면 체크박스가 보내는 `on`·`1` 등도 `true`로 봄. `when(field, null)`과 `when(field, "")`은 비었음 |
 | `NE` | 같지 않음 (`EQ`의 반대이므로 빈 값도 충족) |
-| `GT` `GTE` `LT` `LTE` | 숫자 비교. `MIN_VALUE`와 같이 일반 숫자만 인정하며, 비었거나 `"1,000"`처럼 숫자가 아니면 불충족 |
+| `GT` `GTE` `LT` `LTE` | 숫자 비교. 일반 숫자와 세 자리마다 쉼표를 넣은 수(`"1,000,000"`)를 읽으며, 비었거나 숫자가 아니면 불충족 |
 | `IN` / `NOT_IN` | 목록(컬렉션 또는 배열) 중 하나와 같음 / 어느 것과도 같지 않음. 체크박스 그룹은 하나라도 포함하면 `IN` |
 | `EMPTY` / `NOT_EMPTY` | 비었음 / 값 있음. 공백 문자열과 체크하지 않은 그룹도 빈 값. 불리언의 `false`는 빈 값이 아니므로 `when(field, false)`로 씀 |
 
@@ -557,7 +583,7 @@ S2Util은 메시지 템플릿에 조사 하나만 지정하더라도(`{0|은}`, 
 .field("role", "총괄").rule(S2RuleType.REQUIRED).ko("{0|으로} 배정할 참여자를 선택해주세요.") // -> "총괄로 배정할 참여자를 선택해주세요."
 ```
 
-지원 조사(하나만 지정하면 짝을 자동 선택): 은/는, 이/가, 을/를, 과/와, (으)로, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)랑.
+지원 조사(하나만 지정하면 짝을 자동 선택): 은/는, 이/가, 을/를, 과/와, (으)로, (으)로부터, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)라고, (이)랑.
 "이에요/예요"는 `{0|이에}요`로 씁니다(한마디 → 한마디예요, 멍석 → 멍석이에요). 숫자는 읽는 소리로 고르고(3은, 2는), 그 밖에 한글이 아닌 글자로 끝나면 두 형태를 함께 붙입니다(`ABC은(는)`).
 
 ### 4-3. 사용자에게 보여 줄 예외 문구 (`S2Localizable`)
@@ -586,7 +612,7 @@ ResponseEntity<String> handle(S2ValidationException e) {
 
 - `S2ValidationException`을 따로 받지 않으면 검증 문구 대신 일반 문구가 나갑니다. 검증 문구의 언어는 검증할 때 정해지므로
   `validate(locale)`로 요청 로케일을 넘기십시오.
-- 찾는 순서: 애플리케이션 번들(`S2ResourceBundle.setDefaultBasename`, 문구 덮어쓰기용), 그다음 키의 번들. 각각 `_ko_KR`,
+- 찾는 순서: 애플리케이션 번들(`S2ResourceBundle.setDefaultBasename`, 문구 덮어쓰기용. 여러 개면 쉼표로 이어 적음), 그다음 키의 번들. 각각 `_ko_KR`,
   `_ko`, 기본 파일 순서입니다. `ResourceBundle.getBundle`과 달리 **서버 기본 로케일로 대체하지 않으므로**, 한국어 서버에서도
   영어 요청에는 영어로 답합니다. 파일은 UTF-8 로 읽고 캐시합니다.
 - 키는 사용자가 행동으로 해결할 수 있는 실패(다시 시도, 다른 파일, 더 작은 파일)에만 붙입니다. 나머지는 일반 문구
@@ -843,6 +869,12 @@ public String signupPage(Model model) {
 <script type="module" th:src="@{/s2-util/js/s2.validator.js}"></script>
 ```
 
+JSP 에서는 규칙을 `<c:out>` 으로 적습니다. `data-s2-rules='${rules}'` 처럼 그대로 쓰면 문구에 작은따옴표가 있을 때 속성이 거기서 끊겨 폼이 제출되지 않습니다.
+
+```jsp
+<form id="signupForm" method="post" data-s2-rules="<c:out value='${rules}'/>">
+```
+
 #### 4. 컨트롤러: 서버 사이드 최종 검증 (POST)
 
 ```java
@@ -865,6 +897,16 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   - 한 페이지에서는 모두 **같은 주소**로 부르십시오. 주소가 다르면 브라우저가 다른 모듈로 보아 검증이 두 번 실행됩니다. 이 문서의 `import … from '/s2-util/js/s2.validator.js'` 도 그 주소로 바꿔 씁니다(Thymeleaf 는 `<script type="module" th:inline="javascript">` 안에서 `import { S2Validator } from [[@{/s2-util/js/s2.validator.js}]];`).
 - **프론트엔드 무의존성**: 순수 바닐라 ES6 자바스크립트로 구현되어 React, Vue, jQuery 등 특정 프레임워크에 종속되지 않습니다.
 - **자동 바인딩 및 실시간 초기화**: `data-s2-rules` 속성이 부여된 모든 폼을 자동 감지(`MutationObserver`)하여 제출 시 검증하고, 입력(`input`/`change`) 시 즉시 오류를 리셋합니다.
+  - 비밀번호 확인·종료일처럼 다른 칸을 보는 필드에 떠 있는 오류도, 그 다른 칸을 고쳐서 풀리면 바로 지웁니다. `form.reset()` 도 지난 검증의 오류를 지웁니다.
+  - 규칙을 읽지 못하면(깨진 JSON 등) 제출을 막고 누른 버튼에 "입력 내용을 확인하지 못해 보내지 않았습니다." 라고 알리며, 까닭은 콘솔에 남깁니다.
+- **스크립트로 보낼 때는 `form.requestSubmit()`**: `form.submit()` 과 jQuery `$('#f').submit()` 은 브라우저가 `submit` 이벤트를 내지 않아 검증 없이 제출됩니다(HTML `required` 도 마찬가지).
+- **두 번 누르지 못하게 버튼을 잠글 때**: 폼에 건 `submit` 처리기는 검증보다 먼저 실행되므로, 바로 잠그면 검증에 걸린 폼의 버튼이 잠긴 채로 남습니다. 검증이 끝난 뒤에 잠그십시오:
+  ```javascript
+  form.addEventListener('submit', (e) => {
+      setTimeout(() => { if (!e.defaultPrevented) button.disabled = true; }); // 검증이 막은 제출이면 잠그지 않음
+  });
+  ```
+- **애플리케이션이 찾은 오류(아이디 중복 등)**: 입력칸에 `input.setCustomValidity('이미 쓰는 아이디입니다.')` 로 걸면 규칙의 오류와 함께 표시되고 제출을 막습니다. 사용자가 그 칸을 고치거나 `setCustomValidity('')` 를 부르면 사라집니다.
 - **검증 없이 보내는 버튼(`formnovalidate`)**: 누른 제출 버튼에 `formnovalidate` 가 있으면 검증하지 않고 제출합니다(HTML 표준과 같음). 단계 이동·목록 행 더하기처럼 입력을 서버로 보내 화면만 다시 그리는 버튼에 씁니다: `<button type="submit" name="action" value="add" formnovalidate>`.
 - **검증하는 값**: 브라우저가 실제로 보내는 값입니다.
   - 비활성(`disabled`) 입력칸(비활성 `fieldset` 안 포함)은 전송되지 않습니다. 같은 이름의 입력칸이 모두 비활성이면 화면에 없는 필드로 보아 `REQUIRED` 를 포함한 규칙을 건너뛰고, 조건과 교차 필드 규칙에서는 값이 없는 것으로 봅니다. 서버는 입력칸이 비활성이었는지 알 수 없어 그대로 검증하므로, 규칙에 같은 뜻의 `when(...)` 조건을 붙이십시오.
@@ -893,10 +935,13 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   폼의 `submit` 이벤트에서 직접 보내는 코드(jQuery `$(form).on('submit', …)`, htmx `hx-post`)는 자동 검증보다 먼저 실행되어 잘못된 입력도 보냅니다. 그 처리기 첫머리에서 위처럼 검증하고, htmx 는 요청 직전 이벤트에서 막으십시오:
   ```javascript
   document.body.addEventListener('htmx:beforeRequest', (e) => {
-      const form = e.detail.elt;
-      if (form.matches('form[data-s2-rules]') && Object.keys(S2Validator.validate(form)).length > 0) e.preventDefault();
+      const { elt, requestConfig } = e.detail;
+      const button = requestConfig.triggeringEvent?.submitter ?? elt;
+      const form = elt.matches('form, button') && elt.closest('form[data-s2-rules]'); // hx-post 를 단 폼이나 폼 안의 버튼
+      if (form && !button.formNoValidate && Object.keys(S2Validator.validate(form)).length > 0) e.preventDefault();
   });
   ```
+  폼 안의 버튼이 저장이 아닌 일(목록 불러오기 등)을 하면 `formnovalidate` 를 붙이십시오.
 - **히든 필드 자동 Fallback**:
   `{fieldName}_error` 프록시가 없고 필드의 어떤 요소도 툴팁을 띄울 수 없는 경우(`type="hidden"`, `readonly`, `visibility:hidden`, 또는 닫힌 탭·아코디언 같은 `display:none` 컨테이너나 닫힌 `<details>` 안), S2Validator가 1px 투명 앵커 하나를 임시로 만들어 브라우저 네이티브 툴팁이 표시되도록 합니다 (폼 먹통 방지). 앵커는 히든 필드 바로 뒤, 또는 앵커 자신이 그려지도록 렌더링되지 않는 가장 바깥 컨테이너 바로 뒤에 둡니다. 라디오·체크박스 그룹은 필드당 앵커 하나입니다. 앵커는 메시지를 `aria-label`로 제공하고 `name`이 없어 전송되지 않으며, 다음 검증 시 또는 사용자 입력 시 자동으로 제거됩니다. 와일드카드 행 필드(`items[].x`)에도 적용됩니다.
 
@@ -925,7 +970,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   ```
 
 - **실시간 검증 (`data-s2-live`, `setLiveMode`)**:
-  기본은 제출 시에만 검증합니다. 폼에 `data-s2-live="blur"`(칸을 벗어날 때, 오류가 난 칸은 고치는 즉시 해제) 또는 `"input"`(입력할 때마다)을 붙이거나 `S2Validator.setLiveMode('blur')`로 전역 기본값을 정합니다. 실시간 검증은 초점을 옮기거나 말풍선을 띄우지 않습니다. 렌더러가 있으면 `showField`/`clearField`로 그 필드만 갱신하고, 기본 UI 에서는 필드의 유효성 상태(`:invalid`/`:user-invalid` CSS)만 설정하며 말풍선은 제출 시 나타납니다. 입력칸 옆 메시지를 바로 보여 주려면 `classRenderer()`와 함께 쓰십시오. 제출 시에는 지금처럼 모든 필드를 검증합니다.
+  기본은 제출 시에만 검증합니다. 폼에 `data-s2-live="blur"`(칸을 벗어날 때, 오류가 난 칸은 고치는 즉시 해제) 또는 `"input"`(입력할 때마다)을 붙이거나 `S2Validator.setLiveMode('blur')`로 전역 기본값을 정합니다. 실시간 검증은 초점을 옮기거나 말풍선을 띄우지 않습니다. 렌더러가 있으면 `showField`/`clearField`로 그 필드만 갱신하고, 기본 UI 에서는 필드의 유효성 상태(`:invalid`/`:user-invalid` CSS)만 설정하며 말풍선은 제출 시 나타납니다. 입력칸 옆 메시지를 바로 보여 주려면 `classRenderer()`와 함께 쓰십시오. 마우스로 다른 곳을 누를 때의 검사는 버튼을 뗀 뒤에 하므로, 나타난 메시지에 버튼이 밀려 클릭이 사라지지 않습니다. 제출 시에는 지금처럼 모든 필드를 검증합니다.
   ```html
   <form th:data-s2-rules="${rules}" data-s2-live="blur"> ... </form>
   ```
@@ -960,11 +1005,12 @@ return S2Jpql.from(em).type(Product.class).query(jpql)
         .bindParameter("name", name, LikeMode.ANYWHERE)
     .bindClause("cond_price", price, "AND p.price >= :price")
         .bindParameter("price", price)
-    .bindOrderBy("sort", sort)
+    .bindOrderBy("sort", sort, Map.of("name", "p.name", "price", "p.price", "id", "p.id"))
     .build().getResultList();
 ```
 
-`bindClause`의 키가 템플릿에 없으면 `IllegalArgumentException`이 납니다(조건이 빠진 채 조회하지 않음).
+- `bindClause`의 키가 템플릿에 없으면 `IllegalArgumentException`이 납니다(조건이 빠진 채 조회하지 않음).
+- 정렬 값이 요청에서 오면 위처럼 **허용할 이름과 JPQL 경로를 함께 넘기십시오**(목록에 없는 이름은 무시). `bindOrderBy("sort", sort)` 는 형식만 검사하므로, 사용자가 비밀번호 해시 같은 아무 필드로나 정렬해 값을 짐작할 수 있습니다.
 
 ### 7-2. 페이징 처리 (Pagination)
 
@@ -1005,14 +1051,16 @@ S2Jpql.from(em).type(Product.class).query(jpql)
 
 ---
 
-## 8. S2Copier: 리플렉션 프리 고성능 객체 복사
+## 8. S2Copier: 객체 복사
 
-`MethodHandle` 캐싱 메커니즘을 적용하여, 기존의 느린 Java Reflection 병목 없이 DTO와 엔티티 간 초고속 데이터 매핑을 제공합니다.
+DTO·엔티티·Map·레코드 사이의 복사를 한 줄로 씁니다. 속성에 접근하는 방법은 클래스마다 한 번 찾아 `MethodHandle` 로 기억합니다.
+필드 10개짜리 DTO 하나에 1µs 안팎이며 Spring `BeanUtils.copyProperties`(약 0.2µs)보다 느립니다(Java 17·21 에서 잰 값). 수십만 개를 한꺼번에 옮기는
+반복문에서는 setter 로 직접 옮기십시오. 자세한 사용법은 [GUIDE_COPIER.ko.md](./GUIDE_COPIER.ko.md).
 
 ### 8-1. MethodHandle 기반 객체 매핑
 
 ```java
-// 리플렉션 오버헤드 없는 고속 프로퍼티 복사
+// 이름이 같은 속성을 복사
 UserDTO dto = S2Copier.from(userEntity).to(UserDTO.class);
 ```
 
@@ -1054,6 +1102,7 @@ S2Util.setValue(user, "address.city", "대전");
 - **엔터프라이즈 모드 (Caffeine)**: 클래스패스에 Caffeine 라이브러리가 감지되면 최고 성능의 **Caffeine W-TinyLFU**로 자동 전환됩니다.
 - **상태 확인**: `S2Cache.isCaffeineEnabled()`로 현재 활성화된 캐시 엔진을 확인할 수 있습니다.
 - **직접 쓰는 캐시**: `S2Cache.resolve(이름, 키, 키타입.class, 값타입.class, 최대 개수, 만료 ms, 로더)` — 이름은 고정 상수로 씁니다.
+  **빈 결과(`Optional.empty()`·빈 목록)도 기억**하므로, 나중에 생길 수 있는 값이면 만료를 주거나 그 값을 만들 때 `invalidate` 로 버리십시오.
   `S2Cache.invalidate(이름)` 은 그 캐시를, `S2Cache.invalidate(이름, 키)` 는 키 하나를 바로 버립니다(원본을 고쳤을 때). 애플리케이션 컨텍스트가 멈출 때(`@PreDestroy`)도 부르세요 —
   다시 시작한 뒤(Spring Boot DevTools, 재배포) 값 타입이 `List` 같은 JDK 클래스인 캐시가 이전 클래스 로더의 객체를 새 코드에 넘기는 일을 막습니다.
 - **만료**: 만료 ms 는 값을 저장한 때부터 셉니다. 자주 읽어도 미뤄지지 않으므로, 원본이 바뀌면 늦어도 그 시간 뒤에는 새 값이 나옵니다
@@ -1088,7 +1137,7 @@ Java 21+ 에서는 `newExecutor(1)` 도 제출한 순서대로 실행한다는 �
 - 공용 실행기는 애플리케이션 전체가 같이 씁니다. 직접 닫지 마십시오(try-with-resources 포함).
 - 공용 실행기 작업 안에서 **공용 실행기에 넣은 다른 작업을 기다리지 마십시오**(`join()`·`get()`). Java 17 에서는 대기열이 차기 전까지 스레드가 코어 수뿐이라, 스레드가 모두 기다리기만 하면 영구히 멈춥니다. Java 21+ 도 동시 실행 상한을 두면 같습니다.
   기다릴 하위 작업은 `newExecutor(n)` 으로 따로 만든 실행기에 넣으십시오. `HttpClient` 에 공용 실행기를 넘기고(`executor(...)`) 공용 실행기 작업에서 `send()` 를 부르는 것도 같은 경우입니다 — 응답 처리가 그 실행기로 들어갑니다.
-- 공용 실행기(Java 17)는 대기열이 차면 제출한 스레드가 작업을 직접 실행합니다. 메모리는 안전하지만 제출한 쪽이 느려지고, 실행기가 종료된 뒤 들어온 작업은 실행되지 않고 버려집니다.
+- 공용 실행기(Java 17)는 대기열이 차면 제출한 스레드가 작업을 직접 실행합니다. 메모리는 안전하지만 제출한 쪽이 느려지고, 실행기가 종료된 뒤 낸 작업은 `RejectedExecutionException` 으로 거부됩니다.
 
 **JVM 을 끄지 않는 재배포 (톰캣의 WAR 등)**
 
@@ -1131,7 +1180,7 @@ Object relaxed = S2JsonUtil.parse(text, Feature.ALLOW_JAVA_COMMENTS, Feature.ALL
   ```java
   Map<String, Object> config = S2JsonUtil.parseObject("{ name: '홍길동', // 이름\n retry: 0x3, }", Feature.JSON5);
   ```
-- **실패하면 항상 `S2JsonException`**입니다. `null`이나 깨진 JSON 을 돌려주지 않으며, 파싱 오류는 문자 위치를, 매핑 오류는 경로(`$.items[1].qty`)를 담습니다.
+- **JSON 이 잘못됐거나 매핑할 수 없으면 `S2JsonException`**입니다(글 대신 `null` 을 넘긴 것은 호출한 코드의 잘못이라 `IllegalArgumentException`). `null`이나 깨진 JSON 을 돌려주지 않으며, 파싱 오류는 문자 위치를, 매핑 오류는 경로(`$.items[1].qty`)를 담습니다.
 - 뒤따르는 문자, 512단계보다 깊은 중첩, 1,000자를 넘는 숫자, 순환 참조, NaN/Infinity(`ALLOW_NON_NUMERIC_NUMBERS` 없이), 손실되는 숫자 변환(3.7 → `int`), 지원하지 않는 JDK 타입은 거부합니다. 직접 만든 예외처럼 JDK 클래스의 상태를 물려받은 객체도 그 값(예외의 문구 등)을 쓸 수 없어 거부하니, DTO 나 `Map` 으로 넘기십시오.
 - 지원 타입(문자열, 숫자, 불리언, 열거형, `java.time`, `Date`, `UUID`, `URI`, `Locale`, `Optional`, 배열, 컬렉션, Map, record, POJO/DTO/VO)은 클래스 Javadoc 에 정리되어 있습니다. 매핑할 때 모르는 JSON 속성은 무시합니다.
 - **제네릭:** `T data` 같은 타입 변수는 `class UserPage extends Page<User>` 처럼 타입을 정한 상위 클래스나 `Page<User>` 필드·record 구성요소로 풉니다. 정해지지 않은 타입 변수에 값이 오면(`fromJson(json, Page.class)`) `S2JsonException` 이고, `Page<?>` 필드는 파싱한 값(Map 등)을 그대로 담습니다.
