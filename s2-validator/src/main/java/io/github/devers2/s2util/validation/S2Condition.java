@@ -23,6 +23,7 @@ package io.github.devers2.s2util.validation;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import io.github.devers2.s2util.core.S2Util;
@@ -305,7 +306,9 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
     }
 
     private static Object presentValue(Object source, Object name) {
-        return source == null ? null : present(S2Util.getValue(source, name));
+        Object found = source == null ? null : S2Util.getValue(source, name);
+        // Map 으로 받은 본문의 {} 는 안이 빈 객체라 DTO·브라우저와 같이 값이 있는 것이다. DTO 의 빈 Map 속성은 빈 값으로 둔다
+        return source instanceof Map && found instanceof Map ? found : present(found);
     }
 
     /** 빈 값이면 null, {@code Optional} 이면 안의 값. */

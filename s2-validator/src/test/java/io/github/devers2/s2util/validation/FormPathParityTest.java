@@ -615,6 +615,120 @@ public class FormPathParityTest {
 
     record Order(Address address) {}
 
+    /**
+     * 필드, 비교 대상, start 가 있는 자리(하위·행·루트 순서로 L: 종료보다 늦음, E: 이름, -: 없음), 거부되는지.
+     * 가장 가까운 start 하나만 비교한다.
+     */
+    static Stream<Arguments> comparedRows() {
+        List<Arguments> cases = new ArrayList<>();
+        for (String end : List.of("items[].end", "items[0].end")) {
+            for (String each : List.of("--- false", "--L true", "-L- true", "-EL false", "LE- false", "L-- false", "E-L true")) {
+                cases.add(Arguments.of(end, "start", each.substring(0, 3), each.endsWith("true")));
+            }
+            for (String each : List.of("--- false", "--L false", "-L- true", "-EL false", "L-- false", "EL- true")) {
+                cases.add(Arguments.of(end, "items[].start", each.substring(0, 3), each.endsWith("true")));
+            }
+        }
+        for (String end : List.of("items[].subs[0].end", "items[0].subs[0].end")) {
+            for (String each : List.of("--- false", "--L true", "-L- true", "-EL false", "L-- true", "ELL false", "E-L false", "LEE true")) {
+                cases.add(Arguments.of(end, "start", each.substring(0, 3), each.endsWith("true")));
+            }
+        }
+        return cases.stream();
+    }
+
+    record Sub(String start, String end) {}
+
+    record Item(String start, String end, List<Sub> subs) {}
+
+    record Body(String start, String end, List<Item> items) {}
+
+    /** 번호를 적은 이름의 비교 대상도 와일드카드 행과 같이 가까운 행부터 찾는다. 이전에는 서버만 루트의 start 와 비교했다. */
+    @ParameterizedTest(name = "{0} ↔ {1}: {2}")
+    @MethodSource("comparedRows")
+    @DisplayName("필드 간 비교 대상은 가까운 행부터 바깥으로 찾는다(DTO·Map·펼친 키·check() 같음)")
+    void comparisonLooksInTheNearestRowFirst(String end, String target, String where, boolean rejected) {
+        String[] starts = where.chars().mapToObj(c -> c == 'L' ? "2026-02-01" : c == 'E' ? "2026-01-01" : null).toArray(String[]::new);
+        Body dto = new Body(starts[2], "2026-01-15", List.of(new Item(starts[1], "2026-01-15", List.of(new Sub(starts[0], "2026-01-15")))));
+        Map<String, Object> flat = new HashMap<>();
+        String[] owners = { "items[0].subs[0].", "items[0].", "" };
+        for (int i = 0; i < owners.length; i++) {
+            flat.put(owners[i] + "end", "2026-01-15");
+            flat.put(owners[i] + "start", starts[i]);
+        }
+        Set<String> expected = rejected ? Set.of(end.replace("[]", "[0]")) : Set.of();
+
+        Assertions.assertEquals(expected, sub().field(end, "종료").rule(S2RuleType.DATE_AFTER, target).build()
+                .validateAll(dto, Locale.KOREAN).toMap().keySet(), "DTO");
+        S2Validator<Map<String, Object>> validator = b().field(end, "종료").rule(S2RuleType.DATE_AFTER, target).build();
+        assertInvalid(expected, validator, io.github.devers2.s2util.json.S2JsonUtil.toJson(dto));
+        assertInvalid(expected, validator, io.github.devers2.s2util.json.S2JsonUtil.toJson(flat));
+    }
+
+    /** items[].start 는 안쪽 번호(subs[0])가 아니라 items 의 행 번호를 따른다. 이전에는 브라우저가 items[0] 과 비교했다. */
+    @Test
+    @DisplayName("items[].start 로 적은 비교 대상은 그 컬렉션의 같은 행에서 찾는다")
+    void comparisonWithTheSameRowOfTheNamedCollection() {
+        String rows = "\"items\":[{\"start\":\"2026-02-01\",\"subs\":[{\"end\":\"2026-01-15\"}]},"
+                + "{\"start\":\"2026-01-01\",\"subs\":[{\"end\":\"2026-01-15\"}]},{\"subs\":[{\"start\":\"2026-02-01\",\"end\":\"2026-01-15\"}]}]";
+        S2FieldStep.BuilderStartStep<Object> sub = sub();
+        S2Validator<Object> order = sub.field("items[].subs[0].end", "종료").rule(S2RuleType.DATE_AFTER, "items[].start").build();
+        assertInvalid(Set.of("items[0].subs[0].end"), b().field("items[].subs[0].end", "종료")
+                .rule(S2RuleType.DATE_AFTER, "items[].start").build(), "{" + rows + "}");
+        assertInvalid(Set.of("order.items[0].subs[0].end"), b().field("order", "주문").rule(S2RuleType.NESTED, order).build(),
+                "{\"order\":{" + rows + "},\"items\":[{\"start\":\"2026-01-01\"},{\"start\":\"2026-02-01\"}]}");
+    }
+
+    @Test
+    @DisplayName("번호를 적은 이름의 메시지는 그 행의 라벨을 쓰고, 하위 검증기 안에서도 가까운 행부터 찾는다")
+    void numberedNameUsesTheLabelOfItsRow() {
+        S2Validator<Map<String, Object>> labels = b().field("start", "행사 시작").rule(S2RuleType.DATE)
+                .field("items[0].start", "1부 시작").rule(S2RuleType.DATE)
+                .field("items[0].end", "1부 종료").rule(S2RuleType.DATE_AFTER, "start").build();
+        Map<String, Object> target = io.github.devers2.s2util.json.S2JsonUtil
+                .parseObject("{\"start\":\"2026-01-01\",\"items\":[{\"start\":\"2026-02-01\",\"end\":\"2026-01-15\"}]}");
+        String message = labels.validateAll(target, Locale.KOREAN).getErrors().get(0).defaultMessage();
+        Assertions.assertTrue(message.contains("1부 시작"), message);
+        Assertions.assertTrue(labels.getRulesJson(Locale.KOREAN).contains(message), message);
+
+        S2Validator<Map<String, Object>> nested = b().field("order", "주문").rule(S2RuleType.NESTED,
+                sub().field("items[0].code", "코드").rule(S2RuleType.EQUALS_FIELD, "code").build()).build();
+        assertInvalid(Set.of(), nested, "{\"code\":\"z\",\"order\":{\"code\":\"y\",\"items\":[{\"code\":\"x\"}]}}");
+        S2Validator<Map<String, Object>> confirm = b().field("order", "주문").rule(S2RuleType.NESTED,
+                sub().field("items[0].confirm", "확인").rule(S2RuleType.EQUALS_FIELD, "code").build()).build();
+        assertInvalid(Set.of(), confirm, "{\"code\":\"z\",\"order\":{\"code\":\"y\",\"items\":[{\"code\":\"x\",\"confirm\":\"x\"}]}}");
+        assertInvalid(Set.of("order.items[0].confirm"), confirm, "{\"code\":\"z\",\"order\":{\"code\":\"y\",\"items\":[{\"confirm\":\"z\"}]}}");
+        assertInvalid(Set.of(), confirm, "{\"code\":\"z\",\"order\":{\"items\":[{\"confirm\":\"z\"}]}}");
+    }
+
+    /** 빈 객체({})는 DTO·브라우저에서 값이 있는 것이다. 이전에는 본문을 Map 으로 받은 서버만 조건에서 빈 값으로 보았다. */
+    @Test
+    @DisplayName("조건은 빈 객체를 값이 있는 것으로 본다(서버 Map·DTO·check() 같음)")
+    void conditionSeesAnEmptyObjectAsPresent() {
+        S2Validator<Map<String, Object>> validator = b()
+                .field("whenPresent").when("address", S2Operator.NOT_EMPTY).rule(S2RuleType.REQUIRED)
+                .field("whenAbsent").when("address", S2Operator.EMPTY).rule(S2RuleType.REQUIRED)
+                .field("whenSame").when("address", "Seoul").rule(S2RuleType.REQUIRED)
+                .field("items[].memo").when("items[].address", S2Operator.NOT_EMPTY).rule(S2RuleType.REQUIRED)
+                .field("items[].note").when("address", S2Operator.EMPTY).rule(S2RuleType.REQUIRED)
+                .build();
+        assertInvalid(Set.of("whenPresent", "items[0].memo"), validator, "{\"address\":{},\"items\":[{\"address\":{}},{\"n\":1}]}");
+        assertInvalid(Set.of("whenAbsent", "items[0].memo", "items[1].note"), validator, "{\"items\":[{\"address\":{}},{\"n\":1}]}");
+        for (String none : List.of("null", "\"\"", "[]")) {
+            assertInvalid(Set.of("whenAbsent"), validator, "{\"address\":" + none + "}");
+        }
+        S2Validator<Object> forDto = sub().field("address.zip", "우편번호").when("address", S2Operator.NOT_EMPTY).rule(S2RuleType.REQUIRED).build();
+        Assertions.assertEquals(Set.of("address.zip"),
+                forDto.validateAll(new Order(new Address(null, null)), Locale.KOREAN).toMap().keySet());
+
+        // DTO 의 Map 속성은 항목이 없으면 빈 값 그대로다(초깃값으로 둔 빈 Map 을 값이 온 것으로 보지 않는다)
+        S2Validator<Object> options = sub().field("memo", "메모").when("options", S2Operator.NOT_EMPTY).rule(S2RuleType.REQUIRED).build();
+        Assertions.assertTrue(options.validateAll(new Options(null, new HashMap<>()), Locale.KOREAN).isValid());
+        Assertions.assertFalse(options.validateAll(new Options(null, Map.of("color", "red")), Locale.KOREAN).isValid());
+    }
+
+    record Options(String memo, Map<String, String> options) {}
+
     private static void assertInvalid(Set<String> expected, S2Validator<Map<String, Object>> validator, String dataJson) {
         Map<String, Object> target = io.github.devers2.s2util.json.S2JsonUtil.parseObject(dataJson);
         Assertions.assertEquals(expected, validator.validateAll(target, Locale.KOREAN).toMap().keySet(), "서버: " + dataJson);

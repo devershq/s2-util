@@ -493,6 +493,7 @@ S2Validator.<PaymentDTO>builder()
 - 비교 값이 연산자에 맞지 않으면(`GT`에 `"abc"`, `IN`에 목록이 아닌 값, `EQ`에 목록) 검증기를 만들 때 `IllegalArgumentException`이 납니다.
   목록 밖 필드의 `when("items[].type", …)`처럼 어느 행인지 정할 수 없는 조건도 같습니다.
 - 조건 필드는 현재 행/객체에서 먼저 찾고, 없으면 바깥 객체를 거쳐 루트에서 찾습니다(`items[].type` 같은 행 조건 포함).
+- 객체(`address`)를 조건에 쓰면 안이 비었어도(`{}`) 값이 있는 것으로 봅니다. 안의 값을 보려면 안쪽 필드(`address.zip`)를 쓰십시오.
 
 ### 3-3. 필드 간 상호 비교 (Cross-Field Comparisons)
 
@@ -652,7 +653,7 @@ S2Validator.<OrderDTO>builder()
     .build();
 ```
 
-**바깥 필드 참조.** NESTED/EACH 하위 검증기(와 와일드카드 행) 안의 필드 간 비교 대상(`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`)과 `when` 조건은 현재 객체에서 먼저 찾고, 없으면 바깥 객체들을 거쳐 루트까지 찾습니다. 브라우저도 같은 순서이며, 메시지에는 그 필드를 가진 검증기에 선언된 라벨이 표시됩니다.
+**바깥 필드 참조.** NESTED/EACH 하위 검증기(와 와일드카드 행) 안의 필드 간 비교 대상(`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`)과 `when` 조건은 현재 객체에서 먼저 찾고, 없으면 바깥 객체들을 거쳐 루트까지 찾습니다. 브라우저도 같은 순서이며, 메시지에는 그 필드를 가진 검증기에 선언된 라벨이 표시됩니다. 번호를 적은 필드(`items[0].end`)의 비교 대상도 그 행에서 먼저 찾습니다.
 
 ```java
 S2Validator.<OrderDTO>builder()

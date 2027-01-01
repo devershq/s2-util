@@ -493,6 +493,7 @@ S2Validator.<PaymentDTO>builder()
 - A value that does not fit the operator (`"abc"` for `GT`, a non-list for `IN`, a list for `EQ`) throws `IllegalArgumentException` when the validator is built.
   So does a condition that cannot tell which row is meant, such as `when("items[].type", …)` on a field outside the list.
 - The condition field is looked up in the current row/object first, then outer objects up to the root (including row conditions such as `items[].type`).
+- An object (`address`) used in a condition counts as present even when nothing is set inside it (`{}`). To look at a value inside, use the inner field (`address.zip`).
 
 ### 3-3. Cross-Field Comparisons
 
@@ -653,7 +654,7 @@ S2Validator.<OrderDTO>builder()
     .build();
 ```
 
-**Referring to outer fields.** Inside a NESTED/EACH sub-validator (and in wildcard rows), a cross-field target (`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`) and a `when` condition are looked up in the current object first, then in each outer object up to the root. The browser uses the same order, and the message shows the label declared in the validator that owns the field.
+**Referring to outer fields.** Inside a NESTED/EACH sub-validator (and in wildcard rows), a cross-field target (`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`) and a `when` condition are looked up in the current object first, then in each outer object up to the root. The browser uses the same order, and the message shows the label declared in the validator that owns the field. The target of a field with a row number (`items[0].end`) is also looked up in that row first.
 
 ```java
 S2Validator.<OrderDTO>builder()

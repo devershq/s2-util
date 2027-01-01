@@ -181,6 +181,17 @@ public class ReferenceTypoWarningTest {
     }
 
     @Test
+    @DisplayName("번호를 적은 이름은 그 행의 필드도 찾아본 뒤 경고한다")
+    void numberedName() {
+        Order order = new Order("A", null, null, List.of(new Row("x", 1, null, LocalDate.of(2026, 1, 1))), null);
+        validateTwice(S2Validator.<Order>builder()
+                .field("items[0].end", "행 종료").rule(S2RuleType.DATE_AFTER, "start")
+                .field("items[0].qty", "수량").rule(S2RuleType.EQUALS_FIELD, "qtty")
+                .build(), order);
+        assertEquals(List.of("qtty"), warnings);
+    }
+
+    @Test
     @DisplayName("Map 은 없는 키가 정상이라 경고하지 않는다")
     void notForMaps() {
         validateTwice(S2Validator.<Map<String, Object>>builder()

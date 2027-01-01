@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.github.javaparser.ast.CompilationUnit;
@@ -49,6 +51,9 @@ import com.github.javaparser.ast.type.Type;
 
 /** 소스에 리터럴로 적힌 규칙 기준값과 조건 값을 검사한다. */
 final class CriterionCheck {
+
+    /** 이름에 번호로 적은 행: items[0].end 의 [0] */
+    private static final Pattern NUMBERED_ROW = Pattern.compile("\\[\\d+](?=\\.)");
 
     private final SourceModel model;
 
@@ -374,10 +379,10 @@ final class CriterionCheck {
     }
 
     /**
-     * 비교 대상 필드가 대상 DTO 에 있는지 확인합니다(경고). 행 규칙({@code items[].end})의 비교 대상은 실행할 때처럼 행에서 먼저 찾고,
-     * 없으면 대상 객체에서 찾습니다.
-     * | Warns when the comparison field is not in the target DTO. For a row rule ({@code items[].end}) the row is searched
-     * first and then the target, as at runtime.
+     * 비교 대상 필드가 대상 DTO 에 있는지 확인합니다(경고). 행 규칙({@code items[].end}, {@code items[0].end})의 비교 대상은 실행할 때처럼 행에서
+     * 먼저 찾고, 없으면 대상 객체에서 찾습니다.
+     * | Warns when the comparison field is not in the target DTO. For a row rule ({@code items[].end}, {@code items[0].end})
+     * the row is searched first and then the target, as at runtime.
      */
     private void checkComparisonField(MethodCallExpr ruleCall, String target, int line, List<CriterionIssue> warnings) {
         String ownField = owningFieldName(ruleCall);
@@ -386,6 +391,13 @@ final class CriterionCheck {
             return;
         }
         int wildcard = target.indexOf("[].");
+        // 번호를 적은 행(items[0].end)도 그 행부터 찾는다
+        for (Matcher row = NUMBERED_ROW.matcher(ownField); wildcard < 0 && row.find();) {
+            String rowClass = FieldPathCheck.follow(model, ownField.substring(0, row.end()), targetClass).type();
+            if (rowClass == null || FieldPathCheck.follow(model, target, rowClass).missing() == null) {
+                return;
+            }
+        }
         FieldPathCheck.PathEnd end;
         if (ownField.contains("[]")) {
             String rowClass = FieldPathCheck.rowClass(model, ownField, targetClass);

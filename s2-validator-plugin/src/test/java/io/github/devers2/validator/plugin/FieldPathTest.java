@@ -128,6 +128,8 @@ public class FieldPathTest {
                                 .field("rows[].a").when("anything", "A").rule(S2RuleType.DATE_AFTER, "anything")
                                 .field("lines[].end").rule(S2RuleType.DATE_AFTER, "start").rule(S2RuleType.DATE_AFTER, "day")
                                 .field("lines[].end").rule(S2RuleType.DATE_AFTER, "lines[].start")
+                                .field("lines[0].end").rule(S2RuleType.DATE_AFTER, "start").rule(S2RuleType.DATE_AFTER, "day")
+                                .field("rows[0].a").rule(S2RuleType.DATE_AFTER, "anything")
                                 .field("lines[].period.to").rule(S2RuleType.DATE_AFTER, "period.from")
                                 .field("period.to").rule(S2RuleType.DATE_AFTER, "period.from")
                 """;
@@ -135,6 +137,7 @@ public class FieldPathTest {
                                 .field("lines[].end").rule(S2RuleType.DATE_AFTER, "strat")
                                 .field("lines[].end").rule(S2RuleType.DATE_AFTER, "lines[].begin")
                                 .field("period.to").rule(S2RuleType.DATE_AFTER, "period.form")
+                                .field("lines[0].end").rule(S2RuleType.DATE_AFTER, "satrt")
                 """;
         Path rules = pkg.resolve("Rules.java");
         String source = "package com.example;\npublic class Rules {\n    Object rules() {\n        return S2Validator.<Order>builder()\n%s"
@@ -148,10 +151,11 @@ public class FieldPathTest {
 
         Files.writeString(rules, source.formatted(typos));
         output = runner.build().getOutput();
-        assertTrue(output.contains("문제가 3건"), output);
+        assertTrue(output.contains("문제가 4건"), output);
         assertTrue(output.contains("'strat'가 com.example.Order.Line에 없습니다"), output);
         assertTrue(output.contains("'lines[].begin'가 com.example.Order.Line에 없습니다"), output);
         assertTrue(output.contains("'period.form'가 com.example.Order.Period에 없습니다"), output);
+        assertTrue(output.contains("'satrt'"), output);
 
         Files.writeString(rules, source.formatted(valid.replace("\"kind\"", "\"knid\"")));
         output = runner.buildAndFail().getOutput();

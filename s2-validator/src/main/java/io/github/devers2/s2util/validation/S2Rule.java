@@ -35,6 +35,7 @@ import java.time.ZonedDateTime;
 import java.time.temporal.Temporal;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -623,7 +624,8 @@ public class S2Rule implements S2RuleMessageStep {
     /**
      * Resolves the target value for cross-field comparison rules.
      * <p>
-     * Searches the local {@code target} first (e.g. row item in a collection).
+     * For a field of a numbered row ({@code items[0].end}), searches that row first, then each row around it.
+     * Searches the local {@code target} next (e.g. row item in a collection).
      * If {@code checkValue} contains a wildcard marker (e.g. {@code "items[].start"}),
      * it extracts the relative field name ({@code "start"}) and resolves it against {@code target}.
      * If not found on {@code target}, searches {@code outerTargets} in order (nearest parent first, root last) to allow
@@ -635,7 +637,8 @@ public class S2Rule implements S2RuleMessageStep {
      * </p>
      * 교차 필드 검증 규칙을 위한 기준 필드 값을 해석합니다.
      * <p>
-     * 먼저 로컬 {@code target}(예: 컬렉션 내의 특정 행 아이템)에서 값을 조회합니다.
+     * 번호를 적은 행의 필드({@code items[0].end})면 그 행부터, 이어서 그 행을 감싼 행에서 조회합니다.
+     * 그다음 로컬 {@code target}(예: 컬렉션 내의 특정 행 아이템)에서 값을 조회합니다.
      * 만약 {@code checkValue}에 와일드카드 표기(예: {@code "items[].start"})가 포함되어 있다면,
      * 상대 경로({@code "start"})를 추출하여 {@code target}에서 재조회합니다.
      * {@code target}에서 찾지 못한 경우 {@code outerTargets}를 순서대로(가까운 부모 먼저, 루트 마지막) 조회하여 상위/전역 필드 참조를 지원합니다.
@@ -655,7 +658,25 @@ public class S2Rule implements S2RuleMessageStep {
             return null;
         }
 
+        // "items[].start" 는 그 행의 start 를 가리킨다
+        String name = String.valueOf(checkValue);
+        int wildcard = name.indexOf("[].");
+        String inRow = wildcard >= 0 ? name.substring(wildcard + 3) : name;
+
         // 빈 값(공백 문자열·빈 컬렉션)이면 없는 것으로 보고 다음 후보를 찾는다(getValue 는 빈 값을 그대로 돌려줌)
+        // 0. 번호를 적은 이름(items[0].end)이면 와일드카드 행(items[].end)과 같이 가까운 행부터 조회
+        List<String> rows = field != null ? field.numberedRows : List.of();
+        for (String row : rows) {
+            if (wildcard < 0) {
+                Object value = S2Util.getValue(target, row + "." + inRow);
+                if (!S2Util.isEmpty(value)) {
+                    return value;
+                }
+            } else if (row.substring(0, row.lastIndexOf('[')).equals(name.substring(0, wildcard))) {
+                return S2Util.getValue(target, row + "." + inRow);
+            }
+        }
+
         // 1. 직접 target에서 조회 (상대 필드명: "start" 또는 단일 객체 프로퍼티)
         Object value = S2Util.getValue(target, checkValue);
         if (!S2Util.isEmpty(value)) {
@@ -688,10 +709,14 @@ public class S2Rule implements S2RuleMessageStep {
             }
         }
 
-        // "items[].start" 는 그 행의 start 를 가리킨다
-        String name = String.valueOf(checkValue);
-        int wildcard = name.indexOf("[].");
-        S2PropertyCheck.warnIfNowhere(wildcard >= 0 ? name.substring(wildcard + 3) : name, target, null, outerTargets);
+        List<Object> holders = outerTargets;
+        if (!rows.isEmpty()) {
+            holders = new ArrayList<>(outerTargets);
+            for (String row : rows) {
+                holders.add(S2Util.getValue(target, row));
+            }
+        }
+        S2PropertyCheck.warnIfNowhere(inRow, target, null, holders);
         return null;
     }
 

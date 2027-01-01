@@ -2016,6 +2016,13 @@ const lookupTargetFieldValue = (targetKey, formData, prefix = '', currentFieldNa
 
   // 2. targetKey가 "[]" 와일드카드를 포함하는 경우 (예: "items[].start")
   if (keyStr.includes('[]')) {
+    // 검증 중인 이름이 그 컬렉션의 행이면(items[1].subs[0].end) 그 행에서만 찾는다
+    const rowStart = prefix + keyStr.slice(0, keyStr.indexOf('[]') + 1);
+    if (currentFieldName.startsWith(rowStart)) {
+      const index = currentFieldName.slice(rowStart.length, currentFieldName.indexOf(']', rowStart.length));
+      const inRow = prefix + keyStr.replace('[]', `[${index}]`);
+      return has(inRow) ? formData[inRow] : null;
+    }
     if (currentIndex !== null) {
       // "items[].start" -> "items[0].start"로 치환
       const resolvedWithIndex = keyStr.replace('[]', `[${currentIndex}]`);
@@ -2042,8 +2049,14 @@ const lookupTargetFieldValue = (targetKey, formData, prefix = '', currentFieldNa
   const addScope = (scope) => {
     if (scope && !scopes.includes(scope)) scopes.push(scope);
   };
-  // 와일드카드 행(items[0].)이 자기 객체보다 안쪽이면 행이 가장 가깝다(예: prefix "a.", 필드 "a.items[0].x")
-  if (itemPrefix && itemPrefix.length > prefix.length && itemPrefix.startsWith(prefix)) addScope(itemPrefix);
+  // 와일드카드 행(items[0].)이 자기 객체보다 안쪽이면 행이 가장 가깝다(예: prefix "a.", 필드 "a.items[0].x").
+  // 이름에 번호로 적은 행이 더 있으면(items[0].subs[1].x) 안쪽 행부터 바깥 행으로
+  let row = itemPrefix;
+  while (row.length > prefix.length && row.startsWith(prefix)) {
+    addScope(row);
+    const outer = /^(.*\[\d+\]\.)./.exec(row);
+    row = outer ? outer[1] : '';
+  }
   // 자기 객체에서 바깥으로: "items[0].period." → "items[0]." → …
   for (let scope = prefix; scope; scope = parentPrefix(scope)) addScope(scope);
   addScope(itemPrefix);

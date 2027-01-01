@@ -27,6 +27,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import io.github.devers2.s2util.core.S2StringUtil;
 import io.github.devers2.s2util.core.S2Util;
@@ -89,6 +91,15 @@ public class S2Field<T> {
     /** Pointer to the most recently added rule for subsequent message configuration */
     private S2RuleMessageStep currentRule;
 
+    /** 이름에 번호로 적은 행 */
+    private static final Pattern NUMBERED_ROW = Pattern.compile("\\[\\d+](?=\\.)");
+
+    /**
+     * 이름에 번호로 적은 행들(가까운 순서): {@code items[0].subs[1].end} 는 {@code [items[0].subs[1], items[0]]}. 와일드카드 이름은 행 객체에서
+     * 읽으므로 그 뒤만 본다({@code items[].subs[1].end} 는 {@code [subs[1]]}).
+     */
+    final List<String> numberedRows;
+
     /**
      * Internal constructor for field initialization.
      * <p>
@@ -114,6 +125,19 @@ public class S2Field<T> {
         this.validator = validator;
         this.name = name;
         this.label = label != null && !label.isBlank() ? label : String.valueOf(name);
+        List<String> rows = new ArrayList<>();
+        String inOwner = String.valueOf(name).substring(rowPrefix().length());
+        for (Matcher row = NUMBERED_ROW.matcher(inOwner); row.find();) {
+            rows.add(0, inOwner.substring(0, row.end()));
+        }
+        this.numberedRows = List.copyOf(rows);
+    }
+
+    /** 와일드카드 이름이 가리키는 행({@code items[].end} 의 {@code "items[]."}), 아니면 빈 글자 */
+    private String rowPrefix() {
+        String text = String.valueOf(name);
+        int wildcard = text.indexOf("[].");
+        return wildcard < 0 ? "" : text.substring(0, wildcard + 3);
     }
 
     /**
@@ -746,10 +770,14 @@ public class S2Field<T> {
         String key = String.valueOf(criterion);
         String label = null;
         // Same order as the value lookup (S2Rule.lookupTargetValue): the row first, then the declared name. | 값 조회(S2Rule.lookupTargetValue)와 같은 순서: 행 먼저, 그다음 선언된 이름
-        String ownName = String.valueOf(name);
-        int wildcard = ownName.indexOf("[]");
-        if (wildcard >= 0 && !key.contains("[]")) {
-            label = findDeclaredLabel(validator, ownName.substring(0, wildcard + 2) + "." + key);
+        String rowPrefix = rowPrefix();
+        if (!key.contains("[]")) {
+            for (int i = 0; label == null && i < numberedRows.size(); i++) {
+                label = findDeclaredLabel(validator, rowPrefix + numberedRows.get(i) + "." + key);
+            }
+            if (label == null && !rowPrefix.isEmpty()) {
+                label = findDeclaredLabel(validator, rowPrefix + key);
+            }
         }
         if (label == null) {
             label = findDeclaredLabel(validator, key);
