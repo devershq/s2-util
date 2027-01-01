@@ -23,6 +23,7 @@ package io.github.devers2.s2util.core;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.MonthDay;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -33,7 +34,9 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.IsoFields;
 import java.time.temporal.Temporal;
+import java.time.temporal.TemporalAccessor;
 import java.time.temporal.TemporalQuery;
 import java.util.ArrayList;
 import java.util.List;
@@ -127,6 +130,26 @@ public class S2DateUtil {
             }
         }
         throw first;
+    }
+
+    /**
+     * 연·월·일이 다 있지 않은 패턴({@code yyyy-MM}, {@code MM-dd} 등)은 {@link ResolverStyle#STRICT} 도 날짜를 만들지 않아 값의 범위를 보지 않는다
+     * (13월·2월 30일이 통과) — 남은 필드의 범위를 여기서 본다.
+     */
+    private static TemporalAccessor requireValidFields(TemporalAccessor parsed) {
+        for (ChronoField field : ChronoField.values()) {
+            if (parsed.isSupported(field)) {
+                field.checkValidValue(parsed.getLong(field));
+            }
+        }
+        if (parsed.isSupported(IsoFields.QUARTER_OF_YEAR)) {
+            IsoFields.QUARTER_OF_YEAR.range().checkValidValue(parsed.getLong(IsoFields.QUARTER_OF_YEAR), IsoFields.QUARTER_OF_YEAR);
+        }
+        // 연도가 없으면 2월 29일은 있는 날로 본다
+        if (parsed.isSupported(ChronoField.MONTH_OF_YEAR) && parsed.isSupported(ChronoField.DAY_OF_MONTH)) {
+            MonthDay.of(parsed.get(ChronoField.MONTH_OF_YEAR), parsed.get(ChronoField.DAY_OF_MONTH));
+        }
+        return parsed;
     }
 
     /** 빈 입력의 예외. 잘못된 입력과 같은 종류로 알린다 — 빈 패턴은 IllegalArgumentException, 빈 일시는 DateTimeParseException */
@@ -326,13 +349,16 @@ public class S2DateUtil {
      *
      * @param dateTimeString The datetime string to validate
      * @param pattern        The format pattern
-     * @return {@code true} if valid, {@code false} if either argument is blank (an invalid value throws) |
-     *         유효하면 true, 인자가 비어 있으면 false(잘못된 값은 예외)
-     * @throws DateTimeParseException If the value does not match the pattern; pass {@code false} as the third argument to
-     *                                get {@code false} instead | 패턴에 맞지 않을 때. 예외 대신 false 를 받으려면 셋째 인자에 false
+     * @return {@code true} if valid, {@code false} if the value does not match the pattern or either argument is blank |
+     *         유효하면 true, 값이 패턴에 맞지 않거나 인자가 비어 있으면 false
+     * @throws IllegalArgumentException If the pattern itself is invalid | 패턴 자체가 잘못된 경우
      */
-    public static boolean isValidDate(String dateTimeString, String pattern) throws DateTimeParseException {
-        return isValidDate(dateTimeString, pattern, true);
+    public static boolean isValidDate(String dateTimeString, String pattern) {
+        try {
+            return isValidDate(dateTimeString, pattern, true);
+        } catch (DateTimeParseException e) {
+            return false;
+        }
     }
 
     /**
@@ -345,14 +371,14 @@ public class S2DateUtil {
      *
      * @param dateTimeString   The datetime string
      * @param pattern          The format pattern
-     * @param isThrowException Whether to throw an exception on invalid format
+     * @param isThrowException Whether to throw an exception on an invalid value or pattern | 값이나 패턴이 잘못되었을 때 예외를 던질지 여부
      * @return {@code true} if valid, {@code false} otherwise
      */
     public static boolean isValidDate(String dateTimeString, String pattern, boolean isThrowException) {
         var result = false;
         if (dateTimeString != null && !dateTimeString.isBlank() && pattern != null && !pattern.isBlank()) {
             try {
-                parseStrict(dateTimeString, pattern, temporal -> temporal);
+                parseStrict(dateTimeString, pattern, S2DateUtil::requireValidFields);
                 result = true;
             } catch (DateTimeParseException | IllegalArgumentException e) {
                 if (logger.isDebugEnabled()) {
@@ -775,16 +801,18 @@ public class S2DateUtil {
      *                       - "yyyy-MM-dd HH:mm:ss VV" -> 2026-01-03 20:00:00 Asia/Seoul
      *                       - "yyyy-MM-dd HH:mm:ssXXX '['VV']'" -> 2026-01-03 20:00:00+09:00 [Asia/Seoul]
      * @param zoneIdStr      The fallback zone ID if none present in the pattern
-     * @return The parsed {@link ZonedDateTime}
+     * @return The parsed {@link ZonedDateTime}, or {@code null} if the value cannot be parsed |
+     *         변환한 값. 일시를 해석할 수 없으면 {@code null}
+     * @throws java.time.DateTimeException If {@code zoneIdStr} is not a known zone | {@code zoneIdStr} 이 없는 지역일 때(오타 등)
      */
     public static ZonedDateTime parseToZonedDateTime(String dateTimeString, String pattern, String zoneIdStr) {
         if (dateTimeString == null || dateTimeString.isBlank() || pattern == null || pattern.isBlank()) {
             return null;
         }
 
+        // 지역 이름의 오타는 값의 문제가 아니므로 null 로 감추지 않는다(convertToZone 과 같음)
+        var zoneId = (zoneIdStr == null || zoneIdStr.isBlank()) ? ZoneId.systemDefault() : ZoneId.of(zoneIdStr);
         try {
-            var zoneId = (zoneIdStr == null || zoneIdStr.isBlank()) ? ZoneId.systemDefault() : ZoneId.of(zoneIdStr);
-
             // 패턴에 지역 정보(V)나 오프셋 정보가 포함되어 있는지 확인하여 파싱함
             // 따옴표 리터럴('z' 등)은 빼고, 오프셋 x·O 도 시간대 정보로 본다(이전에는 x 를 놓쳐 오프셋을 버리고 zoneId 로 해석)
             if (ZONE_FIELDS.matcher(pattern.replaceAll("'[^']*'", "")).find()) {

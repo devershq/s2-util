@@ -3,9 +3,12 @@ package io.github.devers2.s2util.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
@@ -91,6 +94,41 @@ class S2CoreUtilFixesTest {
         assertTrue(S2DateUtil.isValidDate("24/01/31", "yy/MM/dd", false));
         assertTrue(S2DateUtil.isValidDate("2024-01-31 23:59:59", "yyyy-MM-dd HH:mm:ss", false));
         assertTrue(S2DateUtil.isValidDate("2024-01-31", "uuuu-MM-dd", false));
+    }
+
+    /** 연·월·일이 다 있지 않은 패턴은 날짜가 만들어지지 않아 13월·2월 30일이 통과했다 */
+    @Test
+    void partialDatePatternsCheckEachField() {
+        String[][] wrong = { { "2024-13", "yyyy-MM" }, { "2024-00", "uuuu-MM" }, { "202413", "yyyyMM" }, { "13-45", "MM-dd" }, { "02-30", "MM-dd" },
+                { "04-31", "MM-dd" }, { "13", "MM" }, { "32", "dd" }, { "2024-5", "yyyy-Q" }, { "02-30 10:00", "MM-dd HH:mm" } };
+        for (String[] c : wrong) {
+            assertFalse(S2DateUtil.isValidDate(c[0], c[1], false), c[0] + " " + c[1]);
+            assertThrows(DateTimeParseException.class, () -> S2DateUtil.isValidDate(c[0], c[1], true), c[0] + " " + c[1]);
+        }
+        String[][] right = { { "2024-12", "yyyy-MM" }, { "202401", "yyyyMM" }, { "12-31", "MM-dd" }, { "02-29", "MM-dd" }, { "12", "MM" }, { "31", "dd" },
+                { "2024", "yyyy" }, { "2024-4", "yyyy-Q" }, { "23:59", "HH:mm" }, { "2024-01-31T10:00+09:00", "yyyy-MM-dd'T'HH:mmXXX" } };
+        for (String[] c : right) {
+            assertTrue(S2DateUtil.isValidDate(c[0], c[1], false), c[0] + " " + c[1]);
+        }
+    }
+
+    /** 인자 두 개짜리는 잘못된 값에 예외를 던져, 이름대로 if 에 쓸 수 없었다 */
+    @Test
+    void isValidDateAnswersFalseForAWrongValue() {
+        assertTrue(S2DateUtil.isValidDate("2024-02-29", "yyyy-MM-dd"));
+        for (String wrong : new String[] { "2024-02-30", "2024/01/01", "내일", "", null }) {
+            assertFalse(S2DateUtil.isValidDate(wrong, "yyyy-MM-dd"), wrong);
+        }
+        // 패턴이 잘못된 것은 값의 문제가 아니므로 감추지 않는다
+        assertThrows(IllegalArgumentException.class, () -> S2DateUtil.isValidDate("2024-01-01", "yyyy-MM-ddTHH"));
+    }
+
+    /** 지역 이름의 오타까지 null 이라, 값이 잘못된 것과 구별할 수 없었다 */
+    @Test
+    void unknownZoneIsNotHiddenAsNull() {
+        assertThrows(DateTimeException.class, () -> S2DateUtil.parseToZonedDateTime("2024-01-01 10:00", "yyyy-MM-dd HH:mm", "Asia/Soul"));
+        assertNull(S2DateUtil.parseToZonedDateTime("2024-02-30 10:00", "yyyy-MM-dd HH:mm", "Asia/Seoul"));
+        assertNull(S2DateUtil.parseToZonedDateTime("", "yyyy-MM-dd HH:mm", "Asia/Seoul"));
     }
 
     @Test
