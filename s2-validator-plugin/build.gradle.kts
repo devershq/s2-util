@@ -66,7 +66,7 @@ configure<GradlePluginDevelopmentExtension> {
 }
 
 group = "io.github.devers2"
-version = "2.3.0"
+version = "2.4.0-SNAPSHOT"
 
 // 원격 저장소에 스냅샷(-SNAPSHOT)은 develop 에서만, 정식 번호는 커밋을 마친 main 에서만 올린다 — 어긋나면 S2BuildUtils 가 배포를 막는다
 extra["snapshotBranch"] = "develop"
