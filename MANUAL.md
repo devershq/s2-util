@@ -804,6 +804,8 @@ S2Validator<JoinForm> withExtra = S2BeanValidation.of(JoinForm.class)
 
 **Known differences**: S2 judges required, minimum length and format on the value with surrounding spaces (including NBSP and the ideographic space) trimmed, so `@Size(min = 2)` on a value like `"a "`, or `@NotBlank` on a value of only NBSP, can fail in the browser only. Ordinary input behaves the same, and a test comparing against Hibernate Validator with random input checks this scope.
 
+**A blank field**, on the other hand, can be rejected by the server only. S2 rules skip an empty value, but Bean Validation also applies `@Size(min = 2)`, `@Pattern`, `@Email(regexp = ...)`, and `@Min` and the like on a text field, to an empty string (`""`). Add `@NotBlank` when the field must be filled in; when it may stay blank, turn empty strings into `null` with Spring's `StringTrimmerEditor(true)`.
+
 **With server validation**: the server is validated by Bean Validation, so do not validate it again with the converted validator (the same error would appear twice). Add only the rules Bean Validation lacks to the `@Valid` flow with [`S2SpringValidator`](#adding-to-the-valid-flow-with-bean-validation-s2springvalidator).
 
 **Dependency**: needs `jakarta.validation:jakarta.validation-api` 3.x (Spring Boot: `spring-boot-starter-validation`), used by this feature only. The published POM lists it as optional (`<optional>true</optional>`), so it is not pulled into your project. Without it, `S2BeanValidation.of()` throws an `IllegalStateException` naming the dependency to add, and everything else keeps working. `javax.validation` (pre-Jakarta) is not supported.

@@ -12,7 +12,7 @@ updates:
       day: "monday"
 
     # [메이저 업그레이드 제한 규칙]
-    # s2-util 라이브러리의 표준 플랫폼 규격(Java 21, Spring Framework 6,
+    # s2-util 라이브러리의 표준 플랫폼 규격(Java 17, Spring Framework 6,
     # Spring Boot 3, Jakarta EE 10)에 종속된 의존성은 하위 호환성 보호를 위해
     # 메이저 업그레이드를 제외하고 마이너/패치 업데이트만 수신합니다.
     ignore:

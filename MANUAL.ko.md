@@ -803,6 +803,8 @@ S2Validator<JoinForm> withExtra = S2BeanValidation.of(JoinForm.class)
 
 **알려진 차이**: S2 는 앞뒤 공백(NBSP·전각 공백 포함)을 뺀 값으로 필수·최소 길이·형식을 판정하므로, `"a "` 같은 값의 `@Size(min = 2)`나 NBSP 만 있는 값의 `@NotBlank`는 브라우저에서만 실패할 수 있습니다. 일반 입력에서는 차이가 없고, 무작위 입력으로 Hibernate Validator 와 비교하는 시험이 이 범위를 확인합니다.
 
+**빈 칸**은 반대로 서버만 거부할 수 있습니다. S2 규칙은 빈 값을 건너뛰지만, Bean Validation 은 빈 문자열(`""`)에도 `@Size(min = 2)`·`@Pattern`·`@Email(regexp = ...)`과 문자열 필드의 `@Min` 등을 적용합니다. 꼭 채워야 하는 칸이면 `@NotBlank`를 함께 달고, 비워도 되는 칸이면 Spring 의 `StringTrimmerEditor(true)`로 빈 문자열을 `null`로 바꾸십시오.
+
 **서버 검증과 함께**: 서버는 Bean Validation 이 맡으므로 변환한 검증기로 서버를 다시 검증하지 마십시오(같은 오류가 두 번 납니다). Bean Validation 에 없는 규칙만 [`S2SpringValidator`](#bean-validation-과-함께-valid-흐름에-얹기-s2springvalidator)로 `@Valid` 흐름에 더합니다.
 
 **의존성**: `jakarta.validation:jakarta.validation-api` 3.x(Spring Boot 는 `spring-boot-starter-validation`)가 필요하며 이 기능만 씁니다. 배포 POM 에는 선택 의존성(`<optional>true</optional>`)으로 표시되어 프로젝트로 끌려오지 않습니다. 없을 때 `S2BeanValidation.of()`를 부르면 추가할 의존성을 알려 주는 `IllegalStateException`이 나고, 나머지 기능은 그대로 동작합니다. `javax.validation`(Jakarta 이전)은 지원하지 않습니다.
