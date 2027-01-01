@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -430,7 +430,7 @@ if (project.hasProperty("targetSources")) {
 }
 
 // 저작권 연도 업데이트 (수정이 필요한 경우에만 파일 IO 발생)
-S2BuildUtils.updateCopyright(project, arrayOf("README.md"))
+S2BuildUtils.updateCopyright(project, arrayOf("README.md", "README.ko.md", "build.gradle.kts"))
 
 
 // ========================================================================
@@ -484,6 +484,7 @@ subprojects {
             subResourcesSrcRoot,
             "src/main/webapp",
             "README.md",
+            "README.ko.md",
             "build.gradle.kts"
         )
     )

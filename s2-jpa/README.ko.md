@@ -218,7 +218,7 @@ String clause = String.format("AND m.name = %s", userName);  // SQL 인젝션!
 
 본 라이브러리는 **Apache License 2.0** 하에 제공됩니다. 사용자는 라이선스의 의무 사항(저작권 고지, 소스 코드 공개 범위 등)을 준수하는 조건 하에 자유롭게 사용, 수정 및 재배포가 가능합니다. 상세한 조건은 **[LICENSE](./LICENSE)** 파일을 반드시 확인해 주세요.
 
-- **저작권 2020 - 2026 devers2 (이승수, 대한민국 대전)**
+- **저작권 2020 - 2027 devers2 (이승수, 대한민국 대전)**
 - 문의: [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com)
 
 **제3자 라이브러리 고지:** 본 프로젝트는 외부 라이브러리를 사용합니다. 상세한 제3자 라이브러리 고지사항은 **[licenses/NOTICE](./licenses/NOTICE)** 파일을 참조해 주세요.

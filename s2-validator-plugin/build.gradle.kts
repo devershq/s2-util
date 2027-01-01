@@ -1,7 +1,7 @@
 /**
  * S2Util Library
  *
- * Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)
+ * Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)
  * Contact: eseungsu.dev@gmail.com
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -150,6 +150,9 @@ extra["releaseCompatibility"] = JavaVersion.VERSION_17
 S2BuildUtils.configureJavaCompatibility(project)
 S2BuildUtils.configurePublishArtifacts(project)
 S2BuildUtils.configureTestDefaults(project)
+
+// 저작권 연도 업데이트 (수정이 필요한 경우에만 파일 IO 발생)
+S2BuildUtils.updateCopyright(project, arrayOf("src/main/java", "README.md", "README.ko.md", "build.gradle.kts"))
 
 // RuleTypeSyncTest 가 읽는 s2-validator 소스 — 바뀌면 시험을 다시 돌린다
 tasks.test {

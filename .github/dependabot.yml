@@ -24,10 +24,8 @@ updates:
       - dependency-name: "org.springframework.boot:*"
         update-types: ["version-update:semver-major"]
 
-      # Jakarta EE 10 표준 스펙 유지 (Servlet 6.x, JSP 4.x, JPA 3.x)
+      # Jakarta EE 10 표준 스펙 유지 (Servlet 6.x, JPA 3.x)
       - dependency-name: "jakarta.servlet:*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "jakarta.servlet.jsp:*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "jakarta.persistence:*"
         update-types: ["version-update:semver-major"]
@@ -41,8 +39,7 @@ updates:
       - dependency-name: "gradle"
         update-types: ["version-update:semver-major"]
 
-    # ※ 그 외 독립 유틸리티 라이브러리(caffeine, lz4, uuid-creator, commons-pool2,
-    #    slf4j, junit, mockito 등)는 메이저/마이너/패치 모두 정상 수신됩니다.
+    # ※ 그 외 독립 유틸리티 라이브러리(caffeine, slf4j, junit, mockito 등)는 메이저/마이너/패치 모두 정상 수신됩니다.
 
   # --------------------------------------------------------------------------
   # 2. GitHub Actions 버전 관리 (CI 도구 생태계)
