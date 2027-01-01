@@ -378,7 +378,8 @@ public class S2Rule implements S2RuleMessageStep {
                         .allMatch(e -> evaluate(trimIfString(e), e, target, outerTargets));
             }
             if (present.isEmpty()) {
-                return true;
+                // 빈 요소만 들었어도 개수는 그대로다 — 빈 값을 여러 개 보내 상한을 넘기는 것을 막는다
+                return ruleType != S2RuleType.MAX_SIZE || elements.size() <= toIntCriterion(checkValue);
             }
         }
         if (ruleType == S2RuleType.REQUIRED) {

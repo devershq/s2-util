@@ -406,7 +406,7 @@ S2Validator.check(order.isPayable(), "Order")
 - **Multiple values (collections, arrays, checkbox groups, multi-selects)**:
   - Length, byte, numeric, format and date rules are judged per element and every element must pass (empty elements are skipped). `String[]` parameter maps are validated as is.
   - `REQUIRED` passes only if at least one element is not empty (`["", " "]` is empty).
-  - Check the count with `MIN_SIZE`/`MAX_SIZE` (e.g. pick 2 to 5 interests). A single value counts as one. Choosing nothing is an empty value and passes `MIN_SIZE`, so add `REQUIRED` when a choice is mandatory.
+  - Check the count with `MIN_SIZE`/`MAX_SIZE` (e.g. pick 2 to 5 interests). A single value counts as one. Choosing nothing is an empty value and passes `MIN_SIZE`, so add `REQUIRED` when a choice is mandatory. Inputs left empty are counted too (a file input with nothing chosen is not).
   - In a form with rows (`items[0].qty`, `items[1].qty`), `field("items").rule(MIN_SIZE, 1)` counts the rows. With no row at all the browser treats the field as one that is not on the page and skips it, and the server judges it.
 - **Form parameter `Map`**:
   - A `Map` with flattened keys (`{"items[0].qty": "3", "address.zip": "01234"}`) is validated like a nested one: `items[].qty`, `address.zip`, and `REQUIRED`, `MIN_SIZE`, `MAX_SIZE`, `NESTED` and `EACH`.

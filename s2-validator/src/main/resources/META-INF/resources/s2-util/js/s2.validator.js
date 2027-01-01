@@ -2112,7 +2112,8 @@ const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
         .every((v) => validateCheck(v, rule, formData, prefix, fieldName));
     }
     if (present.length === 0) {
-      return true;
+      // 빈 요소만 들었어도 개수는 그대로다(서버 S2Rule 과 같음)
+      return rule.type !== 'MAX_SIZE' || value.length <= parseInt(rule.value);
     }
   }
 

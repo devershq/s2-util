@@ -44,6 +44,7 @@
 - **`S2Validator.of(target)…validate()` 의 반환값을 쓰지 않아도 Error Prone 이 `CheckReturnValue` 로 지적하지 않습니다.** 이 호출은 실패하면 예외를 던지거나 처리기에 오류를 넘기므로 반환값을 쓰지 않는 것이 맞습니다. `check(값, 라벨)…validate()` 도 같습니다. `validate()` 를 부르지 않은 체인과, `false` 만 돌려주는 `check(값)…validate()` 는 지금처럼 지적합니다. `of(target, false)` 는 예외를 던지지 않으니 반환값을 꼭 확인하십시오. 실행 동작은 그대로입니다.
 - `S2DateUtil.isValidDate`: 연·월·일이 다 있지 않은 패턴에서 없는 달·날이 통과하던 문제(`yyyy-MM` 의 `2024-13`, `MM-dd` 의 `02-30`).
 - **이름을 펼친 키로 담은 `Map`(폼 파라미터, `{"items[0].qty": "3"}`)에서 `items[].qty` 나 `items` 의 `MIN_SIZE`·`NESTED`·`EACH` 규칙이 실행되지 않던 문제.** 잘못된 값도 통과했습니다.
+- **`MAX_SIZE` 가 빈 값만 든 목록을 세지 않던 문제.** `["", "", ""]` 이 `MAX_SIZE 2` 를 서버·브라우저 모두 통과했습니다. 이제 3개로 셉니다. 고르지 않은 파일 칸은 지금처럼 세지 않습니다.
 - `messages.properties` 의 필드별 코드(`valid.err.required.joinForm.email`)에 `{0|은}` 을 쓰면 `th:errors` 화면이 500 오류가 나던 문제.
 - `s2.validator.js`:
   - 이름이 `elements`·`matches`·`dataset` 인 입력칸이 있는 폼에서 검증이 빠지거나 늘 막히던 문제.

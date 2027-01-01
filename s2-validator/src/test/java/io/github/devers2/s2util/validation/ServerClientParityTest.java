@@ -212,6 +212,12 @@ public class ServerClientParityTest {
                 Arguments.of("MAX_SIZE: 2개 이하(2개) → 성공", S2RuleType.MAX_SIZE, 2, List.of("a", "b"), true),
                 Arguments.of("MAX_SIZE: 단일 값 → 성공", S2RuleType.MAX_SIZE, 2, "a", true),
                 Arguments.of("MAX_SIZE: 빈값 → 성공(skip)", S2RuleType.MAX_SIZE, 2, null, true),
+                Arguments.of("MAX_SIZE: 빈 글자만 3개도 3개 → 실패", S2RuleType.MAX_SIZE, 2, List.of("", " ", ""), false),
+                Arguments.of("MAX_SIZE: null 만 3개도 3개 → 실패", S2RuleType.MAX_SIZE, 2, Arrays.asList(null, null, null), false),
+                Arguments.of("MAX_SIZE: 빈 객체만 3개도 3개 → 실패", S2RuleType.MAX_SIZE, 2, List.of(Map.of(), Map.of(), Map.of()), false),
+                Arguments.of("MAX_SIZE: 빈 글자만 2개 → 성공", S2RuleType.MAX_SIZE, 2, List.of("", ""), true),
+                Arguments.of("MAX_SIZE: 빈 목록 → 성공", S2RuleType.MAX_SIZE, 1, List.of(), true),
+                Arguments.of("MIN_SIZE: 빈 글자만 있으면 빈 값 → 성공(skip)", S2RuleType.MIN_SIZE, 2, List.of(""), true),
 
                 // ── MAX_BYTE ─────────────────────────────────────────────
                 Arguments.of("MAX_BYTE: ASCII 2바이트 → 성공", S2RuleType.MAX_BYTE, 5, "ab", true),

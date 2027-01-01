@@ -121,6 +121,8 @@ public class UploadedFileTest {
         assertEquals(List.of(), failed(rule(S2RuleType.MAX_SIZE, 1), List.of(file("a.png"), NOT_CHOSEN)));
         assertEquals(1, failed(rule(S2RuleType.MIN_SIZE, 2), List.of(file("a.png"), NOT_CHOSEN)).size());
         assertEquals(1, failed(rule(S2RuleType.MAX_SIZE, 1), List.of(file("a.png"), file("b.png"))).size());
+        // 하나도 고르지 않은 칸 둘은 0개다
+        assertEquals(List.of(), failed(rule(S2RuleType.MAX_SIZE, 1), List.of(NOT_CHOSEN, NOT_CHOSEN)));
     }
 
     @Test

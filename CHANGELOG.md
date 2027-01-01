@@ -44,6 +44,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - **Error Prone no longer reports `CheckReturnValue` for `S2Validator.of(target)…validate()`** when the result is not used. This call throws on failure (or passes the errors to the handler), so ignoring the result is correct. The same applies to `check(value, label)…validate()`. A chain that never calls `validate()` and `check(value)…validate()`, which only returns `false`, are still reported. With `of(target, false)` nothing is thrown, so always check the result. Runtime behavior is unchanged.
 - `S2DateUtil.isValidDate`: a nonexistent month or day passed when the pattern did not have year, month and day (`2024-13` with `yyyy-MM`, `02-30` with `MM-dd`).
 - **In a `Map` with flattened keys (form parameters, `{"items[0].qty": "3"}`), `items[].qty` and the `MIN_SIZE`, `NESTED` and `EACH` rules of `items` did not run**, so invalid values passed.
+- **`MAX_SIZE` did not count a list that held only empty values.** `["", "", ""]` passed `MAX_SIZE 2` on both the server and the browser; it now counts as 3. File inputs with nothing chosen are still not counted.
 - `{0|은}` in a per-field code of `messages.properties` (`valid.err.required.joinForm.email`) made a `th:errors` page fail with a 500 error.
 - `s2.validator.js`:
   - In a form with an input named `elements`, `matches` or `dataset`, validation was skipped or the form was never submitted.
