@@ -371,6 +371,23 @@ class S2PropertyAccessTest {
         assertEquals(1, assertTimeoutPreemptively(Duration.ofSeconds(1), () -> S2Util.getValue(request, "page", 1)));
     }
 
+    /** toString() 이 값이 아닌 것을 글자로 바꾸면 "Optional[a]"·"[Ljava.lang.String;@1b2c" 가 화면과 DB 에 들어간다. */
+    @Test
+    void onlyValuesBecomeText() {
+        assertEquals("a", S2Util.cast(java.util.Optional.of("a"), String.class));
+        assertEquals(5, S2Util.cast(java.util.Optional.of("5"), Integer.class));
+        assertNull(S2Util.cast(java.util.Optional.empty(), String.class));
+        for (Object notText : List.of(new String[] { "a" }, new int[] { 1 }, List.of("a"), Map.of("k", "v"), new Object())) {
+            assertNull(S2Util.cast(notText, String.class));
+            assertEquals("-", S2Util.getValue(Map.of("v", notText), "v", "-"));
+        }
+        // toString() 을 정한 것은 값으로 본다
+        for (Object text : List.of(1.5, true, 'c', Thread.State.NEW, java.time.LocalDate.of(2027, 1, 1), new StringBuilder("sb"),
+                java.util.Locale.KOREA, new java.util.UUID(1, 2))) {
+            assertEquals(text.toString(), S2Util.cast(text, String.class));
+        }
+    }
+
     /** "NaN" 은 모든 크기 비교가 거짓이라 요청 값이 범위 검사를 빠져나간다. */
     @Test
     void textThatIsNotAPlainNumberIsNotADouble() {

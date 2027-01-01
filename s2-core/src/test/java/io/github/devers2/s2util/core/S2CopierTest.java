@@ -575,4 +575,65 @@ class S2CopierTest {
         assertEquals("p", parentCopy.name);
         assertSame(parentCopy, parentCopy.children.get(0).parent);
     }
+
+    /** 필드는 문자열인데 getter 만 Optional 로 감싼 속성 */
+    public static class Profile {
+        public String nickname;
+        public Long score;
+        public Profile inner;
+
+        public java.util.Optional<String> getNickname() {
+            return java.util.Optional.ofNullable(nickname);
+        }
+
+        public java.util.Optional<Long> getScore() {
+            return java.util.Optional.ofNullable(score);
+        }
+    }
+
+    public static class ProfileDto {
+        public String nickname = "이전";
+        public int score = -1;
+        public java.util.Optional<String> wrapped;
+        public Object any;
+    }
+
+    public record ProfileRecord(String nickname, int score) {
+    }
+
+    @Test
+    void optionalPropertyIsCopiedAsTheValueInside() {
+        Profile source = new Profile();
+        source.nickname = "neo";
+        source.score = 7L;
+        ProfileDto dto = S2Copier.from(source).map("nickname", "wrapped").map("nickname", "any").to(ProfileDto.class);
+        assertEquals("neo", dto.nickname);
+        assertEquals(7, dto.score);
+        // Optional 을 담을 수 있는 자리에는 그대로
+        assertEquals(java.util.Optional.of("neo"), dto.wrapped);
+        assertEquals(java.util.Optional.of("neo"), dto.any);
+        assertEquals(new ProfileRecord("neo", 7), S2Copier.from(source).to(ProfileRecord.class));
+
+        // 깊은 복사한 안쪽 객체에서도 빠지지 않는다
+        Profile outer = new Profile();
+        outer.inner = source;
+        Profile copied = S2Copier.from(outer).deep().to(Profile.class);
+        assertNotSame(source, copied.inner);
+        assertEquals("neo", copied.inner.nickname);
+        assertEquals(7L, copied.inner.score);
+
+        // 비었으면 null 과 같다
+        assertNull(S2Copier.from(new Profile()).to(new ProfileDto()).nickname);
+        assertEquals("이전", S2Copier.from(new Profile()).ignoreNulls().to(new ProfileDto()).nickname);
+    }
+
+    @Test
+    void arrayOrObjectIsNotCopiedAsItsDebugText() {
+        // HttpServletRequest.getParameterMap() 은 값이 모두 String[]
+        ProfileDto dto = S2Copier.from(Map.of("nickname", new String[] { "neo" })).to(new ProfileDto());
+        assertEquals("이전", dto.nickname);
+        assertEquals("이전", S2Copier.from(Map.of("nickname", List.of("neo"))).to(new ProfileDto()).nickname);
+        assertEquals("이전", S2Copier.from(Map.of("nickname", new Child())).to(new ProfileDto()).nickname);
+        assertEquals("2027-01-01", S2Copier.from(Map.of("nickname", LocalDate.of(2027, 1, 1))).to(new ProfileDto()).nickname);
+    }
 }

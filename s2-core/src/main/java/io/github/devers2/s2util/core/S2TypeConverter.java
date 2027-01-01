@@ -54,7 +54,10 @@ final class S2TypeConverter {
      * <li><b>Boolean:</b> {@code true}/{@code 1}/{@code on}/{@code yes}/{@code y} and {@code false}/{@code 0}/{@code off}/{@code no}/{@code n}
      * (case-insensitive); anything else is a conversion failure. | 그 밖의 문자열은 변환 실패.</li>
      * <li><b>Enum:</b> by constant name. | 상수 이름으로.</li>
-     * <li><b>String:</b> Universal {@code toString()} fallback for target String type.</li>
+     * <li><b>String:</b> the value's {@code toString()}. Arrays, collections, maps and objects without a {@code toString()}
+     * of their own are a conversion failure, never {@code "[Ljava.lang.String;@1b2c"}. | 값의 {@code toString()}. 배열·컬렉션·맵과
+     * {@code toString()} 을 정하지 않은 객체는 변환 실패.</li>
+     * <li><b>Optional:</b> converted from the value inside; an empty one is a conversion failure. | 안의 값을 변환하며, 비었으면 변환 실패.</li>
      * <li><b>Character:</b> from a one-character string. | 한 글자 문자열에서.</li>
      * <li><b>Default value type:</b> a {@code List}/{@code Set}/{@code Map}/{@code Queue} default accepts any value of the
      * same kind, and an enum default any constant of that enum. | 목록·집합·맵·큐 기본값은 같은 종류의 값을, 열거형 기본값은 그
@@ -96,6 +99,10 @@ final class S2TypeConverter {
             // Fast-Path: 이미 타입 일치 시 즉시 반환
             if (castCls.isInstance(value)) {
                 return castCls.cast(value);
+            }
+
+            if (value instanceof java.util.Optional<?> optional) {
+                return optional.isPresent() ? convert(optional.get(), castCls, defaultValue, emptyAsDefault) : defaultValue;
             }
 
             // 정수 타입: 소수점이 있거나 범위를 넘는 값은 잘라 내거나 넘치게 하지 않고 변환 실패(기본값)로 본다 (3.7 → 3, 1e10 → 음수 방지)
@@ -164,7 +171,7 @@ final class S2TypeConverter {
             }
             // Common-Path: 문자열 및 기타
             if (castCls == String.class) {
-                return (T) value.toString();
+                return HAS_TEXT_FORM.get(S2Cache.getRealClass(value)) ? (T) value.toString() : defaultValue;
             }
 
             // 기본값이 있으면 관계없는 타입도 변환 실패로 보고 기본값
@@ -179,6 +186,21 @@ final class S2TypeConverter {
             return defaultValue;
         }
     }
+
+    /** 이 클래스의 {@code toString()} 이 값을 나타내는지. 배열·컬렉션·맵과 {@code toString()} 을 정하지 않은 객체의 것은 디버깅용 표시일 뿐이다 */
+    private static final ClassValue<Boolean> HAS_TEXT_FORM = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            if (type.isArray() || java.util.Collection.class.isAssignableFrom(type) || java.util.Map.class.isAssignableFrom(type)) {
+                return false;
+            }
+            try {
+                return type.getMethod("toString").getDeclaringClass() != Object.class;
+            } catch (NoSuchMethodException e) {
+                return false;
+            }
+        }
+    };
 
     /** 결과가 유한한지. 원래 NaN·무한대인 Double·Float 를 바꾼 것이면 그대로 받는다 */
     private static boolean isConverted(Object value, double result) {

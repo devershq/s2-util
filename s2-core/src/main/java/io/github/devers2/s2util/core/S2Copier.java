@@ -364,7 +364,7 @@ public class S2Copier<S> {
 
             try {
                 // 3. Source에서 값을 그대로 가져온다(빈 문자열·빈 컬렉션을 null 로 바꾸지 않음).
-                var value = S2Util.getValue(source, sourceFieldName);
+                var value = unwrapOptional(S2Util.getValue(source, sourceFieldName), field.getType());
                 // 4. Null 무시 설정 체크
                 if (value == null && ignoreNulls) {
                     continue;
@@ -751,7 +751,7 @@ public class S2Copier<S> {
             for (var field : copyFields(sourceClass)) {
                 Object fieldValue;
                 try {
-                    fieldValue = S2Util.getValue(source, field.getName());
+                    fieldValue = unwrapOptional(S2Util.getValue(source, field.getName()), field.getType());
                 } catch (S2PropertyAccessException e) {
                     throw e;
                 } catch (RuntimeException e) {
@@ -1051,6 +1051,14 @@ public class S2Copier<S> {
         }
     };
 
+    /** 넣을 자리가 Optional 이 아니면 안의 값을 쓴다(비었으면 null). 필드는 그대로 두고 getter 만 Optional 로 감싼 속성이 있다 */
+    private static Object unwrapOptional(Object value, Class<?> targetType) {
+        while (value instanceof java.util.Optional<?> optional && !targetType.isInstance(value)) {
+            value = optional.orElse(null);
+        }
+        return value;
+    }
+
     /** 값 타입이 필드와 달라 쓰지 못했을 때 S2Util.cast 로 바꿔 다시 쓴다(변환할 수 없으면 false) */
     private static boolean setConverted(Object target, String fieldName, Class<?> fieldType, Object value) {
         if (value == null || fieldType.isInstance(value)) {
@@ -1080,7 +1088,7 @@ public class S2Copier<S> {
             Object value = null;
             String sourceName = fieldMapping.getOrDefault(name, name);
             if (!excludedFields.contains(name) && sourceHasProperty(sourceName, fieldMapping.containsKey(name))) {
-                value = S2Util.getValue(source, sourceName);
+                value = unwrapOptional(S2Util.getValue(source, sourceName), type);
                 try {
                     if (value != null && (deepCopyAll || deepCopyFields.contains(sourceName))) {
                         value = deepCopyValue(value, type, visited, 0);
