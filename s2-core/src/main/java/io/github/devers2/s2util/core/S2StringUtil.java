@@ -438,6 +438,10 @@ public class S2StringUtil {
         rules.put("으로", r);
         rules.put("로", r);
 
+        r = new JosaRule("으로부터", "로부터", true, "(으)로부터");
+        rules.put("으로부터", r);
+        rules.put("로부터", r);
+
         r = new JosaRule("이나", "나", false, "(이)나");
         rules.put("이나", r);
         rules.put("나", r);
@@ -469,6 +473,10 @@ public class S2StringUtil {
         r = new JosaRule("이라", "라", false, "(이)라");
         rules.put("이라", r);
         rules.put("라", r);
+
+        r = new JosaRule("이라고", "라고", false, "(이)라고");
+        rules.put("이라고", r);
+        rules.put("라고", r);
 
         r = new JosaRule("이랑", "랑", false, "(이)랑");
         rules.put("이랑", r);
@@ -743,7 +751,7 @@ public class S2StringUtil {
                 // [Special exception] 'ㄹ' batchim → "로" for 으로/로 group (Korean ㄹ, digits 1, 7, 8)
                 // [특수 예외] '으로/로' 계열: 종성이 'ㄹ'인 경우(한글 및 숫자 1, 7, 8) "로" 선택
                 if (rule.rieulSpecial && wordHasBatchim && isRieulBatchim(target.ch)) {
-                    targetJosa = rule.noBatchim; // "로"
+                    targetJosa = rule.noBatchim; // "로", "로부터"
                 }
 
                 return trimmed + targetJosa;

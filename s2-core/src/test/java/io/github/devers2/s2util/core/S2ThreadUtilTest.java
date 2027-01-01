@@ -197,7 +197,15 @@ class S2ThreadUtilTest {
                 });
             }
             common.invokeAll(tasks);
-            System.out.println("RESULT virtual=" + S2ThreadUtil.isVirtualSupported() + " peak=" + peak.get());
+            common.shutdown();
+            String closed;
+            try {
+                // 닫힌 실행기가 작업을 조용히 버리면 get() 이 끝나지 않는다
+                closed = String.valueOf(common.submit(() -> "ran").get(5, TimeUnit.SECONDS));
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                closed = "rejected";
+            }
+            System.out.println("RESULT virtual=" + S2ThreadUtil.isVirtualSupported() + " closed=" + closed + " peak=" + peak.get());
             System.exit(0);
         }
     }
@@ -217,14 +225,15 @@ class S2ThreadUtilTest {
 
     @Test
     void virtualThreadsCanBeDisabledByProperty() throws Exception {
-        assertEquals("RESULT virtual=false", runWithProperty("-Ds2.thread.virtual.enabled=false").replaceAll(" peak=.*", ""));
+        assertEquals("RESULT virtual=false closed=rejected",
+                runWithProperty("-Ds2.thread.virtual.enabled=false").replaceAll(" peak=.*", ""));
     }
 
     @Test
     void commonExecutorConcurrencyCanBeLimitedByProperty() throws Exception {
         assumeTrue(S2ThreadUtil.isVirtualSupported());
         String result = runWithProperty("-Ds2.thread.virtual.max_concurrency=2");
-        assertTrue(result.startsWith("RESULT virtual=true"), result);
+        assertTrue(result.startsWith("RESULT virtual=true closed=rejected"), result);
         int peak = Integer.parseInt(result.replaceAll(".* peak=", ""));
         assertTrue(peak >= 1 && peak <= 2, result);
     }

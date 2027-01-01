@@ -165,10 +165,11 @@ public final class S2MessageKey implements Serializable {
      */
     public Optional<String> resolve(Locale locale) {
         var target = locale != null ? locale : Locale.getDefault();
-        var appBasename = S2ResourceBundle.getDefaultBasename();
         Optional<String> template = Optional.empty();
-        if (appBasename != null && !appBasename.isBlank() && !appBasename.equals(basename)) {
-            template = find(appBasename, key, target);
+        for (String appBasename : S2ResourceBundle.basenames(S2ResourceBundle.getDefaultBasename())) {
+            if (template.isEmpty() && !appBasename.equals(basename)) {
+                template = find(appBasename, key, target);
+            }
         }
         if (template.isEmpty()) {
             template = find(basename, key, target);

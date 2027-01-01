@@ -95,9 +95,15 @@ class S2TextAndDateFixesTest {
         expected.put("20240105 1:30", "2024-01-05 01:30:00");
         expected.put("2024-01-05 930", "2024-01-05 09:30:00");
         // 연도로 시작하지 않거나 자리를 정할 수 없으면 원래 값
-        for (String unknown : List.of("24-01-05", "10:30:05", "240105 10:20", "05/01/2024", "2024-115", "2024-1-150")) {
+        for (String unknown : List.of("24-01-05", "10:30:05", "240105 10:20", "05/01/2024", "2024-115", "2024-1-150",
+                "240105", "900105", "2401051010", "240105101005")) {
             expected.put(unknown, unknown);
         }
+        // 앞 네 자리가 연도로 보이거나, 두 자리 연도로 읽으면 없는 날짜가 되는 숫자
+        expected.put("202601", "2026-01-01 00:00:00");
+        expected.put("2026010109", "2026-01-01 09:00:00");
+        expected.put("999912", "9999-12-01 00:00:00");
+        expected.put("2401-05", "2401-05-01 00:00:00");
         expected.forEach((text, formatted) -> assertEquals(formatted, S2DateUtil.dateFormat(text, pattern), text));
         assertEquals("2024-01-05", S2DateUtil.dateFormat(20240105.0, "yyyy-MM-dd"), "a number read as Double");
         assertEquals("2024-01-05", S2DateUtil.dateFormat(20240105, "yyyy-MM-dd"));

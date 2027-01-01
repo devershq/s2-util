@@ -20,6 +20,8 @@
  */
 package io.github.devers2.s2util.message;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -91,7 +93,8 @@ public final class S2ResourceBundle {
      * <p>
      * Every project using this common library should call this once at application startup.
      * For Spring Boot projects, it is recommended to align this with the
-     * {@code spring.messages.basename} property.
+     * {@code spring.messages.basename} property. Like that property, it accepts several names separated by commas; the
+     * first bundle that has the key is used.
      * </p>
      *
      * <p>
@@ -100,10 +103,11 @@ public final class S2ResourceBundle {
      * 기본 basename을 설정합니다.
      * <p>
      * 공통 JAR를 사용하는 각 프로젝트에서 애플리케이션 시작 시 한 번 호출해야 합니다.
-     * Spring Boot의 경우 {@code spring.messages.basename}과 일치시키는 것이 좋습니다.
+     * Spring Boot의 경우 {@code spring.messages.basename}과 일치시키는 것이 좋습니다. 그 속성처럼 쉼표로 여러 이름을 적을 수 있고,
+     * 키가 있는 첫 번들의 문구를 씁니다.
      * </p>
      *
-     * @param basename Base name of the property files (e.g., "messages/validation") | 프로퍼티 파일의 기본 이름 (예: "messages/validation")
+     * @param basename Base name of the property files (e.g., "messages/validation" or "messages/app,messages/validation") | 프로퍼티 파일의 기본 이름 (예: "messages/validation", "messages/app,messages/validation")
      * @throws IllegalArgumentException If basename is null or blank | basename이 null 또는 blank일 경우
      */
     public static void setDefaultBasename(String basename) {
@@ -189,18 +193,27 @@ public final class S2ResourceBundle {
             return Optional.empty();
         }
 
-        // 사용할 basename 결정
-        String targetBasename = basename != null && !basename.isBlank() ? basename : defaultBasename;
-        if (targetBasename == null || targetBasename.isBlank()) {
-            return Optional.empty();
-        }
-
         // 로케일 설정
         Locale targetLocale = (locale != null) ? locale : Locale.getDefault();
 
-        return S2Cache.getResourceBundle(targetBasename, targetLocale)
-                .filter(bundle -> bundle.containsKey(key))
-                .map(bundle -> bundle.getString(key));
+        for (String name : basenames(basename != null && !basename.isBlank() ? basename : defaultBasename)) {
+            Optional<String> message = S2Cache.getResourceBundle(name, targetLocale)
+                    .filter(bundle -> bundle.containsKey(key))
+                    .map(bundle -> bundle.getString(key));
+            if (message.isPresent()) {
+                return message;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 쉼표로 이어 적은 번들 이름들. 비었으면 빈 목록 */
+    static List<String> basenames(String basename) {
+        if (basename == null || basename.isBlank()) {
+            return List.of();
+        }
+        return basename.indexOf(',') < 0 ? List.of(basename)
+                : Arrays.stream(basename.split(",")).map(String::trim).filter(name -> !name.isEmpty()).toList();
     }
 
     /**

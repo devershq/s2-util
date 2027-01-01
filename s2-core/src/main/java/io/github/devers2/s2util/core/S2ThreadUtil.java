@@ -300,7 +300,13 @@ public class S2ThreadUtil {
                 TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(QUEUE_CAPACITY),
                 PLATFORM_FACTORY,
-                new ThreadPoolExecutor.CallerRunsPolicy());
+                // 가득 차면 낸 스레드에서 실행한다. 닫힌 뒤에 낸 작업은 CallerRunsPolicy 처럼 조용히 버리면 get() 이 끝나지 않으므로 거부한다
+                (task, pool) -> {
+                    if (pool.isShutdown()) {
+                        throw new RejectedExecutionException("The common executor has been shut down");
+                    }
+                    task.run();
+                });
     }
 
     /**

@@ -480,12 +480,12 @@ public class S2DateUtil {
      *                       yyyy-MM-dd'T'HH:mm:ssXXX → 2025-10-12T10:00:00+09:00 ('T': ISO 8601 국제표준, 'T' 또는 공백으로 날짜와 시간을 구분)
      *                       yyyy-MM-dd HH:mm:ss O → 2025-10-12 10:00:00 GMT+9
      *                       O: GMT+9
-     *                       OO, OOO, OOOO: GMT+9
+     *                       OOOO: GMT+09:00
      *                       X: +09, Z {@code {+09: KST(한국표준시), Z: UTC(+00)}}
      *                       XX: +0900, Z
      *                       XXX: +09:00, Z
-     *                       XXXX: +090000, Z
-     *                       XXXXX: +09:00:00, Z
+     *                       XXXX: +0900, Z
+     *                       XXXXX: +09:00, Z
      *                       Z, ZZ, ZZZ: +0900
      *                       ZZZZ: GMT+09:00
      *                       ZZZZZ: +09:00, Z
@@ -511,12 +511,12 @@ public class S2DateUtil {
      *                         yyyy-MM-dd'T'HH:mm:ssXXX → 2025-10-12T10:00:00+09:00 ('T': ISO 8601 국제표준, 'T' 또는 공백으로 날짜와 시간을 구분)
      *                         yyyy-MM-dd HH:mm:ss O → 2025-10-12 10:00:00 GMT+9
      *                         O: GMT+9
-     *                         OO, OOO, OOOO: GMT+9
+     *                         OOOO: GMT+09:00
      *                         X: +09, Z {@code {+09: KST(한국표준시), Z: UTC(+00)}}
      *                         XX: +0900, Z
      *                         XXX: +09:00, Z
-     *                         XXXX: +090000, Z
-     *                         XXXXX: +09:00:00, Z
+     *                         XXXX: +0900, Z
+     *                         XXXXX: +09:00, Z
      *                         Z, ZZ, ZZZ: +0900
      *                         ZZZZ: GMT+09:00
      *                         ZZZZZ: +09:00, Z
@@ -663,12 +663,12 @@ public class S2DateUtil {
      *         yyyy-MM-dd'T'HH:mm:ssXXX → 2025-10-12T10:00:00+09:00 ('T': ISO 8601 국제표준, 'T' 또는 공백으로 날짜와 시간을 구분)
      *         yyyy-MM-dd HH:mm:ss O → 2025-10-12 10:00:00 GMT+9
      *         O: GMT+9
-     *         OO, OOO, OOOO: GMT+9
+     *         OOOO: GMT+09:00
      *         X: +09, Z {@code {+09: KST(한국표준시), Z: UTC(+00)}}
      *         XX: +0900, Z
      *         XXX: +09:00, Z
-     *         XXXX: +090000, Z
-     *         XXXXX: +09:00:00, Z
+     *         XXXX: +0900, Z
+     *         XXXXX: +09:00, Z
      *         Z, ZZ, ZZZ: +0900
      *         ZZZZ: GMT+09:00
      *         ZZZZZ: +09:00, Z
@@ -966,7 +966,8 @@ public class S2DateUtil {
      * Supports legacy {@link java.util.Date}, {@link java.sql.Date}, and modern {@code java.time} types.
      * If the input is a string, it attempts to infer the date components based on its length
      * (e.g., 14 chars for yyyyMMddHHmmss). A trailing offset or zone is ignored and the written time is kept; AM/PM is
-     * converted to 24 hours.
+     * converted to 24 hours. Digits that start with a two-digit year ({@code 240105}) are returned as they are, because the
+     * century is unknown.
      * </p>
      * <p>
      * A time-only value ({@link java.time.LocalTime}, {@link java.sql.Time}) can only fill time fields. When the value
@@ -981,7 +982,7 @@ public class S2DateUtil {
      * <p>
      * 레거시 Date 클래스와 최신 Time API를 모두 지원하며, 문자열 입력 시 길이를 분석하여
      * 날짜 성분을 추론(Inference)하는 지능형 기능을 포함합니다. 끝의 오프셋·시간대는 무시하고 적힌 시각을 그대로 쓰며, 오전·오후는
-     * 24시간으로 바꿉니다.
+     * 24시간으로 바꿉니다. 두 자리 연도로 시작하는 숫자({@code 240105})는 몇 세기인지 알 수 없어 그대로 돌려줍니다.
      * </p>
      * <p>
      * 시각만 있는 값({@link java.time.LocalTime}, {@link java.sql.Time})은 시각 필드만 채울 수 있습니다. 값에 없는 필드를 패턴이 요구하면
@@ -1156,7 +1157,7 @@ public class S2DateUtil {
     /**
      * 날짜 문자열에서 숫자만 이어 붙인다. {@code 2024-1-5 9:30} 처럼 연·월·일이 나뉘어 있으면 홀수 자리 마디 앞에 0 을 채운다 —
      * 그대로 이으면 자리가 밀려 다른 날짜가 된다(2024-1-15 → 2024-11-5, 20240105 1:30 → 13시).
-     * 연도로 시작하지 않거나({@code 24-01-05}, {@code 10:30:05}) 자리를 정할 수 없으면 빈 문자열을 돌려준다.
+     * 연도로 시작하지 않거나({@code 24-01-05}, {@code 240105}, {@code 10:30:05}) 자리를 정할 수 없으면 빈 문자열을 돌려준다.
      */
     private static String dateDigits(String text) {
         List<String> parts = new ArrayList<>();
@@ -1173,7 +1174,8 @@ public class S2DateUtil {
             }
         }
         if (parts.size() <= 1) {
-            return String.join("", parts);
+            String digits = String.join("", parts);
+            return startsWithTwoDigitYear(digits) ? "" : digits;
         }
         int year = parts.get(0).length();
         boolean separated = year == 4 && parts.size() >= 3 && parts.get(1).length() <= 2 && parts.get(2).length() <= 2;
@@ -1194,6 +1196,18 @@ public class S2DateUtil {
             digits.append(part);
         }
         return digits.toString();
+    }
+
+    /** 두 자리 연도로 시작하는 숫자({@code 240105}, {@code 9001051030})로 보이는지. 앞 네 자리를 연도로 읽으면 2401년이 된다 */
+    private static boolean startsWithTwoDigitYear(String digits) {
+        int length = digits.length();
+        if (length != 6 && length != 10 && length != 12) {
+            return false;
+        }
+        int year = Integer.parseInt(digits.substring(0, 4));
+        int month = Integer.parseInt(digits.substring(2, 4));
+        int day = Integer.parseInt(digits.substring(4, 6));
+        return (year < 1900 || year > 2099) && month >= 1 && month <= 12 && day >= 1 && day <= 31;
     }
 
     /**

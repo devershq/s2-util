@@ -61,6 +61,16 @@ class S2LocalizableTest {
     }
 
     @Test
+    void severalApplicationBundlesAreSeparatedByCommas() {
+        // spring.messages.basename 과 같은 형식
+        S2ResourceBundle.setDefaultBasename("s2test/none, s2test/app");
+        var full = S2MessageKey.of(BASENAME, "queue.full");
+        assertEquals("앱이 덮어쓴 문구", new S2RuntimeException("Queue full", full).getLocalizedMessage(Locale.KOREAN));
+        assertEquals("앱이 덮어쓴 문구", S2ResourceBundle.getMessage(full.getKey(), Locale.KOREAN).orElseThrow());
+        assertTrue(S2ResourceBundle.getMessage(full.getKey() + ".none", Locale.KOREAN).isEmpty());
+    }
+
+    @Test
     void withoutAKeyOrATranslationTheEnglishMessageIsUsed() {
         assertEquals("plain", new S2RuntimeException("plain").getLocalizedMessage(Locale.KOREAN));
         assertNull(new S2RuntimeException("plain").getMessageKey());
