@@ -414,7 +414,7 @@ s2-util uses `MAJOR.MINOR.PATCH` versions.
 
 This library is provided under the **Apache License 2.0**. You are free to use, modify, and distribute this software, provided that you comply with the obligations of the license (such as copyright notice and source code disclosure requirements). For detailed terms and conditions, please refer to the **[LICENSE](./LICENSE)** file.
 
-- **Copyright 2020 - 2026 devers2 (이승수, Daejeon, Korea)**
+- **Copyright 2020 - 2027 devers2 (이승수, Daejeon, Korea)**
 - Contact: [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com)
 
 **Third-party Notice:** This project uses external libraries. For detailed third-party license notices, please refer to the **[licenses/NOTICE](./licenses/NOTICE)** file.
