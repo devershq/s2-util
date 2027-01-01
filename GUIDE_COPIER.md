@@ -76,8 +76,10 @@ S2Copier.from(updateDto)
 
 > **Properties missing from the source are left untouched.** A target field is copied only when the source has that property
 > (field, getter or map key), so updating an entity from a DTO with only some fields keeps values such as `id` and `createdBy`.
+> **A name the DTO also has is copied**, so `exclude` values that must not change, such as an `id` or `role` in the request body.
 > `ignoreNulls()` skips values that the source **has but are null**. When a value's type differs from the target field,
-> `S2Util.cast` tries to convert it (`"30"` → `int`); if it cannot, the field is skipped.
+> `S2Util.cast` tries to convert it (`"30"` → `int`); if it cannot, the field is skipped. An `Optional` is copied as the value
+> inside (null when empty), and arrays, collections, maps and objects without a `toString()` of their own never go into a string field.
 
 > **Only getters of the source are called:** `getName()` and `isActive()`, an accessor named after a field (`name()`), and the
 > methods of records and annotations. A method that computes a value without a field, such as `fullName()`, cannot be told apart
@@ -317,8 +319,7 @@ public class User {
 // Deep copy + field mapping + exclusion + null handling
 
 User copy = S2Copier.from(source)
-    .deep()                       // Deep copy mode
-    .deepOnly("preferences")      // Only deep copy this field
+    .deepOnly("preferences")      // Only deep copy this field (deep() for all fields)
     .map("id", "userId")          // Field name mapping
     .exclude("secret")            // Exclude sensitive fields
     .ignoreNulls()                // Ignore null values
@@ -345,9 +346,8 @@ Map<String, Object> deepMap = S2Copier.from(dto)
 // All methods return the copier for easy chaining
 
 UserDto result = S2Copier.from(source)
-    .deep()
     .deepOnly("tags", "addresses")
-    .exclude("id")
+    .exclude("password")
     .map("userId", "id")
     .ignoreNulls()
     .to(UserDto.class);  // Returns UserDto instance
@@ -410,8 +410,8 @@ public ResponseEntity<?> updateUser(
         .deepOnly("roles", "permissions")
         .to(User.class);
 
-    // Apply updates
-    S2Copier.from(dto).to(entity);
+    // The URL's id selects the row, so the id in the body is not copied
+    S2Copier.from(dto).exclude("id").to(entity);
 
     // Log original state
     auditLog.record(originalState, entity);
@@ -434,6 +434,7 @@ public ResponseEntity<?> patchUser(
 
     // Apply PATCH semantics: null values are ignored
     S2Copier.from(patchDto)
+        .exclude("id")        // An id in the body cannot change another row
         .ignoreNulls()
         .to(entity);
 

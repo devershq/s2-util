@@ -116,11 +116,12 @@ TypedQuery<Member> searchQuery = S2Jpql.from(entityManager)
 ### 페이징 (Pagination)
 
 빌더에서 `limit(offset, limit)`을 직접 사용하여 페이징을 적용할 수 있으며, 이는 결과 `TypedQuery`에 JPA의 `setFirstResult`와 `setMaxResults`를 설정합니다.
+정렬의 마지막에는 고유한 키(`m.id`)를 두십시오. 순서가 정해지지 않으면 같은 행이 두 페이지에 나오거나 빠질 수 있습니다.
 
 ```java
 TypedQuery<Member> q = S2Jpql.from(entityManager)
     .type(Member.class)
-    .query("SELECT m FROM Member m WHERE 1=1 {{=name_cond}}")
+    .query("SELECT m FROM Member m WHERE 1=1 {{=name_cond}} ORDER BY m.id")
     .bindClause("name_cond", name, "AND m.name = :name")
         .bindParameter("name", name)
     .limit(0, 10) // offset 0, 최대 10개 행
@@ -143,7 +144,7 @@ List<Member> page = q.getResultList();
 >
 > TypedQuery<Member> q = S2Jpql.from(entityManager)
 >     .type(Member.class)
->     .query("SELECT m FROM Member m WHERE 1=1 {{=name_cond}}")
+>     .query("SELECT m FROM Member m WHERE 1=1 {{=name_cond}} ORDER BY m.id")
 >     .bindClause("name_cond", name, "AND m.name = :name")
 >         .bindParameter("name", name)
 >     .limit(pagination.getFirstRecordIndex(), pagination.getRecordCountPerPage())
@@ -230,15 +231,10 @@ s2-jpa Version: 2.4.0 (2027-01-01)
 
 ---
 
-**특정 기능(예: S2BindValidator)을 사용하려면 런타임에 다음 의존성을 엔드유저 프로젝트에 명시적으로 추가해야 합니다.** 이 의존성이 누락되면 런타임에 `java.lang.NoClassDefFoundError`가 발생합니다.
+**선택 기능에 필요한 라이브러리** — 해당 기능을 쓸 때만 필요하고, 없어도 나머지 기능은 그대로 동작합니다. 앱에 이미 있는 라이브러리(Spring Boot 스타터나 서블릿 컨테이너가 가져온 것 포함)는 다시 추가하지 말고 그 버전을 그대로 쓰십시오. 아래 버전은 이 라이브러리를 빌드할 때 쓴 것이며, 앱의 Spring 을 여기에 맞춰 바꾸면 앱이 기동하지 못할 수 있습니다.
 
-**[Gradle 사용자]**
-
-```groovy
-dependencies {
-    // 선택적 기능을 위한 필수 런타임 의존성
-    implementation 'jakarta.persistence:jakarta.persistence-api:3.2.0'
-}
-```
+| 라이브러리 | 빌드에 쓴 버전 |
+|---|---|
+| `jakarta.persistence:jakarta.persistence-api` | 3.2.0 |
 
 [//]: # 'S2_DEPS_INFO_END'

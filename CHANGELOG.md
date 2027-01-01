@@ -9,7 +9,14 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 ### Changed
 
 - **`S2DateUtil` reports a blank date or pattern with the same exceptions as an invalid one.** `parseToLocalDate`, `parseToLocalDateTime`, `parseToOffsetDateTime` and `compareDates` throw `DateTimeParseException` for a blank date, and `IllegalArgumentException` for a blank pattern or a `null` reference date of `compareDates`. Previously all of these were `S2RuntimeException`, so code that catches `DateTimeParseException` as documented missed only blank values. With `isThrowException` set to `false` the result is still `null`.
-- `S2Copier.to(Class)` throws `S2RuntimeException`, a subtype of the previous `RuntimeException`, when it cannot create the target object or record (same as `S2Util.createInstance`). Code that catches `RuntimeException` keeps working.
+- `S2Copier.to(Class)` throws `S2RuntimeException`, a subtype of the previous `RuntimeException`, when it cannot create the target object or record. Code that catches `RuntimeException` keeps working.
+- **`S2Jpql.bindClause` throws `IllegalArgumentException` when its key is not in the template**, even if the condition is false. Previously a mistyped key ran the query without that condition and returned rows that should have been filtered out. `bindOrderBy` is unchanged, so it can still be shared with a count query that has no place for sorting.
+- **An uploaded file (`MultipartFile`) is judged by its file name, as in the browser.** A file that was not chosen or has no content (0 bytes) is an empty value. Previously the server's `REQUIRED` passed even when no file was chosen, and a `REGEX` for the extension rejected valid files. `s2.validator.js` also drops `C:\fakepath\` from the value of a single-file input.
+- **`s2.validator.js`: text in a date or number input that the browser cannot read as a value (`2026-02-30`, `1e`) is now an error.** Previously it was submitted as an empty value, so in an optional field the user's input was lost silently.
+- **`S2Copier` and `S2Util.cast` no longer turn arrays, collections, maps and objects without a `toString()` of their own into text.** This counts as a failed conversion and leaves the target field as it is (`cast` returns the default value). Previously the field received text such as `[I@1b2c3d` or `[a, b]`. An `Optional` is copied as the value inside, or `null` when empty. Previously a text field received `Optional[kim]`.
+- A field used in a condition (`when`, `and`) or as a comparison target (`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`) that the validated object does not have is reported once in a WARN log. Previously a mistyped name was read as an empty value, and nothing showed that the conditional rules never ran.
+- s2-validator-plugin: warns about `.rule(…).when(…).rule(…)` on one field. The condition applies to every rule of the field, so the earlier rule runs only when the condition holds too (manual 3-2). Comparison fields given as a path (`period.from`) or used in row rules (`items[].end`) are checked as well.
+- **`s2.validator.js` changed in this version.** To keep browsers from using the old file they have stored, turn on content-hash addresses or change `?v=` in the address (manual 6-2). Load it from the same address everywhere on a page.
 
 ### Removed
 
@@ -18,6 +25,13 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 ### Fixed
 
 - **Error Prone no longer reports `CheckReturnValue` for `S2Validator.of(target)…validate()`** when the result is not used. This call throws on failure (or passes the errors to the handler), so ignoring the result is correct. The same applies to `check(value, label)…validate()`. A chain that never calls `validate()` and `check(value)…validate()`, which only returns `false`, are still reported. With `of(target, false)` nothing is thrown, so always check the result. Runtime behavior is unchanged.
+- s2-validator-plugin: the `when`/`and` condition of a row rule (`items[].price`) may name a field of the row without failing the build. Previously condition fields were looked up only in the DTO, so a validator that works at runtime was reported as an error.
+- **Corrected examples in the docs. If you copied any of them, check your code.** The build now compiles and runs the examples in the docs.
+  - `GUIDE_COPIER` 6-3 and 6-4 (update APIs): the `id` of the request body was copied into the loaded entity. Saving usually fails with an error, but with `spring.jpa.open-in-view=false` and outside a transaction **it overwrites the other row that the `id` in the body points to**. Add `.exclude("id")`.
+  - Age and password-confirmation examples: an empty value passed because `REQUIRED` was missing. Lambdas and `EQUALS_FIELD` do not run on an empty value.
+  - Page examples: the form drawn again after an error had no rules JSON, which turned off browser validation, or the script was not found under a context path.
+  - Paging examples: without a unique key in the sort, rows could be skipped or repeated between pages.
+- The dependency section of the docs is now a table of "libraries for optional features". The previous `implementation` code looked as if all of them were required, and copying it could mix Spring versions and keep the app from starting.
 - Docs (manual 4-3): the example handler for user-facing exception messages now has a separate handler for `S2ValidationException`. With the previous example alone, users got the generic message instead of the validation message.
 
 ## [2.3.0] - 2026-12-31

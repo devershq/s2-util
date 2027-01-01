@@ -232,7 +232,7 @@ if (!isValid) {
 // 재사용 가능한 검증기 설계도 정의
 S2Validator<UserVO> userValidator = S2Validator.<UserVO>builder()
     .field("userId", "아이디").rule(S2RuleType.REQUIRED)
-    .field("userPw", "비밀번호").rule(S2RuleType.MIN_LENGTH, 8)
+    .field("userPw", "비밀번호").rule(S2RuleType.REQUIRED).rule(S2RuleType.MIN_LENGTH, 8)
     .field("email", "이메일").rule(S2RuleType.EMAIL)
     .build();
 
@@ -269,6 +269,7 @@ S2Validator.check(userInput, "이름")
 
 // 3) 커스텀 Predicate 검증 (서버 전용: 서버에서 단독 실행되며 JS로 직렬화되지 않음)
 boolean isAdult = S2Validator.check(25)
+    .rule(S2RuleType.REQUIRED)        // 값이 비면 람다를 실행하지 않고 통과하므로 함께 적음
     .rule((Integer age) -> age >= 19)
     .validate();
 ```
@@ -292,7 +293,7 @@ form.put("confirmPassword", "s2secret123");
 S2Validator.of(form)
     .field("startDate", "시작일").rule(S2RuleType.DATE_BEFORE, "endDate")
     .field("endDate", "종료일").rule(S2RuleType.DATE_AFTER, "startDate")
-    .field("confirmPassword", "비밀번호 확인").rule(S2RuleType.EQUALS_FIELD, "password")
+    .field("confirmPassword", "비밀번호 확인").rule(S2RuleType.REQUIRED).rule(S2RuleType.EQUALS_FIELD, "password")
     .validate(errors::add, Locale.KOREAN);
 
 // 2) BiPredicate 람다 기반 커스텀 교차 검증 (서버 전용: 클라이언트 JS로 직렬화되지 않음)
@@ -316,6 +317,7 @@ S2Validator.of(form)
 - **단일 조건**: `.when("fieldName", value)`
 - **AND 조건 (모두 만족)**: `.when(...).and(...)`
 - **OR 조건 (하나라도 만족)**: 다중 `.when(...)` 체이닝
+- **적용 범위**: 바로 앞 규칙이 아니라 그 `field`의 규칙 전체입니다(`rule` 앞에 쓰나 뒤에 쓰나 같음). 일부 규칙에만 조건을 걸려면 같은 필드를 두 번 적으십시오: `.field("memo").rule(MAX_LENGTH, 100).field("memo").when("type", "ETC").rule(REQUIRED)`
 
 ```java
 S2Validator<Map<String, Object>> validator = S2Validator.<Map<String, Object>>builder()
@@ -398,6 +400,7 @@ S2Validator<UserVO> validator = S2Validator.<UserVO>builder()
 
     // 2) 커스텀 메시지 오버라이딩 (.ko, .en)
     .field("userPw", "비밀번호")
+        .rule(S2RuleType.REQUIRED)
         .rule(S2RuleType.MIN_LENGTH, 8)
             .ko("{0|은} 보안을 위해 최소 {1}자 이상이어야 합니다.")
             .en("{0} must be at least {1} characters for security.")
@@ -428,7 +431,7 @@ public class MemberController {
     private S2Validator<MemberDTO> memberRules() {
         return S2Validator.<MemberDTO>builder()
             .field("userId", "아이디").rule(S2RuleType.REQUIRED)
-            .field("userPw", "비밀번호").rule(S2RuleType.MIN_LENGTH, 8)
+            .field("userPw", "비밀번호").rule(S2RuleType.REQUIRED).rule(S2RuleType.MIN_LENGTH, 8)
             .field("confirmPw", "비밀번호 확인")
                 .rule(S2RuleType.REQUIRED)
                 .rule(S2RuleType.EQUALS_FIELD, "userPw") // 내장 규칙: 서버와 클라이언트 모두에서 검증
@@ -452,7 +455,7 @@ public class MemberController {
 
     // POST: 서버 측 검증 수행 및 BindingResult 자동 바인딩
     @PostMapping("/join")
-    public String joinSubmit(@ModelAttribute MemberDTO member, BindingResult result, Model model) {
+    public String joinSubmit(@ModelAttribute("member") MemberDTO member, BindingResult result, Model model) {
         // 서버 검증 실행: 오류 발생 시 BindingResult에 필드 에러 자동 등록
         joinValidator.validate(member, result);
 
@@ -537,8 +540,7 @@ public class MemberController {
   인라인 `<script>` 태그 안에서 모듈을 동적으로 임포트할 때 유용합니다.
   ```html
   <script type="module" th:inline="javascript">
-      const contextPath = /*[[@{/}]]*/ '';
-      import(`${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`);
+      import(/*[[@{/s2-util/js/s2.validator.js}]]*/ '/s2-util/js/s2.validator.js');
   </script>
   ```
 
@@ -558,6 +560,8 @@ public class MemberController {
   </script>
   ```
 
+> **라이브러리를 올린 뒤에도 옛 JS 가 쓰이지 않게 하십시오.** 서버가 캐시 기간을 알려 주지 않으면 브라우저는 받아 둔 파일을 오래 씁니다. Spring Boot 는 `spring.web.resources.chain.strategy.content.enabled=true` 를 켜면 위의 `@{…}` 주소에 내용 해시가 붙어 새 파일을 바로 받습니다([매뉴얼 6-2](../MANUAL.ko.md#6-2-기술-아키텍처-s2validatorjs)).
+
 ###### 3) 클라이언트 자동 검증 동작 방식 (자바스크립트 코드 한 줄 없이 폼 검증)
 
 `s2.validator.js`는 파일이 로드되는 순간 내부의 `initS2Validator()`가 자체 실행되어 필요한 이벤트 리스너를 자동 등록합니다. 따라서 개발자가 **추가적인 자바스크립트 코드를 전혀 작성하지 않아도** 다음과 같은 과정이 100% 자동으로 처리됩니다:
@@ -573,8 +577,8 @@ public class MemberController {
   페이지 새로고침 없는 비동기 API 통신(`fetch` / `axios`)을 수행할 때는 `S2Validator.validate()`를 직접 호출하여 수동으로 검증합니다:
   ```html
   <script type="module" th:inline="javascript">
-      const contextPath = /*[[@{/}]]*/ '';
-      const { S2Validator } = await import(`${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`);
+      // 폼을 자동 검증하는 스크립트와 같은 주소여야 합니다(주소가 다르면 두 번 실행됨)
+      const { S2Validator } = await import(/*[[@{/s2-util/js/s2.validator.js}]]*/ '/s2-util/js/s2.validator.js');
 
       document.getElementById('ajaxSubmitBtn').addEventListener('click', async () => {
           // 폼 검증 실행 (오류 발견 시 자동으로 첫 번째 입력창에 포커스 및 툴팁 표시)
@@ -695,9 +699,9 @@ class JoinController {
     }
 
     @PostMapping("/join")
-    String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result) {
+    String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result, Model model, Locale locale) {
         if (result.hasErrors()) {
-            return "join"; // Bean Validation 오류와 S2 오류가 한 BindingResult 에
+            return form(model, locale); // Bean Validation 오류와 S2 오류가 한 BindingResult 에. 규칙 JSON 도 다시 담음
         }
         return "redirect:/done";
     }
@@ -735,17 +739,12 @@ s2-validator Version: 2.4.0 (2027-01-01)
 
 ---
 
-**특정 기능(예: S2BindValidator)을 사용하려면 런타임에 다음 의존성을 엔드유저 프로젝트에 명시적으로 추가해야 합니다.** 이 의존성이 누락되면 런타임에 `java.lang.NoClassDefFoundError`가 발생합니다.
+**선택 기능에 필요한 라이브러리** — 해당 기능을 쓸 때만 필요하고, 없어도 나머지 기능은 그대로 동작합니다. 앱에 이미 있는 라이브러리(Spring Boot 스타터나 서블릿 컨테이너가 가져온 것 포함)는 다시 추가하지 말고 그 버전을 그대로 쓰십시오. 아래 버전은 이 라이브러리를 빌드할 때 쓴 것이며, 앱의 Spring 을 여기에 맞춰 바꾸면 앱이 기동하지 못할 수 있습니다.
 
-**[Gradle 사용자]**
-
-```groovy
-dependencies {
-    // 선택적 기능을 위한 필수 런타임 의존성
-    implementation 'org.springframework:spring-context:6.2.19'
-    implementation 'org.springframework.boot:spring-boot-autoconfigure:3.5.16'
-    implementation 'jakarta.validation:jakarta.validation-api:3.1.1'
-}
-```
+| 라이브러리 | 빌드에 쓴 버전 |
+|---|---|
+| `org.springframework:spring-context` | 6.2.19 |
+| `org.springframework.boot:spring-boot-autoconfigure` | 3.5.16 |
+| `jakarta.validation:jakarta.validation-api` | 3.1.1 |
 
 [//]: # 'S2_DEPS_INFO_END'

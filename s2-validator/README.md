@@ -232,7 +232,7 @@ if (!isValid) {
 // Define reusable validator blueprint
 S2Validator<UserVO> userValidator = S2Validator.<UserVO>builder()
     .field("userId", "User ID").rule(S2RuleType.REQUIRED)
-    .field("userPw", "Password").rule(S2RuleType.MIN_LENGTH, 8)
+    .field("userPw", "Password").rule(S2RuleType.REQUIRED).rule(S2RuleType.MIN_LENGTH, 8)
     .field("email", "Email").rule(S2RuleType.EMAIL)
     .build();
 
@@ -269,6 +269,7 @@ S2Validator.check(userInput, "Name")
 
 // 3) Custom Predicate validation (Server-Only: executed on the server, not serialized to JS)
 boolean isAdult = S2Validator.check(25)
+    .rule(S2RuleType.REQUIRED)        // an empty value skips the lambda and passes, so require it too
     .rule((Integer age) -> age >= 19)
     .validate();
 ```
@@ -292,7 +293,7 @@ form.put("confirmPassword", "s2secret123");
 S2Validator.of(form)
     .field("startDate", "Start Date").rule(S2RuleType.DATE_BEFORE, "endDate")
     .field("endDate", "End Date").rule(S2RuleType.DATE_AFTER, "startDate")
-    .field("confirmPassword", "Confirm Password").rule(S2RuleType.EQUALS_FIELD, "password")
+    .field("confirmPassword", "Confirm Password").rule(S2RuleType.REQUIRED).rule(S2RuleType.EQUALS_FIELD, "password")
     .validate(errors::add, Locale.ENGLISH);
 
 // 2) Custom cross-validation with BiPredicate (Server-Only: not serialized to client JS)
@@ -316,6 +317,7 @@ Apply validation rules only when specified conditions are met (`String`, `Boolea
 - **Single condition**: `.when("fieldName", value)`
 - **AND condition**: `.when(...).and(...)`
 - **OR condition**: Multiple `.when(...)` chains
+- **Scope**: every rule of that `field`, not just the rule before it (the same before or after `rule`). To make only some rules conditional, declare the field twice: `.field("memo").rule(MAX_LENGTH, 100).field("memo").when("type", "ETC").rule(REQUIRED)`
 
 ```java
 S2Validator<Map<String, Object>> validator = S2Validator.<Map<String, Object>>builder()
@@ -398,6 +400,7 @@ S2Validator<UserVO> validator = S2Validator.<UserVO>builder()
 
     // 2) Custom message override via .en(), .ko()
     .field("userPw", "Password")
+        .rule(S2RuleType.REQUIRED)
         .rule(S2RuleType.MIN_LENGTH, 8)
             .en("{0} must be at least {1} characters for security.")
             .ko("{0|은} 보안을 위해 최소 {1}자 이상이어야 합니다.")
@@ -428,7 +431,7 @@ public class MemberController {
     private S2Validator<MemberDTO> memberRules() {
         return S2Validator.<MemberDTO>builder()
             .field("userId", "User ID").rule(S2RuleType.REQUIRED)
-            .field("userPw", "Password").rule(S2RuleType.MIN_LENGTH, 8)
+            .field("userPw", "Password").rule(S2RuleType.REQUIRED).rule(S2RuleType.MIN_LENGTH, 8)
             .field("confirmPw", "Confirm Password")
                 .rule(S2RuleType.REQUIRED)
                 .rule(S2RuleType.EQUALS_FIELD, "userPw") // built-in rule: validated on both server and client
@@ -452,7 +455,7 @@ public class MemberController {
 
     // POST: Execute server-side validation and automatically bind to BindingResult
     @PostMapping("/join")
-    public String joinSubmit(@ModelAttribute MemberDTO member, BindingResult result, Model model) {
+    public String joinSubmit(@ModelAttribute("member") MemberDTO member, BindingResult result, Model model) {
         // Execute server validation: automatically registers field errors to BindingResult
         joinValidator.validate(member, result);
 
@@ -537,8 +540,7 @@ Bind the JSON rules string passed from the controller to the form's `th:data-s2-
   Dynamically imports the module within an inline script block using Thymeleaf's evaluated context path:
   ```html
   <script type="module" th:inline="javascript">
-      const contextPath = /*[[@{/}]]*/ '';
-      import(`${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`);
+      import(/*[[@{/s2-util/js/s2.validator.js}]]*/ '/s2-util/js/s2.validator.js');
   </script>
   ```
 
@@ -558,6 +560,8 @@ Bind the JSON rules string passed from the controller to the form's `th:data-s2-
   </script>
   ```
 
+> **Make sure an upgrade does not leave the old JS in use.** When the server sends no cache lifetime, browsers keep using the file they already have for a long time. On Spring Boot set `spring.web.resources.chain.strategy.content.enabled=true`: the `@{…}` URLs above then carry a content hash, so the new file is fetched right away ([manual 6-2](../MANUAL.md#6-2-technical-architecture-s2validatorjs)).
+
 ###### 3) Zero-Code Client Automatic Validation
 
 When `s2.validator.js` is loaded, `initS2Validator()` runs automatically. You do **not** need to write any JavaScript code; everything happens out-of-the-box:
@@ -573,8 +577,8 @@ When `s2.validator.js` is loaded, `initS2Validator()` runs automatically. You do
   When submitting data via `fetch` or `axios` instead of standard form submission, invoke `S2Validator.validate()` directly:
   ```html
   <script type="module" th:inline="javascript">
-      const contextPath = /*[[@{/}]]*/ '';
-      const { S2Validator } = await import(`${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`);
+      // Must be the same URL as the script that validates the form automatically (a different URL runs it twice)
+      const { S2Validator } = await import(/*[[@{/s2-util/js/s2.validator.js}]]*/ '/s2-util/js/s2.validator.js');
 
       document.getElementById('ajaxSubmitBtn').addEventListener('click', async () => {
           // Run form validation (focuses first error and shows tooltip automatically)
@@ -695,9 +699,9 @@ class JoinController {
     }
 
     @PostMapping("/join")
-    String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result) {
+    String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result, Model model, Locale locale) {
         if (result.hasErrors()) {
-            return "join"; // Bean Validation and S2 errors in one BindingResult
+            return form(model, locale); // Bean Validation and S2 errors in one BindingResult; the rules JSON is added again
         }
         return "redirect:/done";
     }
@@ -735,17 +739,12 @@ s2-validator Version: 2.4.0 (2027-01-01)
 
 ---
 
-**To use certain functionalities (e.g., S2BindValidator), the end-user project must explicitly add the following dependencies to be available at runtime.** Failure to include these dependencies will result in a `java.lang.NoClassDefFoundError` at runtime.
+**Libraries for optional features** — each one is needed only when you use a feature that depends on it; everything else works without it. If your application already has the library (including through a Spring Boot starter or the servlet container), keep that version instead of adding it again. The versions below are the ones this library was built with; changing your application's Spring to match them can keep the application from starting.
 
-**[For Gradle Users]**
-
-```groovy
-dependencies {
-    // Essential runtime dependencies for optional functionalities
-    implementation 'org.springframework:spring-context:6.2.19'
-    implementation 'org.springframework.boot:spring-boot-autoconfigure:3.5.16'
-    implementation 'jakarta.validation:jakarta.validation-api:3.1.1'
-}
-```
+| Library | Built with |
+|---|---|
+| `org.springframework:spring-context` | 6.2.19 |
+| `org.springframework.boot:spring-boot-autoconfigure` | 3.5.16 |
+| `jakarta.validation:jakarta.validation-api` | 3.1.1 |
 
 [//]: # 'S2_DEPS_INFO_END'

@@ -68,6 +68,8 @@ List<Product> products = S2Jpql.from(em)
     .getResultList();
 ```
 
+`bindClause` 의 키가 템플릿에 없으면(`{{=cond_name}}` 에 `"cond_nmae"`) `IllegalArgumentException` 이 납니다. 조건이 빠진 채 조건에 맞지 않는 행까지 조회하지 않기 위해서입니다.
+
 ### 2-2. 조건부 바인딩
 
 ```java
@@ -147,6 +149,7 @@ String jpql = "SELECT p FROM Product p WHERE p.name LIKE :name";
 
 ```java
 String jpql = "SELECT p FROM Product p WHERE p.name LIKE :name ESCAPE '\\'";
+
 .bindParameter("name", S2Jpql.escapeLike(keyword), LikeMode.ANYWHERE)
 ```
 
@@ -172,6 +175,8 @@ List<Product> results = S2Jpql.from(em)
 ---
 
 ## 4. 페이징
+
+> **정렬의 마지막에는 고유한 키(`p.id`)를 두십시오.** 정렬이 없거나 정렬 값이 같은 행이 여럿이면 DB 가 요청마다 다른 순서로 돌려줄 수 있어, 같은 행이 두 페이지에 나오거나 어느 페이지에도 나오지 않습니다.
 
 ### 4-1. 단순 페이징
 
@@ -207,7 +212,7 @@ List<Product> page3 = S2Jpql.from(em)
 ```java
 // 조건이 참일 때만 페이징 적용
 
-String jpql = "SELECT p FROM Product p WHERE 1=1 {{=cond_name}}";
+String jpql = "SELECT p FROM Product p WHERE 1=1 {{=cond_name}} ORDER BY p.id";
 
 boolean shouldPaginate = pageSize > 0 && pageNumber >= 0;
 
@@ -343,8 +348,8 @@ public String searchProducts(
                     "AND p.price <= :maxPrice")
             .bindParameter("maxPrice", maxPrice)
 
-        // 동적 정렬
-        .bindOrderBy("sort", sort, Map.of("name", "p.name", "price", "p.price"))
+        // 동적 정렬 (이름·가격이 같은 행의 순서가 페이지마다 바뀌지 않게 마지막은 id)
+        .bindOrderBy("sort", sort + ",id", Map.of("name", "p.name", "price", "p.price", "id", "p.id"))
 
         // 페이징
         .limit(offset, pageSize)
@@ -461,7 +466,7 @@ List<Product> results = S2Jpql.from(em)
                 "AND p.rating >= :minRating")
         .bindParameter("minRating", minRating)
 
-    .bindOrderBy("sort", sort)
+    .bindOrderBy("sort", "p.price, p.id")
     .limit(page * pageSize, pageSize)
 
     .build()
@@ -499,7 +504,7 @@ List<Product> results = S2Jpql.from(em)
         .bindParameter("minRating", minRating)
 
     .bindParameter("minReviews", 1)
-    .bindOrderBy("sort", sort)
+    .bindOrderBy("sort", "p.price, p.id")
     .limit(page * pageSize, pageSize)
 
     .build()
@@ -542,11 +547,12 @@ List<Product> results = S2Jpql.from(em)
 
 | 문제                   | 원인                   | 해결책                                      |
 | ---------------------- | ---------------------- | ------------------------------------------- |
-| 플레이스홀더 미교체    | 플레이스홀더 이름 오타 | {{=placeholder_name}} 철자 확인             |
+| `The query template has no {{=…}}` 예외 | `bindClause` 의 키가 템플릿에 없음(2.3.0 까지는 조건 없이 조회) | {{=placeholder_name}} 철자 확인 |
 | 파라미터 미바인딩 예외 | bindParameter 미호출   | bindClause와 bindParameter를 항상 함께 호출 |
 | SQL Injection 경고     | 절에 사용자 입력 포함  | 하드코딩된 절 문자열만 사용                 |
 | 예상치 못한 쿼리 결과  | 잘못된 조건 로직       | 조건 평가식을 개별 테스트                   |
 | 페이징 결과가 비어있음 | 잘못된 offset/limit    | 페이지 번호와 페이지 크기 검증              |
+| 페이지마다 같은 행이 겹치거나 빠짐 | 정렬이 없거나 정렬 값이 같은 행이 여럿 | 정렬의 마지막에 고유한 키(`p.id`) 추가 |
 
 ---
 

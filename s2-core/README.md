@@ -145,15 +145,10 @@ s2-core Version: 2.4.0 (2027-01-01)
 
 ---
 
-**To use certain functionalities (e.g., S2BindValidator), the end-user project must explicitly add the following dependencies to be available at runtime.** Failure to include these dependencies will result in a `java.lang.NoClassDefFoundError` at runtime.
+**Libraries for optional features** — each one is needed only when you use a feature that depends on it; everything else works without it. If your application already has the library (including through a Spring Boot starter or the servlet container), keep that version instead of adding it again. The versions below are the ones this library was built with; changing your application's Spring to match them can keep the application from starting.
 
-**[For Gradle Users]**
-
-```groovy
-dependencies {
-    // Essential runtime dependencies for optional functionalities
-    implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
-}
-```
+| Library | Built with |
+|---|---|
+| `com.github.ben-manes.caffeine:caffeine` | 3.3.1 |
 
 [//]: # 'S2_DEPS_INFO_END'

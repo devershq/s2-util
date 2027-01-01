@@ -132,7 +132,8 @@ S2Validator.of(command)
     .field("email", "Email").rule(S2RuleType.EMAIL) // Specifying rules disables default REQUIRED (optional); add REQUIRED explicitly if needed
     .field("birthDate", "Birth Date").rule(S2RuleType.REQUIRED).rule(S2RuleType.DATE)
     // Custom lambda rule (Server-Only: executed on backend, not serialized to JS)
-    .field("age", "Age").rule((Integer age) -> age != null && age >= 19).en("Must be 19 or older.")
+    // An empty value skips the lambda and passes, so put REQUIRED first if the field is mandatory
+    .field("age", "Age").rule(S2RuleType.REQUIRED).rule((Integer age) -> age >= 19).en("Must be 19 or older.")
     .validate();
 
 // Option 2: Collect-all mode — passes errors to handler and returns boolean
@@ -221,10 +222,10 @@ public String signUp(@ModelAttribute("command") UserCommand command, BindingResu
   <!-- Bind server-generated JSON rules to the form -->
   <form
     id="joinForm"
-    th:action="@{/member/join}"
+    th:action="@{/sign-up}"
     method="post"
-    th:object="${member}"
-    th:data-s2-rules="${validationRules}"
+    th:object="${command}"
+    th:data-s2-rules="${rules}"
   >
     ...
     <button type="submit">Sign Up</button>
@@ -236,13 +237,14 @@ public String signUp(@ModelAttribute("command") UserCommand command, BindingResu
 
 - **Option B (Inline Script Dynamic Import)**:
   ```html
-  <script type="module">
+  <script type="module" th:inline="javascript">
     // Context-path-safe dynamic import (works under any deployment path, e.g. /app)
     // A plain '/s2-util/js/s2.validator.js' only works at the server root (/).
-    const contextPath = /*[[@{/}]]*/ '';
-    import(`${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`);
+    import(/*[[@{/s2-util/js/s2.validator.js}]]*/ '/s2-util/js/s2.validator.js');
   </script>
   ```
+
+> **Make sure an upgrade does not leave the old JS in use.** When the server sends no cache lifetime, browsers keep using the file they already have for a long time. On Spring Boot set `spring.web.resources.chain.strategy.content.enabled=true`: the `@{…}` URLs above then carry a content hash, so the new file is fetched right away ([manual 6-2](./MANUAL.md#6-2-technical-architecture-s2validatorjs)).
 
 **Zero-Code Client Automatic Validation:**
 
@@ -259,10 +261,8 @@ Once `s2.validator.js` is loaded, `initS2Validator()` runs automatically — no 
 
   ```html
   <script type="module" th:inline="javascript">
-    const contextPath = /*[[@{/}]]*/ '';
-    const { S2Validator } = await import(
-      `${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`
-    );
+    // Must be the same URL as the script that validates the form automatically (a different URL runs it twice)
+    const { S2Validator } = await import(/*[[@{/s2-util/js/s2.validator.js}]]*/ '/s2-util/js/s2.validator.js');
 
     document.getElementById('ajaxBtn').addEventListener('click', async () => {
       const errors = S2Validator.validate('#joinForm');
@@ -327,9 +327,9 @@ class JoinController {
     }
 
     @PostMapping("/join")
-    String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result) {
+    String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result, Model model, Locale locale) {
         if (result.hasErrors()) {
-            return "join"; // Bean Validation and S2 errors in one BindingResult
+            return form(model, locale); // Bean Validation and S2 errors in one BindingResult; the rules JSON is added again
         }
         return "redirect:/done";
     }
@@ -425,19 +425,14 @@ This library is provided under the **Apache License 2.0**. You are free to use, 
 
 ---
 
-**To use certain functionalities (e.g., S2BindValidator), the end-user project must explicitly add the following dependencies to be available at runtime.** Failure to include these dependencies will result in a `java.lang.NoClassDefFoundError` at runtime.
+**Libraries for optional features** — each one is needed only when you use a feature that depends on it; everything else works without it. If your application already has the library (including through a Spring Boot starter or the servlet container), keep that version instead of adding it again. The versions below are the ones this library was built with; changing your application's Spring to match them can keep the application from starting.
 
-**[For Gradle Users]**
-
-```groovy
-dependencies {
-    // Essential runtime dependencies for optional functionalities
-    implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
-    implementation 'org.springframework:spring-context:6.2.19'
-    implementation 'org.springframework.boot:spring-boot-autoconfigure:3.5.16'
-    implementation 'jakarta.validation:jakarta.validation-api:3.1.1'
-    implementation 'jakarta.persistence:jakarta.persistence-api:3.2.0'
-}
-```
+| Library | Built with |
+|---|---|
+| `com.github.ben-manes.caffeine:caffeine` | 3.3.1 |
+| `org.springframework:spring-context` | 6.2.19 |
+| `org.springframework.boot:spring-boot-autoconfigure` | 3.5.16 |
+| `jakarta.validation:jakarta.validation-api` | 3.1.1 |
+| `jakarta.persistence:jakarta.persistence-api` | 3.2.0 |
 
 [//]: # 'S2_DEPS_INFO_END'

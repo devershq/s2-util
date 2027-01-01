@@ -311,7 +311,88 @@ dependencies {
      */
     // s2-validator 의존성
     "compileOnlyInternal"(libs.errorprone.annotations) // @CheckReturnValue 어노테이션 (정적 분석 및 경고용)
+
+    // 안내 문서의 예제를 실행하는 시험(아래 generateDocExamples)
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.spring6.webmvc)
+    testImplementation(libs.spring6.test)
+    testImplementation(libs.thymeleaf.spring6)
+    testImplementation(libs.jakarta.servlet.api)
+    testImplementation(libs.hibernate.validator)
+    testImplementation(libs.hibernate.core)
+    testRuntimeOnly(libs.expressly)
+    testRuntimeOnly(libs.h2)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
+
+/*
+ * [문서 예제 시험] 안내 문서의 예제를 그대로 컴파일하고 실행한다.
+ * src/test/examples 의 시험에서 아래 표시를 문서의 예제로 바꿔, 영문·한글 문서마다 하나씩(docs.en, docs.ko) 만든다.
+ *   //@example 문서: 글자   그 글자가 든 Java 예제 전체
+ *   //@part 문서: 글자      그 글자가 든 문단(예제를 빈 줄로 나눈 것)
+ *   "@html 문서: 글자"      그 글자가 든 HTML 예제(문자열 값)
+ *   //@skip 문서: 글자      시험하지 않는 예제
+ * 글자는 영문·한글 문서에 모두 있는 것으로 쓴다(\n 은 줄바꿈). 그 글자로 시작하는 예제가 있으면 그것을 고른다.
+ * 예제의 "{ ... }"·"(...)" 처럼 줄인 곳은 컴파일되는 빈 코드로 바꾼다. 문서에 있는 예제가 시험에 없으면 실패한다.
+ */
+val generateDocExamples = tasks.register("generateDocExamples") {
+    val templates = fileTree("src/test/examples")
+    val documents = fileTree(projectDir) {
+        include("*.md", "s2-*/README*.md")
+        exclude("CHANGELOG*.md") // 이전 버전의 코드가 들어 있음
+    }
+    val output = layout.buildDirectory.dir("generated/doc-examples")
+    val root = projectDir
+    inputs.files(templates, documents).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(output)
+    doLast {
+        val fence = Regex("(?m)^( *(?:> )?)```(java|html)\\n([\\s\\S]*?)^\\1```")
+        // 문서의 예제(문서, 언어, 코드)
+        val examples = documents.flatMap { file ->
+            fence.findAll(file.readText().replace("\r\n", "\n")).map { match ->
+                val (indent, language, code) = match.destructured
+                val lines = code.trimEnd().lines().map { if (it == indent.trim()) "" else it.removePrefix(indent) }
+                Triple(file.relativeTo(root).invariantSeparatorsPath, language, lines.joinToString("\n"))
+            }
+        }
+        val untested = examples.toMutableSet()
+
+        // 글자가 든 예제(part 면 그 안의 문단). 하나가 아니면 실패
+        fun find(document: String, text: String, part: Boolean): String {
+            val key = text.replace("\\n", "\n")
+            val candidates = examples.filter { it.first == document && key in it.third }
+            val found = candidates.filter { it.third.startsWith(key) }.ifEmpty { candidates }
+            untested.removeAll(found)
+            val codes = found.flatMap { if (part) it.third.split(Regex("\n\\s*\n")).filter { text -> key in text } else listOf(it.third) }
+            require(codes.size == 1) { "$document: '$text' 가 든 예제가 하나여야 합니다(찾은 수: ${codes.size})" }
+            return codes[0]
+        }
+
+        output.get().asFile.deleteRecursively()
+        for (template in templates) {
+            for ((language, suffix) in mapOf("en" to ".md", "ko" to ".ko.md")) {
+                val source = template.readText()
+                    .replaceFirst("package docs;", "package docs.$language;")
+                    .replace(Regex("(?m)^ *//@(example|part|skip) ([\\w/-]+): (.+)$")) {
+                        val (kind, document, key) = it.destructured
+                        val code = find(document + suffix, key, kind == "part")
+                        if (kind == "skip") "" else code.replace("{ ... }", "{ throw null; }").replace("(...)", "()")
+                    }
+                    .replace(Regex("\"@html ([\\w/-]+): ((?:[^\"\\\\]|\\\\.)+)\"")) {
+                        val html = find(it.groupValues[1] + suffix, it.groupValues[2].replace("\\\"", "\""), false)
+                        "\"\"\"\n" + html.replace("\\", "\\\\") + "\"\"\""
+                    }
+                output.get().file("docs/$language/${template.name}").asFile.apply { parentFile.mkdirs() }.writeText(source)
+            }
+        }
+        require(untested.isEmpty()) {
+            "src/test/examples 에 없는 문서 예제입니다. 시험을 추가하거나 //@skip 으로 표시하십시오.\n" +
+                untested.joinToString("\n") { "  ${it.first}: ${it.third.trim().lineSequence().first()}" }
+        }
+    }
+}
+sourceSets.test { java.srcDir(generateDocExamples) }
+S2BuildUtils.configureTestDefaults(project)
 
 /*
  * [표준 라이브러리 배포 설정 (원콜)]

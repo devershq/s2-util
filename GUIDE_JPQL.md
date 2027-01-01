@@ -70,6 +70,8 @@ List<Product> products = S2Jpql.from(em)
     .getResultList();
 ```
 
+A `bindClause` key that is not in the template (`"cond_nmae"` for `{{=cond_name}}`) throws `IllegalArgumentException`, so that the condition is not dropped and rows that do not match are never returned.
+
 ### 2-2. Conditional Binding
 
 ```java
@@ -150,6 +152,7 @@ many wildcards can make a slow query.
 
 ```java
 String jpql = "SELECT p FROM Product p WHERE p.name LIKE :name ESCAPE '\\'";
+
 .bindParameter("name", S2Jpql.escapeLike(keyword), LikeMode.ANYWHERE)
 ```
 
@@ -175,6 +178,8 @@ Arrays do not bind to an IN clause; pass `Arrays.asList(ids)` instead.
 ---
 
 ## 4. Pagination
+
+> **End the sort with a unique key (`p.id`).** Without an ORDER BY, or when several rows have the same sort value, the database may return them in a different order on each request, so a row can appear on two pages or on none.
 
 ### 4-1. Simple Pagination
 
@@ -210,7 +215,7 @@ List<Product> page3 = S2Jpql.from(em)
 ```java
 // Apply pagination only when condition is true
 
-String jpql = "SELECT p FROM Product p WHERE 1=1 {{=cond_name}}";
+String jpql = "SELECT p FROM Product p WHERE 1=1 {{=cond_name}} ORDER BY p.id";
 
 boolean shouldPaginate = pageSize > 0 && pageNumber >= 0;
 
@@ -346,8 +351,8 @@ public String searchProducts(
                     "AND p.price <= :maxPrice")
             .bindParameter("maxPrice", maxPrice)
 
-        // Dynamic ordering
-        .bindOrderBy("sort", sort, Map.of("name", "p.name", "price", "p.price"))
+        // Dynamic ordering (id comes last so that rows with the same name or price keep their order between pages)
+        .bindOrderBy("sort", sort + ",id", Map.of("name", "p.name", "price", "p.price", "id", "p.id"))
 
         // Pagination
         .limit(offset, pageSize)
@@ -464,7 +469,7 @@ List<Product> results = S2Jpql.from(em)
                 "AND p.rating >= :minRating")
         .bindParameter("minRating", minRating)
 
-    .bindOrderBy("sort", sort)
+    .bindOrderBy("sort", "p.price, p.id")
     .limit(page * pageSize, pageSize)
 
     .build()
@@ -502,7 +507,7 @@ List<Product> results = S2Jpql.from(em)
         .bindParameter("minRating", minRating)
 
     .bindParameter("minReviews", 1)
-    .bindOrderBy("sort", sort)
+    .bindOrderBy("sort", "p.price, p.id")
     .limit(page * pageSize, pageSize)
 
     .build()
@@ -562,11 +567,12 @@ List<Product> results = S2Jpql.from(em)
 
 | Problem                  | Cause                    | Solution                                  |
 | ------------------------ | ------------------------ | ----------------------------------------- |
-| Placeholder not replaced | Typo in placeholder name | Check {{=placeholder_name}} spelling      |
+| `The query template has no {{=…}}` | The `bindClause` key is not in the template (up to 2.3.0 the query ran without the condition) | Check {{=placeholder_name}} spelling |
 | Unbound parameter error  | bindParameter not called | Always pair bindClause with bindParameter |
 | SQL Injection warning    | User input in clause     | Use hardcoded clause strings only         |
 | Unexpected query result  | Wrong condition logic    | Test condition evaluation separately      |
 | Pagination returns empty | Wrong offset/limit       | Verify page number and page size          |
+| A row repeats or is missing between pages | No sort, or several rows with the same sort value | End the sort with a unique key (`p.id`) |
 
 ---
 

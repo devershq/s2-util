@@ -436,6 +436,13 @@ S2Validator.<PaymentDTO>builder()
     .build();
 ```
 
+- **`when`은 그 `field`의 규칙 전체에 걸립니다.** 바로 앞 규칙만의 조건이 아니며, `rule` 앞에 쓰나 뒤에 쓰나 같습니다. 일부 규칙에만 걸려면 같은 필드를 두 번 적으십시오.
+  ```java
+  .field("cardNumber").rule(S2RuleType.LENGTH, 16)                                  // 적었으면 늘 16자
+  .field("cardNumber").when("paymentMethod", "CARD").rule(S2RuleType.REQUIRED)      // 카드 결제일 때만 필수
+  ```
+- **`when`을 또 쓰면 "또는"입니다.** 어느 하나라도 맞으면 실행합니다. 모두 맞아야 하면 `and`로 잇습니다.
+
 #### 비교 연산자 (`S2Operator`)
 
 `when(field, value)`는 "같음"입니다. 다른 비교는 연산자를 넘깁니다. 서버와 브라우저가 같은 방식으로 판정합니다.
@@ -467,6 +474,7 @@ S2Validator.<PaymentDTO>builder()
 S2Validator.<RegisterDTO>builder()
     // 비밀번호 확인 일치 검증
     .field("confirmPassword", "비밀번호 확인")
+        .rule(S2RuleType.REQUIRED)                  // 빈 값은 비교하지 않으므로 함께 적음
         .rule(S2RuleType.EQUALS_FIELD, "password")
         .ko("비밀번호가 일치하지 않습니다.")
     // 시작일 - 종료일 전후 관계 검증
@@ -650,7 +658,8 @@ deleteButton.addEventListener('click', () => {
 ```java
 // 1) 단일 필드 Predicate: 필드 값 자체만을 검증
 .field("age", "나이")
-    .rule((Integer val) -> val != null && val >= 19)
+    .rule(S2RuleType.REQUIRED)                  // 값이 비면 람다를 실행하지 않고 통과하므로 함께 적음
+    .rule((Integer val) -> val >= 19)
     .ko("만 19세 이상만 가입 가능합니다.")
 
 // 2) 교차 필드 BiPredicate: 대상 필드 값과 전체 루트 객체를 함께 참조하여 검증
@@ -663,11 +672,11 @@ deleteButton.addEventListener('click', () => {
     })
     .ko("배송희망일은 주문일자 이후여야 합니다.")
 
-// 3) 빈 값 포함 검증 (.includeEmpty()): 값이 null/empty 상태여도 람다 검증을 실행
+// 3) 빈 값 포함 검증 (.includeEmpty()): 값이 null/empty 상태여도 람다 검증을 실행 (예: 둘 중 하나는 필수)
 .field("backupEmail", "비상연락 이메일")
-    .rule((String val) -> val != null && !val.endsWith("@disposable.com"))
+    .rule((val, target) -> S2Util.isNotEmpty(val) || S2Util.isNotEmpty(S2Util.getValue(target, "phone")))
     .includeEmpty()
-    .ko("임시 이메일 주소는 사용할 수 없습니다.")
+    .ko("비상연락 이메일과 전화번호 중 하나는 입력해야 합니다.")
 ```
 
 > ⚠️ **서버 전용(Server-Only) 검증 주의사항**:
@@ -824,26 +833,24 @@ public String signupPage(Model model) {
 #### 3. 뷰: HTML 폼에 규칙 연결 (View)
 
 ```html
-<form id="signupForm" th:data-s2-rules="${rules}">
+<form id="signupForm" method="post" th:data-s2-rules="${rules}">
   <input name="userId" type="text" />
   <input name="password" type="password" />
   <input name="confirmPassword" type="password" />
   <button type="submit">가입하기</button>
 </form>
 
-<script type="module">
-  import '/s2-util/js/s2.validator.js';
-</script>
+<script type="module" th:src="@{/s2-util/js/s2.validator.js}"></script>
 ```
 
 #### 4. 컨트롤러: 서버 사이드 최종 검증 (POST)
 
 ```java
 @PostMapping("/signup")
-public String signup(@ModelAttribute("command") UserCommand command, BindingResult result) {
+public String signup(@ModelAttribute("command") UserCommand command, BindingResult result, Model model) {
     signup.validate(command, result);
     if (result.hasErrors()) {
-        return "signup";
+        return signupPage(model); // 규칙 JSON 도 다시 담음 (빠뜨리면 다시 그린 폼에 브라우저 검증이 없음)
     }
     return "redirect:/welcome";
 }
@@ -852,12 +859,18 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
 ### 6-2. 기술 아키텍처 (`s2.validator.js`)
 
 - **내장 정적 자원**: `s2.validator.js`는 `s2-validator.jar`의 `META-INF/resources/s2-util/js/` 경로에 내장 배포되어 별도 파일 복사 없이 웹 서버에서 즉시 로드됩니다 (Servlet 3.0+ 자동 서빙 규격 준수).
+- **라이브러리를 올리면 JS 주소도 바뀌게 하십시오**: 서버가 캐시 기간을 알려 주지 않으면 브라우저는 받아 둔 파일을 오래 씁니다. 주소가 그대로면 라이브러리를 올린 뒤에도 옛 JS 로 검증합니다.
+  - Spring Boot: `spring.web.resources.chain.strategy.content.enabled=true` 를 켜면 Thymeleaf `@{/s2-util/js/s2.validator.js}` 가 내용 해시가 붙은 주소로 바뀝니다. JSP 는 `ResourceUrlEncodingFilter` 빈도 등록하고 `<c:url>` 로 주소를 만드십시오.
+  - 그 밖: `/s2-util/js/s2.validator.js?v=라이브러리버전` 처럼 직접 붙입니다.
+  - 한 페이지에서는 모두 **같은 주소**로 부르십시오. 주소가 다르면 브라우저가 다른 모듈로 보아 검증이 두 번 실행됩니다. 이 문서의 `import … from '/s2-util/js/s2.validator.js'` 도 그 주소로 바꿔 씁니다(Thymeleaf 는 `<script type="module" th:inline="javascript">` 안에서 `import { S2Validator } from [[@{/s2-util/js/s2.validator.js}]];`).
 - **프론트엔드 무의존성**: 순수 바닐라 ES6 자바스크립트로 구현되어 React, Vue, jQuery 등 특정 프레임워크에 종속되지 않습니다.
 - **자동 바인딩 및 실시간 초기화**: `data-s2-rules` 속성이 부여된 모든 폼을 자동 감지(`MutationObserver`)하여 제출 시 검증하고, 입력(`input`/`change`) 시 즉시 오류를 리셋합니다.
 - **검증 없이 보내는 버튼(`formnovalidate`)**: 누른 제출 버튼에 `formnovalidate` 가 있으면 검증하지 않고 제출합니다(HTML 표준과 같음). 단계 이동·목록 행 더하기처럼 입력을 서버로 보내 화면만 다시 그리는 버튼에 씁니다: `<button type="submit" name="action" value="add" formnovalidate>`.
 - **검증하는 값**: 브라우저가 실제로 보내는 값입니다.
   - 비활성(`disabled`) 입력칸(비활성 `fieldset` 안 포함)은 전송되지 않습니다. 같은 이름의 입력칸이 모두 비활성이면 화면에 없는 필드로 보아 `REQUIRED` 를 포함한 규칙을 건너뛰고, 조건과 교차 필드 규칙에서는 값이 없는 것으로 봅니다. 서버는 입력칸이 비활성이었는지 알 수 없어 그대로 검증하므로, 규칙에 같은 뜻의 `when(...)` 조건을 붙이십시오.
   - 같은 이름의 입력칸 여러 개(히든 `ids`, 반복되는 텍스트 입력칸)와 `<input type="file" multiple>`(파일 이름)은 서버의 `List` 필드처럼 목록입니다.
+  - 파일 칸은 파일 이름으로 판정합니다. 서버의 `MultipartFile` 필드도 같아 `REQUIRED` 와 확장자 `REGEX` 가 양쪽에서 같은 답을 냅니다. 고르지 않은 칸은 빈 값이며, 서버는 내용이 없는(0바이트) 파일도 빈 값으로 봅니다. 크기·내용은 람다로 검사하십시오: `.rule((MultipartFile f) -> f.getSize() <= 5_000_000)`.
+  - 날짜·숫자 칸에 브라우저가 값으로 읽을 수 없는 글자(`2026-02-30`, `1e`)가 남아 있으면 오류로 알립니다. 그대로 두면 브라우저가 빈 값을 보내, 사용자가 적은 값이 말없이 사라집니다.
   - `form="폼id"` 로 연결된 폼 밖의 입력칸도 포함합니다.
   - 체크하지 않은 체크박스는 전송되지 않으므로 빈 값입니다. Spring 의 `th:field`·`<form:checkbox>` 가 함께 만드는 표시자(`_필드`)가 있으면 서버의 `boolean` 필드처럼 `false` 로 봅니다. 표시자가 없는 폼에서는 `when("agree", false)` 대신 `when("agree", S2Operator.NE, true)` 를 쓰십시오(빈 값도 충족).
   - 제출 버튼은 누른 것만 값이 있으므로 조건에서 참조할 수 있습니다(`when("action", "publish")`). `validate` 를 직접 호출할 때는 버튼을 네 번째 인자로 넘기십시오: `S2Validator.validate(form, rules, data, event.submitter)`. 실시간 검증에는 누른 버튼이 없습니다.
@@ -951,16 +964,21 @@ return S2Jpql.from(em).type(Product.class).query(jpql)
     .build().getResultList();
 ```
 
+`bindClause`의 키가 템플릿에 없으면 `IllegalArgumentException`이 납니다(조건이 빠진 채 조회하지 않음).
+
 ### 7-2. 페이징 처리 (Pagination)
 
 ```java
+// 정렬의 마지막에는 고유한 키를 둡니다. 정렬 값이 같은 행의 순서가 바뀌면 같은 행이 두 페이지에 나오거나 빠집니다.
 // 1. 직접 페이징 (offset, limit)
 S2Jpql.from(em).type(Product.class).query(jpql)
+    .bindOrderBy("sort", "p.name, p.id")
     .limit(0, 20) // 첫 번째 페이지: 0 ~ 19번 행
     .build().getResultList();
 
 // 2. 조건부 페이징: 조건이 true일 때만 페이징 적용
 S2Jpql.from(em).type(Product.class).query(jpql)
+    .bindOrderBy("sort", "p.name, p.id")
     .limit(pageable != null, pageNumber * pageSize, pageSize)
     .build().getResultList();
 ```
@@ -1101,7 +1119,7 @@ Java 21+ 에서는 `newExecutor(1)` 도 제출한 순서대로 실행한다는 �
 
 ```java
 String json = S2JsonUtil.toJson(order);                          // record, POJO, Map, List, java.time ...
-Order order = S2JsonUtil.fromJson(json, Order.class);            // record 는 정식 생성자, POJO 는 인자 없는 생성자
+Order parsed = S2JsonUtil.fromJson(json, Order.class);           // record 는 정식 생성자, POJO 는 인자 없는 생성자
 List<Item> items = S2JsonUtil.fromJsonList(arrayJson, Item.class);
 Map<String, Object> tree = S2JsonUtil.parseObject(json);         // Map / List / String / Long / Double / Boolean
 Object relaxed = S2JsonUtil.parse(text, Feature.ALLOW_JAVA_COMMENTS, Feature.ALLOW_TRAILING_COMMA);
@@ -1126,20 +1144,15 @@ Object relaxed = S2JsonUtil.parse(text, Feature.ALLOW_JAVA_COMMENTS, Feature.ALL
 
 ---
 
-**특정 기능(예: S2BindValidator)을 사용하려면 런타임에 다음 의존성을 엔드유저 프로젝트에 명시적으로 추가해야 합니다.** 이 의존성이 누락되면 런타임에 `java.lang.NoClassDefFoundError`가 발생합니다.
+**선택 기능에 필요한 라이브러리** — 해당 기능을 쓸 때만 필요하고, 없어도 나머지 기능은 그대로 동작합니다. 앱에 이미 있는 라이브러리(Spring Boot 스타터나 서블릿 컨테이너가 가져온 것 포함)는 다시 추가하지 말고 그 버전을 그대로 쓰십시오. 아래 버전은 이 라이브러리를 빌드할 때 쓴 것이며, 앱의 Spring 을 여기에 맞춰 바꾸면 앱이 기동하지 못할 수 있습니다.
 
-**[Gradle 사용자]**
-
-```groovy
-dependencies {
-    // 선택적 기능을 위한 필수 런타임 의존성
-    implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
-    implementation 'org.springframework:spring-context:6.2.19'
-    implementation 'org.springframework.boot:spring-boot-autoconfigure:3.5.16'
-    implementation 'jakarta.validation:jakarta.validation-api:3.1.1'
-    implementation 'jakarta.persistence:jakarta.persistence-api:3.2.0'
-}
-```
+| 라이브러리 | 빌드에 쓴 버전 |
+|---|---|
+| `com.github.ben-manes.caffeine:caffeine` | 3.3.1 |
+| `org.springframework:spring-context` | 6.2.19 |
+| `org.springframework.boot:spring-boot-autoconfigure` | 3.5.16 |
+| `jakarta.validation:jakarta.validation-api` | 3.1.1 |
+| `jakarta.persistence:jakarta.persistence-api` | 3.2.0 |
 
 [//]: # 'S2_DEPS_INFO_END'
 

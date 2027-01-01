@@ -74,7 +74,7 @@ public class MemberController {
     // 정적 또는 빈(Bean)으로 검증기 인스턴스 구성 (권장)
     private static final S2Validator<UserDTO> USER_VALIDATOR = S2Validator.<UserDTO>builder()
         .field("email", "이메일").rule(S2RuleType.REQUIRED).rule(S2RuleType.EMAIL)
-        .field("password", "비밀번호").rule(S2RuleType.MIN_LENGTH, 8)
+        .field("password", "비밀번호").rule(S2RuleType.REQUIRED).rule(S2RuleType.MIN_LENGTH, 8)
         .build();
 
     @PostMapping("/join")
@@ -210,6 +210,10 @@ S2Validator<ItemDTO> itemValidator = S2Validator.<ItemDTO>builder()
     .field("price", "가격").rule(S2RuleType.MIN_VALUE, 0)
     .build();
 
+S2Validator<ShippingDTO> shippingValidator = S2Validator.<ShippingDTO>builder()
+    .field("address", "주소").rule(S2RuleType.REQUIRED)
+    .build();
+
 // 2. 부모 검증기에서 재사용
 
 S2Validator<OrderDTO> orderValidator = S2Validator.<OrderDTO>builder()
@@ -219,7 +223,7 @@ S2Validator<OrderDTO> orderValidator = S2Validator.<OrderDTO>builder()
 
     // Validate a single nested object (NESTED)
     .field("shippingInfo", "배송 정보")
-        .rule(S2RuleType.NESTED, itemValidator)
+        .rule(S2RuleType.NESTED, shippingValidator)
 
     .build();
 ```
@@ -231,15 +235,17 @@ S2Validator<OrderDTO> orderValidator = S2Validator.<OrderDTO>builder()
 람다식을 주입하여 복잡한 도메인 비즈니스 규칙을 유연하게 처리합니다.
 
 ```java
+// 주의: 커스텀 람다는 기본적으로 빈 값(null/empty)일 때 실행을 건너뜁니다.
+// 필드가 필수여야 한다면 반드시 REQUIRED 규칙과 함께 체이닝해야 합니다.
+
 // 단일 필드 검증 (Predicate)
 
 .field("age", "나이")
+    .rule(S2RuleType.REQUIRED)
     .rule(val -> (Integer) val >= 18)
     .ko("성인만 가입 가능합니다.")
 
 // 다중 필드 검증 (BiPredicate)
-// 주의: 커스텀 람다는 기본적으로 빈 값(null/empty)일 때 실행을 건너뜁니다.
-// 필드가 필수여야 한다면 반드시 REQUIRED 규칙과 함께 체이닝해야 합니다.
 
 .field("confirmPassword", "비밀번호 확인")
     .rule(S2RuleType.REQUIRED)
@@ -413,7 +419,7 @@ public String signupPage(
 
 ```html
 <!-- signup.html (Thymeleaf) -->
-<form id="signupForm" th:data-s2-rules="${rules}" method="POST">
+<form id="signupForm" th:object="${command}" th:data-s2-rules="${rules}" method="POST">
   <div class="form-group">
     <label for="userId">User ID</label>
     <input id="userId" name="userId" type="text" class="form-control" required />
@@ -442,10 +448,10 @@ public String signupPage(
 </form>
 
 <!-- S2 Validator JavaScript 임포트 -->
-<script type="module">
-  import '/s2-util/js/s2.validator.js';
-</script>
+<script type="module" th:src="@{/s2-util/js/s2.validator.js}"></script>
 ```
+
+라이브러리를 올린 뒤에도 브라우저가 받아 둔 옛 JS 를 쓰지 않도록, Spring Boot 는 `spring.web.resources.chain.strategy.content.enabled=true` 를 켜십시오([매뉴얼 6-2](./MANUAL.ko.md#6-2-기술-아키텍처-s2validatorjs)).
 
 ### 4단계: 서버 최종 검증
 

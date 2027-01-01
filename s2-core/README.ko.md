@@ -145,15 +145,10 @@ s2-core Version: 2.4.0 (2027-01-01)
 
 ---
 
-**특정 기능(예: S2BindValidator)을 사용하려면 런타임에 다음 의존성을 엔드유저 프로젝트에 명시적으로 추가해야 합니다.** 이 의존성이 누락되면 런타임에 `java.lang.NoClassDefFoundError`가 발생합니다.
+**선택 기능에 필요한 라이브러리** — 해당 기능을 쓸 때만 필요하고, 없어도 나머지 기능은 그대로 동작합니다. 앱에 이미 있는 라이브러리(Spring Boot 스타터나 서블릿 컨테이너가 가져온 것 포함)는 다시 추가하지 말고 그 버전을 그대로 쓰십시오. 아래 버전은 이 라이브러리를 빌드할 때 쓴 것이며, 앱의 Spring 을 여기에 맞춰 바꾸면 앱이 기동하지 못할 수 있습니다.
 
-**[Gradle 사용자]**
-
-```groovy
-dependencies {
-    // 선택적 기능을 위한 필수 런타임 의존성
-    implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
-}
-```
+| 라이브러리 | 빌드에 쓴 버전 |
+|---|---|
+| `com.github.ben-manes.caffeine:caffeine` | 3.3.1 |
 
 [//]: # 'S2_DEPS_INFO_END'

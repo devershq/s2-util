@@ -75,8 +75,10 @@ S2Copier.from(updateDto)
 ```
 
 > **원본에 없는 속성은 건드리지 않습니다.** 대상의 각 필드에 대해 원본(필드·getter·Map 키)에 그 속성이 있을 때만 복사하므로,
-> 일부 필드만 가진 DTO 로 엔티티를 갱신해도 `id`·`createdBy` 같은 값은 그대로 남습니다. `ignoreNulls()` 는 원본에 **있지만 null 인** 값을 막는 설정입니다.
+> 일부 필드만 가진 DTO 로 엔티티를 갱신해도 `id`·`createdBy` 같은 값은 그대로 남습니다. **DTO 에도 있는 이름은 복사되므로**, 요청 본문으로 받은
+> `id`·`role` 처럼 바뀌면 안 되는 값은 `exclude` 로 빼십시오. `ignoreNulls()` 는 원본에 **있지만 null 인** 값을 막는 설정입니다.
 > 값 타입이 대상 필드와 다르면 `S2Util.cast` 로 변환을 시도합니다(`"30"` → `int`). 변환할 수 없으면 그 필드는 건너뜁니다.
+> `Optional` 은 안의 값을 복사하고(비어 있으면 null), 배열·컬렉션·Map 과 `toString()` 을 정하지 않은 객체는 문자열 필드에 넣지 않습니다.
 
 > **원본의 메서드는 getter 만 부릅니다.** `getName()`·`isActive()`, 필드와 이름이 같은 접근자(`name()`), 레코드와 애너테이션의 메서드입니다.
 > 필드 없이 값을 계산하는 `fullName()` 은 원본을 바꾸는 `cancel()` 과 구별할 수 없으므로, 복사하려면 `map("fullName", "fullName")` 으로 이름을 적거나
@@ -311,8 +313,7 @@ public class User {
 // 깊은 복사 + 필드 매핑 + 제외 + null 처리
 
 User copy = S2Copier.from(source)
-    .deep()                       // 깊은 복사 모드
-    .deepOnly("preferences")      // 이 필드만 깊은 복사
+    .deepOnly("preferences")      // 이 필드만 깊은 복사 (모든 필드는 deep())
     .map("id", "userId")          // 필드명 매핑
     .exclude("secret")            // 민감한 필드 제외
     .ignoreNulls()                // null 무시
@@ -339,9 +340,8 @@ Map<String, Object> deepMap = S2Copier.from(dto)
 // 모든 메서드는 copier를 반환하여 체이닝 가능
 
 UserDto result = S2Copier.from(source)
-    .deep()
     .deepOnly("tags", "addresses")
-    .exclude("id")
+    .exclude("password")
     .map("userId", "id")
     .ignoreNulls()
     .to(UserDto.class);  // UserDto 인스턴스 반환
@@ -404,8 +404,8 @@ public ResponseEntity<?> updateUser(
         .deepOnly("roles", "permissions")
         .to(User.class);
 
-    // Apply updates
-    S2Copier.from(dto).to(entity);
+    // 바꿀 대상은 주소의 id 로 정했으므로 본문의 id 는 복사하지 않음
+    S2Copier.from(dto).exclude("id").to(entity);
 
     // Log original state
     auditLog.record(originalState, entity);
@@ -428,6 +428,7 @@ public ResponseEntity<?> patchUser(
 
     // Apply PATCH semantics: null values are ignored
     S2Copier.from(patchDto)
+        .exclude("id")        // 본문의 id 로 다른 행을 바꾸지 못하게 함
         .ignoreNulls()
         .to(entity);
 

@@ -132,7 +132,8 @@ S2Validator.of(command)
     .field("email", "이메일").rule(S2RuleType.EMAIL) // 규칙 지정 시 기본 REQUIRED 미적용(선택 입력), 필수 체크 필요 시 명시적 추가 필요
     .field("birthDate", "생년월일").rule(S2RuleType.REQUIRED).rule(S2RuleType.DATE)
     // 커스텀 람다 규칙 (서버 전용: 백엔드 단독 실행, JS 직렬화 제외)
-    .field("age", "나이").rule((Integer age) -> age != null && age >= 19).ko("만 19세 이상만 가입 가능합니다.")
+    // 값이 비면 람다를 실행하지 않고 통과하므로, 필수면 REQUIRED 를 먼저 적음
+    .field("age", "나이").rule(S2RuleType.REQUIRED).rule((Integer age) -> age >= 19).ko("만 19세 이상만 가입 가능합니다.")
     .validate();
 
 // 2) 에러 수집 모드 — 에러 핸들러로 전체 오류 목록을 받아 처리 (논리값 반환)
@@ -221,10 +222,10 @@ public String signUp(@ModelAttribute("command") UserCommand command, BindingResu
   <!-- 서버에서 생성한 JSON 규칙을 폼에 바인딩 -->
   <form
     id="joinForm"
-    th:action="@{/member/join}"
+    th:action="@{/sign-up}"
     method="post"
-    th:object="${member}"
-    th:data-s2-rules="${validationRules}"
+    th:object="${command}"
+    th:data-s2-rules="${rules}"
   >
     ...
     <button type="submit">회원가입</button>
@@ -236,13 +237,14 @@ public String signUp(@ModelAttribute("command") UserCommand command, BindingResu
 
 - **Option B (인라인 스크립트 동적 임포트)**:
   ```html
-  <script type="module">
+  <script type="module" th:inline="javascript">
     // 컨텍스트 경로에 안전한 동적 임포트 (e.g. /app 배포 환경에서도 동작)
     // 단순한 '/s2-util/js/s2.validator.js'는 서버 루트(/) 배포 시에만 동작합니다.
-    const contextPath = /*[[@{/}]]*/ '';
-    import(`${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`);
+    import(/*[[@{/s2-util/js/s2.validator.js}]]*/ '/s2-util/js/s2.validator.js');
   </script>
   ```
+
+> **라이브러리를 올린 뒤에도 옛 JS 가 쓰이지 않게 하십시오.** 서버가 캐시 기간을 알려 주지 않으면 브라우저는 받아 둔 파일을 오래 씁니다. Spring Boot 는 `spring.web.resources.chain.strategy.content.enabled=true` 를 켜면 위의 `@{…}` 주소에 내용 해시가 붙어 새 파일을 바로 받습니다([매뉴얼 6-2](./MANUAL.ko.md#6-2-기술-아키텍처-s2validatorjs)).
 
 **Zero-Code 클라이언트 자동 검증:**
 
@@ -259,10 +261,8 @@ public String signUp(@ModelAttribute("command") UserCommand command, BindingResu
 
   ```html
   <script type="module" th:inline="javascript">
-    const contextPath = /*[[@{/}]]*/ '';
-    const { S2Validator } = await import(
-      `${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`
-    );
+    // 폼을 자동 검증하는 스크립트와 같은 주소여야 합니다(주소가 다르면 두 번 실행됨)
+    const { S2Validator } = await import(/*[[@{/s2-util/js/s2.validator.js}]]*/ '/s2-util/js/s2.validator.js');
 
     document.getElementById('ajaxBtn').addEventListener('click', async () => {
       const errors = S2Validator.validate('#joinForm');
@@ -327,9 +327,9 @@ class JoinController {
     }
 
     @PostMapping("/join")
-    String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result) {
+    String join(@Valid @ModelAttribute JoinForm joinForm, BindingResult result, Model model, Locale locale) {
         if (result.hasErrors()) {
-            return "join"; // Bean Validation 오류와 S2 오류가 한 BindingResult 에
+            return form(model, locale); // Bean Validation 오류와 S2 오류가 한 BindingResult 에. 규칙 JSON 도 다시 담음
         }
         return "redirect:/done";
     }
@@ -425,19 +425,14 @@ s2-util 은 `주.부.수` 버전을 씁니다.
 
 ---
 
-**특정 기능(예: S2BindValidator)을 사용하려면 런타임에 다음 의존성을 엔드유저 프로젝트에 명시적으로 추가해야 합니다.** 이 의존성이 누락되면 런타임에 `java.lang.NoClassDefFoundError`가 발생합니다.
+**선택 기능에 필요한 라이브러리** — 해당 기능을 쓸 때만 필요하고, 없어도 나머지 기능은 그대로 동작합니다. 앱에 이미 있는 라이브러리(Spring Boot 스타터나 서블릿 컨테이너가 가져온 것 포함)는 다시 추가하지 말고 그 버전을 그대로 쓰십시오. 아래 버전은 이 라이브러리를 빌드할 때 쓴 것이며, 앱의 Spring 을 여기에 맞춰 바꾸면 앱이 기동하지 못할 수 있습니다.
 
-**[Gradle 사용자]**
-
-```groovy
-dependencies {
-    // 선택적 기능을 위한 필수 런타임 의존성
-    implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
-    implementation 'org.springframework:spring-context:6.2.19'
-    implementation 'org.springframework.boot:spring-boot-autoconfigure:3.5.16'
-    implementation 'jakarta.validation:jakarta.validation-api:3.1.1'
-    implementation 'jakarta.persistence:jakarta.persistence-api:3.2.0'
-}
-```
+| 라이브러리 | 빌드에 쓴 버전 |
+|---|---|
+| `com.github.ben-manes.caffeine:caffeine` | 3.3.1 |
+| `org.springframework:spring-context` | 6.2.19 |
+| `org.springframework.boot:spring-boot-autoconfigure` | 3.5.16 |
+| `jakarta.validation:jakarta.validation-api` | 3.1.1 |
+| `jakarta.persistence:jakarta.persistence-api` | 3.2.0 |
 
 [//]: # 'S2_DEPS_INFO_END'

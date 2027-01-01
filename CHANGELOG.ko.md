@@ -9,7 +9,14 @@
 ### 변경
 
 - **`S2DateUtil` 이 빈 날짜·빈 패턴도 잘못된 값과 같은 예외로 알립니다.** `parseToLocalDate`·`parseToLocalDateTime`·`parseToOffsetDateTime`·`compareDates` 는 날짜가 비었으면 `DateTimeParseException`, 패턴이 비었거나 `compareDates` 의 기준 일시가 `null` 이면 `IllegalArgumentException` 을 던집니다. 이전에는 모두 `S2RuntimeException` 이라, 문서대로 `DateTimeParseException` 을 잡는 코드가 빈 값만 놓쳤습니다. `isThrowException` 에 `false` 를 주면 지금처럼 `null` 입니다.
-- `S2Copier.to(Class)` 는 대상 객체나 레코드를 만들지 못하면 `RuntimeException` 대신 그 하위형인 `S2RuntimeException` 을 던집니다(`S2Util.createInstance` 와 같음). `RuntimeException` 을 잡던 코드는 그대로 동작합니다.
+- `S2Copier.to(Class)` 는 대상 객체나 레코드를 만들지 못하면 `RuntimeException` 대신 그 하위형인 `S2RuntimeException` 을 던집니다. `RuntimeException` 을 잡던 코드는 그대로 동작합니다.
+- **`S2Jpql.bindClause` 의 키가 템플릿에 없으면 `IllegalArgumentException` 을 던집니다**(조건이 거짓이어도 같음). 이전에는 키를 잘못 적으면 그 조건을 빼고 조회해, 걸러야 할 행까지 돌려줬습니다. `bindOrderBy` 는 그대로입니다(정렬 자리가 없는 건수 쿼리에도 함께 쓸 수 있음).
+- **올린 파일(`MultipartFile`) 필드를 브라우저와 같이 파일 이름으로 판정합니다.** 고르지 않았거나 내용이 없는(0바이트) 파일은 빈 값입니다. 이전에는 파일을 고르지 않아도 서버의 `REQUIRED` 를 통과했고, 확장자를 보는 `REGEX` 는 맞는 파일도 거부했습니다. `s2.validator.js` 도 파일 하나를 고르는 칸의 값에서 `C:\fakepath\` 를 빼고 이름만 봅니다.
+- **`s2.validator.js`: 날짜·숫자 칸에 브라우저가 값으로 읽지 못하는 글자(`2026-02-30`, `1e`)가 남아 있으면 오류로 알립니다.** 이전에는 빈 값으로 전송돼, 선택 항목이면 사용자가 적은 값이 말없이 사라졌습니다.
+- **`S2Copier` 와 `S2Util.cast` 는 배열·컬렉션·`Map`, `toString()` 을 정하지 않은 객체를 문자열로 바꾸지 않습니다.** 변환 실패로 보고 대상 필드를 그대로 둡니다(`cast` 는 기본값). 이전에는 `[I@1b2c3d`·`[a, b]` 같은 글자가 들어갔습니다. `Optional` 은 안의 값을 꺼내 복사하고, 비었으면 `null` 입니다. 이전에는 문자열 필드에 `Optional[kim]` 이 들어갔습니다.
+- 조건(`when`·`and`)이나 비교 대상(`EQUALS_FIELD`·`DATE_AFTER`·`DATE_BEFORE`)으로 쓴 필드가 검증 대상에 없으면 WARN 로그로 한 번 알립니다. 이전에는 이름을 잘못 적어도 빈 값으로 보고 넘어가, 조건부 규칙이 실행되지 않는 것을 알 수 없었습니다.
+- s2-validator-plugin: 한 필드에 `.rule(…).when(…).rule(…)` 순서로 적으면 경고합니다. 조건은 그 필드의 규칙 전체에 걸려, 앞에 적은 규칙도 조건이 맞을 때만 실행됩니다(매뉴얼 3-2). 비교 대상 필드는 경로(`period.from`)와 행 규칙(`items[].end`)의 것도 검사합니다.
+- **이번 버전은 `s2.validator.js` 가 바뀌었습니다.** 브라우저가 받아 둔 옛 파일을 계속 쓰지 않도록 내용 해시 주소를 켜거나 주소의 `?v=` 를 바꾸십시오(매뉴얼 6-2). 한 화면에서는 모두 같은 주소로 불러와야 합니다.
 
 ### 제거
 
@@ -18,6 +25,13 @@
 ### 수정
 
 - **`S2Validator.of(target)…validate()` 의 반환값을 쓰지 않아도 Error Prone 이 `CheckReturnValue` 로 지적하지 않습니다.** 이 호출은 실패하면 예외를 던지거나 처리기에 오류를 넘기므로 반환값을 쓰지 않는 것이 맞습니다. `check(값, 라벨)…validate()` 도 같습니다. `validate()` 를 부르지 않은 체인과, `false` 만 돌려주는 `check(값)…validate()` 는 지금처럼 지적합니다. `of(target, false)` 는 예외를 던지지 않으니 반환값을 꼭 확인하십시오. 실행 동작은 그대로입니다.
+- s2-validator-plugin: 행 규칙(`items[].price`)의 `when`/`and` 조건으로 행의 필드를 써도 빌드가 실패하지 않습니다. 이전에는 조건 필드를 DTO 에서만 찾아, 실행하면 잘 동작하는 검증기를 오류로 알렸습니다.
+- **문서 예제의 잘못을 고쳤습니다. 예제를 옮겨 쓴 코드가 있으면 확인하십시오.** 이제 빌드할 때 문서의 예제를 컴파일하고 실행해 확인합니다.
+  - `GUIDE_COPIER` 6-3·6-4(수정 API): 요청 본문의 `id` 가 조회한 엔티티에 복사됐습니다. 보통은 저장할 때 오류가 나지만, `spring.jpa.open-in-view=false` 이고 트랜잭션 밖에서 저장하면 **본문의 `id` 가 가리키는 다른 행을 덮어씁니다.** `.exclude("id")` 를 넣으십시오.
+  - 나이·비밀번호 확인 예제: `REQUIRED` 가 없어 빈 값이 통과했습니다. 람다·`EQUALS_FIELD` 는 값이 비면 실행되지 않습니다.
+  - 화면 예제: 오류 뒤 다시 그린 폼에 규칙 JSON 이 없어 브라우저 검증이 꺼지거나, 컨텍스트 경로가 있으면 스크립트를 찾지 못했습니다.
+  - 페이징 예제: 정렬에 고유한 키가 없어 페이지를 넘길 때 행이 빠지거나 겹칠 수 있었습니다.
+- 문서의 의존성 안내를 "선택 기능에 필요한 라이브러리" 표로 바꿨습니다. 이전의 `implementation` 코드는 모두 추가해야 하는 것처럼 보였고, 그대로 넣으면 Spring 버전이 섞여 앱이 뜨지 않을 수 있었습니다.
 - 문서(매뉴얼 4-3): 사용자용 예외 문구 처리기 예제에 `S2ValidationException` 처리기를 더했습니다. 이전 예제만 쓰면 검증 문구("이름은 필수 입력 항목입니다.") 대신 일반 문구가 나갔습니다.
 
 ## [2.3.0] - 2026-12-31

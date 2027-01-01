@@ -72,7 +72,7 @@ public class MemberController {
     // Define validator instance as a static constant or Spring bean (Recommended)
     private static final S2Validator<UserDTO> USER_VALIDATOR = S2Validator.<UserDTO>builder()
         .field("email", "Email").rule(S2RuleType.REQUIRED).rule(S2RuleType.EMAIL)
-        .field("password", "Password").rule(S2RuleType.MIN_LENGTH, 8)
+        .field("password", "Password").rule(S2RuleType.REQUIRED).rule(S2RuleType.MIN_LENGTH, 8)
         .build();
 
     @PostMapping("/join")
@@ -208,6 +208,10 @@ S2Validator<ItemDTO> itemValidator = S2Validator.<ItemDTO>builder()
     .field("price", "Price").rule(S2RuleType.MIN_VALUE, 0)
     .build();
 
+S2Validator<ShippingDTO> shippingValidator = S2Validator.<ShippingDTO>builder()
+    .field("address", "Address").rule(S2RuleType.REQUIRED)
+    .build();
+
 // 2. Reuse in parent validator
 
 S2Validator<OrderDTO> orderValidator = S2Validator.<OrderDTO>builder()
@@ -217,7 +221,7 @@ S2Validator<OrderDTO> orderValidator = S2Validator.<OrderDTO>builder()
 
     // Validate a single nested object (NESTED)
     .field("shippingInfo", "Shipping Info")
-        .rule(S2RuleType.NESTED, itemValidator)
+        .rule(S2RuleType.NESTED, shippingValidator)
 
     .build();
 ```
@@ -229,15 +233,17 @@ S2Validator<OrderDTO> orderValidator = S2Validator.<OrderDTO>builder()
 Inject Lambda for complex business rules.
 
 ```java
+// Note: Custom lambdas skip execution on null/empty values by default.
+// If the field is mandatory, always chain with REQUIRED.
+
 // Single field validation (Predicate)
 
 .field("age", "Age")
+    .rule(S2RuleType.REQUIRED)
     .rule(val -> (Integer) val >= 18)
     .en("Only adults can sign up.")
 
 // Multi-field validation (BiPredicate)
-// Note: Custom lambdas skip execution on null/empty values by default.
-// If the field is mandatory, always chain with REQUIRED.
 
 .field("confirmPassword", "Confirm Password")
     .rule(S2RuleType.REQUIRED)
@@ -411,7 +417,7 @@ public String signupPage(
 
 ```html
 <!-- signup.html (Thymeleaf) -->
-<form id="signupForm" th:data-s2-rules="${rules}" method="POST">
+<form id="signupForm" th:object="${command}" th:data-s2-rules="${rules}" method="POST">
   <div class="form-group">
     <label for="userId">User ID</label>
     <input id="userId" name="userId" type="text" class="form-control" required />
@@ -440,10 +446,10 @@ public String signupPage(
 </form>
 
 <!-- [English] Import S2 Validator JavaScript -->
-<script type="module">
-  import '/s2-util/js/s2.validator.js';
-</script>
+<script type="module" th:src="@{/s2-util/js/s2.validator.js}"></script>
 ```
+
+So that browsers do not keep using the old JS after an upgrade, set `spring.web.resources.chain.strategy.content.enabled=true` on Spring Boot ([manual 6-2](./MANUAL.md#6-2-technical-architecture-s2validatorjs)).
 
 ### Step 4: Server-Side Final Validation
 

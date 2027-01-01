@@ -116,12 +116,13 @@ TypedQuery<Member> searchQuery = S2Jpql.from(entityManager)
 ### Pagination
 
 You can apply pagination directly in the builder using `limit(offset, limit)`, which sets
-JPA's `setFirstResult` and `setMaxResults` on the resulting `TypedQuery`.
+JPA's `setFirstResult` and `setMaxResults` on the resulting `TypedQuery`. End the sort with a unique key (`m.id`):
+if the order is not fixed, a row can appear on two pages or on none.
 
 ```java
 TypedQuery<Member> q = S2Jpql.from(entityManager)
     .type(Member.class)
-    .query("SELECT m FROM Member m WHERE 1=1 {{=name_cond}}")
+    .query("SELECT m FROM Member m WHERE 1=1 {{=name_cond}} ORDER BY m.id")
     .bindClause("name_cond", name, "AND m.name = :name")
         .bindParameter("name", name)
     .limit(0, 10) // offset 0, max 10 rows
@@ -144,7 +145,7 @@ Use `limit(offset, limit)` for simple pagination; for conditional application us
 >
 > TypedQuery<Member> q = S2Jpql.from(entityManager)
 >     .type(Member.class)
->     .query("SELECT m FROM Member m WHERE 1=1 {{=name_cond}}")
+>     .query("SELECT m FROM Member m WHERE 1=1 {{=name_cond}} ORDER BY m.id")
 >     .bindClause("name_cond", name, "AND m.name = :name")
 >         .bindParameter("name", name)
 >     .limit(pagination.getFirstRecordIndex(), pagination.getRecordCountPerPage())
@@ -231,15 +232,10 @@ s2-jpa Version: 2.4.0 (2027-01-01)
 
 ---
 
-**To use certain functionalities (e.g., S2BindValidator), the end-user project must explicitly add the following dependencies to be available at runtime.** Failure to include these dependencies will result in a `java.lang.NoClassDefFoundError` at runtime.
+**Libraries for optional features** — each one is needed only when you use a feature that depends on it; everything else works without it. If your application already has the library (including through a Spring Boot starter or the servlet container), keep that version instead of adding it again. The versions below are the ones this library was built with; changing your application's Spring to match them can keep the application from starting.
 
-**[For Gradle Users]**
-
-```groovy
-dependencies {
-    // Essential runtime dependencies for optional functionalities
-    implementation 'jakarta.persistence:jakarta.persistence-api:3.2.0'
-}
-```
+| Library | Built with |
+|---|---|
+| `jakarta.persistence:jakarta.persistence-api` | 3.2.0 |
 
 [//]: # 'S2_DEPS_INFO_END'

@@ -436,6 +436,13 @@ S2Validator.<PaymentDTO>builder()
     .build();
 ```
 
+- **`when` applies to every rule of its `field`**, not just to the rule before it, and means the same before or after `rule`. To make only some rules conditional, declare the field twice.
+  ```java
+  .field("cardNumber").rule(S2RuleType.LENGTH, 16)                                  // always 16 characters if given
+  .field("cardNumber").when("paymentMethod", "CARD").rule(S2RuleType.REQUIRED)      // required only when paying by card
+  ```
+- **Another `when` means "or"**: the rules run if any of them matches. Use `and` when all must match.
+
 #### Comparison Operators (`S2Operator`)
 
 `when(field, value)` means "equal". For other comparisons pass an operator. The server and the browser judge them the same way.
@@ -467,6 +474,7 @@ Easily compare two fields within the same target object:
 S2Validator.<RegisterDTO>builder()
     // Password confirmation match
     .field("confirmPassword")
+        .rule(S2RuleType.REQUIRED)                  // an empty value is not compared, so require it too
         .rule(S2RuleType.EQUALS_FIELD, "password")
         .en("Passwords do not match.")
     // Date range verification
@@ -651,7 +659,8 @@ Inject custom business lambdas when built-in rule types are not sufficient:
 ```java
 // 1) Single-field Predicate: validates only the field value
 .field("age", "Age")
-    .rule((Integer val) -> val != null && val >= 19)
+    .rule(S2RuleType.REQUIRED)                  // an empty value skips the lambda and passes, so require it too
+    .rule((Integer val) -> val >= 19)
     .en("Must be 19 or older.")
 
 // 2) Cross-field BiPredicate: inspects both the field value and the root object
@@ -664,11 +673,11 @@ Inject custom business lambdas when built-in rule types are not sufficient:
     })
     .en("Delivery date must be later than order date.")
 
-// 3) Include empty values: runs lambda even when the value is null or empty
+// 3) Include empty values: runs lambda even when the value is null or empty (e.g. one of two is required)
 .field("backupEmail", "Backup Email")
-    .rule((String val) -> val != null && !val.endsWith("@disposable.com"))
+    .rule((val, target) -> S2Util.isNotEmpty(val) || S2Util.isNotEmpty(S2Util.getValue(target, "phone")))
     .includeEmpty()
-    .en("Disposable email addresses are not allowed.")
+    .en("Enter a backup email or a phone number.")
 ```
 
 > ⚠️ **Server-Only Validation Rule**:
@@ -825,26 +834,24 @@ public String signupPage(Model model) {
 #### 3. Attach to HTML Form in View
 
 ```html
-<form id="signupForm" th:data-s2-rules="${rules}">
+<form id="signupForm" method="post" th:data-s2-rules="${rules}">
   <input name="userId" type="text" />
   <input name="password" type="password" />
   <input name="confirmPassword" type="password" />
   <button type="submit">Register</button>
 </form>
 
-<script type="module">
-  import '/s2-util/js/s2.validator.js';
-</script>
+<script type="module" th:src="@{/s2-util/js/s2.validator.js}"></script>
 ```
 
 #### 4. Validate on Server (POST)
 
 ```java
 @PostMapping("/signup")
-public String signup(@ModelAttribute("command") UserCommand command, BindingResult result) {
+public String signup(@ModelAttribute("command") UserCommand command, BindingResult result, Model model) {
     signup.validate(command, result);
     if (result.hasErrors()) {
-        return "signup";
+        return signupPage(model); // adds the rules JSON again (without it the re-rendered form has no browser validation)
     }
     return "redirect:/welcome";
 }
@@ -853,12 +860,18 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
 ### 6-2. Technical Architecture (`s2.validator.js`)
 
 - **Built-in Resource**: `s2.validator.js` is packaged directly inside `s2-validator.jar` at `META-INF/resources/s2-util/js/` (Servlet 3.0+ static resource auto-discovery).
+- **Let the JS URL change with the library version**: when the server sends no cache lifetime, browsers keep using the file they already have for a long time. With an unchanged URL, forms are still validated by the old JS after an upgrade.
+  - Spring Boot: set `spring.web.resources.chain.strategy.content.enabled=true`, and Thymeleaf's `@{/s2-util/js/s2.validator.js}` becomes a URL with a content hash. For JSP, also register a `ResourceUrlEncodingFilter` bean and build the URL with `<c:url>`.
+  - Otherwise: append the version yourself, as in `/s2-util/js/s2.validator.js?v=LIBRARY_VERSION`.
+  - Use the **same URL** everywhere on a page. The browser treats different URLs as different modules, and validation runs twice. Replace the `import … from '/s2-util/js/s2.validator.js'` lines in this document with that URL too (in Thymeleaf, `import { S2Validator } from [[@{/s2-util/js/s2.validator.js}]];` inside `<script type="module" th:inline="javascript">`).
 - **Zero Frontend Dependencies**: Vanilla ES6 JavaScript without requiring external libraries (No jQuery/React/Vue lock-in).
 - **Auto-binding**: Automatically observes forms marked with `data-s2-rules` and handles validation on submit and real-time input.
 - **Submitting without validation (`formnovalidate`)**: if the clicked submit button has `formnovalidate`, the form is submitted without validation (same as HTML). Use it for buttons that only send the input to the server to re-render the form, such as step navigation or adding a row: `<button type="submit" name="action" value="add" formnovalidate>`.
 - **Which values are validated**: the values the browser would submit.
   - Disabled inputs (also inside a disabled `fieldset`) are not submitted. If every input of a name is disabled, the field is treated like one that is not on the page: its rules, `REQUIRED` included, are skipped, and conditions and cross-field rules see no value. The server cannot know that the input was disabled and still validates the field, so give the rule a matching `when(...)` condition.
   - Several inputs with the same name (hidden `ids`, repeated text inputs) and `<input type="file" multiple>` (file names) are lists, as in the server's `List` field.
+  - A file input is judged by its file name, and so is a `MultipartFile` field on the server, so `REQUIRED` and an extension `REGEX` give the same answer on both sides. Nothing chosen is empty, and the server also treats a file without content (0 bytes) as empty. Check size and content with a lambda: `.rule((MultipartFile f) -> f.getSize() <= 5_000_000)`.
+  - Text in a date or number input that the browser cannot read as a value (`2026-02-30`, `1e`) is an error. Otherwise the browser would send an empty value and what the user typed would silently disappear.
   - Inputs outside the form linked with `form="formId"` are included.
   - An unchecked checkbox is not submitted, so it is empty. With the marker that Spring's `th:field` and `<form:checkbox>` add (`_field`), it counts as `false`, like a `boolean` field on the server. In a form without the marker write `when("agree", S2Operator.NE, true)`, which an empty value also satisfies, instead of `when("agree", false)`.
   - Of the submit buttons, only the clicked one has a value, so a condition can refer to it (`when("action", "publish")`). When you call `validate` yourself, pass the button as the fourth argument: `S2Validator.validate(form, rules, data, event.submitter)`. Live validation runs without a clicked button.
@@ -952,16 +965,21 @@ return S2Jpql.from(em).type(Product.class).query(jpql)
     .build().getResultList();
 ```
 
+A `bindClause` key that is not in the template throws `IllegalArgumentException`, so the query never runs without that condition.
+
 ### 7-2. Pagination Support
 
 ```java
+// End the sort with a unique key. If rows with the same sort value change order, a row appears on two pages or on none.
 // Direct pagination (offset, limit)
 S2Jpql.from(em).type(Product.class).query(jpql)
+    .bindOrderBy("sort", "p.name, p.id")
     .limit(0, 20) // First page: rows 0..19
     .build().getResultList();
 
 // Conditional pagination: applies only when condition is true
 S2Jpql.from(em).type(Product.class).query(jpql)
+    .bindOrderBy("sort", "p.name, p.id")
     .limit(pageable != null, pageNumber * pageSize, pageSize)
     .build().getResultList();
 ```
@@ -1105,7 +1123,7 @@ Writes and reads JSON and maps it to and from plain Java types without external 
 
 ```java
 String json = S2JsonUtil.toJson(order);                          // records, POJOs, maps, lists, java.time ...
-Order order = S2JsonUtil.fromJson(json, Order.class);            // canonical constructor for records, no-arg for POJOs
+Order parsed = S2JsonUtil.fromJson(json, Order.class);           // canonical constructor for records, no-arg for POJOs
 List<Item> items = S2JsonUtil.fromJsonList(arrayJson, Item.class);
 Map<String, Object> tree = S2JsonUtil.parseObject(json);         // Map / List / String / Long / Double / Boolean
 Object relaxed = S2JsonUtil.parse(text, Feature.ALLOW_JAVA_COMMENTS, Feature.ALLOW_TRAILING_COMMA);
@@ -1130,20 +1148,15 @@ Object relaxed = S2JsonUtil.parse(text, Feature.ALLOW_JAVA_COMMENTS, Feature.ALL
 
 ---
 
-**To use certain functionalities (e.g., S2BindValidator), the end-user project must explicitly add the following dependencies to be available at runtime.** Failure to include these dependencies will result in a `java.lang.NoClassDefFoundError` at runtime.
+**Libraries for optional features** — each one is needed only when you use a feature that depends on it; everything else works without it. If your application already has the library (including through a Spring Boot starter or the servlet container), keep that version instead of adding it again. The versions below are the ones this library was built with; changing your application's Spring to match them can keep the application from starting.
 
-**[For Gradle Users]**
-
-```groovy
-dependencies {
-    // Essential runtime dependencies for optional functionalities
-    implementation 'com.github.ben-manes.caffeine:caffeine:3.3.1'
-    implementation 'org.springframework:spring-context:6.2.19'
-    implementation 'org.springframework.boot:spring-boot-autoconfigure:3.5.16'
-    implementation 'jakarta.validation:jakarta.validation-api:3.1.1'
-    implementation 'jakarta.persistence:jakarta.persistence-api:3.2.0'
-}
-```
+| Library | Built with |
+|---|---|
+| `com.github.ben-manes.caffeine:caffeine` | 3.3.1 |
+| `org.springframework:spring-context` | 6.2.19 |
+| `org.springframework.boot:spring-boot-autoconfigure` | 3.5.16 |
+| `jakarta.validation:jakarta.validation-api` | 3.1.1 |
+| `jakarta.persistence:jakarta.persistence-api` | 3.2.0 |
 
 [//]: # 'S2_DEPS_INFO_END'
 
