@@ -52,7 +52,7 @@ public class ReferenceTypoWarningTest {
                 return new S2Logger() {
                     @Override
                     public void log(String level, String message, Object[] args) {
-                        if ("WARN".equals(level) && name.endsWith("S2PropertyCheck")) {
+                        if ("WARN".equals(level) && (name.endsWith("S2PropertyCheck") || name.endsWith("S2Rule"))) {
                             warnings.add(String.valueOf(args[0]));
                         }
                     }
@@ -126,6 +126,19 @@ public class ReferenceTypoWarningTest {
                 .build();
         validateTwice(S2Validator.<Order>builder().field("address", "주소").rule(S2RuleType.NESTED, address).build(), ORDER);
         assertEquals(List.of("kindd"), warnings);
+    }
+
+    @Test
+    @DisplayName("하위 검증기를 거는 규칙에 단 메시지는 쓰이지 않으므로 알린다. 내보낸 규칙을 되읽을 때는 아니다")
+    void messageOnANestedRule() {
+        S2Validator<Address> address = S2Validator.<Address>builder().field("city", "도시").rule(S2RuleType.REQUIRED).build();
+        S2Validator<Order> validator = S2Validator.<Order>builder()
+                .field("address", "주소").rule(S2RuleType.NESTED, address).ko("주소를 확인하십시오")
+                .build();
+        assertEquals(List.of("NESTED"), warnings);
+        warnings.clear();
+        S2Validator.fromJson(validator.getRulesJson());
+        assertTrue(warnings.isEmpty(), warnings.toString());
     }
 
     @Test

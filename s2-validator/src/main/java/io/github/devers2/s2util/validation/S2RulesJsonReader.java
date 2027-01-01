@@ -132,6 +132,11 @@ final class S2RulesJsonReader {
             } catch (RuntimeException e) {
                 throw error(rulePath + ".value", e.getMessage(), e);
             }
+            if (type == S2RuleType.NESTED || type == S2RuleType.EACH) {
+                // getRulesJson 은 모든 규칙에 message 를 쓰지만 하위 검증기 규칙의 것은 쓰이지 않는다
+                step = ruleStep;
+                continue;
+            }
             String message = asString(rule.get("message"), rulePath + ".message", false);
             if (message != null) {
                 ruleStep = ruleStep.message(S2Rule.withCriterionPlaceholder(message, value));

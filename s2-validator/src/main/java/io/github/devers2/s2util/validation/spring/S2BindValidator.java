@@ -22,6 +22,8 @@ package io.github.devers2.s2util.validation.spring;
 
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 import org.springframework.beans.InvalidPropertyException;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -29,6 +31,8 @@ import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.validation.FieldError;
 
+import io.github.devers2.s2util.core.S2StringUtil;
+import io.github.devers2.s2util.validation.S2MessageResolver;
 import io.github.devers2.s2util.validation.S2Validator;
 
 /**
@@ -145,8 +149,8 @@ public final class S2BindValidator {
      *          <pre>
      * {@code
      * // Example 1: Spring MVC controller (GET form + POST submit share one rule definition)
-     * &#64;Controller
-     * &#64;RequestMapping("/member")
+     * @Controller
+     * @RequestMapping("/member")
      * public class MemberController {
      *
      *     private S2Validator<MemberDTO> memberRules() {
@@ -161,14 +165,14 @@ public final class S2BindValidator {
      *             .build();
      *     }
      *
-     *     &#64;GetMapping("/join")
+     *     @GetMapping("/join")
      *     public String joinForm(Model model) {
      *         model.addAttribute("member", new MemberDTO());
      *         model.addAttribute("validationRules", S2BindValidator.bind(memberRules()).getRulesJson());
      *         return "member/join";
      *     }
      *
-     *     &#64;PostMapping("/join")
+     *     @PostMapping("/join")
      *     public String joinSubmit(@ModelAttribute("member") MemberDTO member, BindingResult result, Model model) {
      *         S2BindValidator.bind(memberRules()).validate(member, result);
      *
@@ -196,7 +200,7 @@ public final class S2BindValidator {
      *      errors is an object { fieldName: [messages] }; empty when valid. -->
      *
      * // Example 3: REST API with a JSON error response
-     * &#64;PostMapping("/api/validate")
+     * @PostMapping("/api/validate")
      * public ResponseEntity<?> validateData(@RequestBody Map<String, Object> data) {
      *     BindingResult result = new MapBindingResult(data, "apiData");
      *     S2BindValidator.bind(apiRules()).validate(data, result);
@@ -240,7 +244,8 @@ public final class S2BindValidator {
      * <p>
      * The message S2 has already completed is shown as it is: Spring neither looks the S2 message key up again nor parses
      * the text as a {@link java.text.MessageFormat}. More specific Spring codes ({@code <key>.<object>.<field>},
-     * {@code <key>.<field>}, {@code <key>.<type>}) can still replace it. A field whose value could not be bound
+     * {@code <key>.<field>}, {@code <key>.<type>}) can still replace it, also with a template that uses the postposition
+     * syntax ({@code {0|은}}). A field whose value could not be bound
      * ({@code typeMismatch}) keeps only that error, as with Spring's Bean Validation adapter.
      * </p>
      *
@@ -251,7 +256,8 @@ public final class S2BindValidator {
      * <p>
      * S2가 완성한 문구를 그대로 보여 줍니다. Spring 이 S2 메시지 키를 다시 찾거나 문구를 {@link java.text.MessageFormat}으로 해석하지
      * 않습니다. 더 구체적인 Spring 코드({@code <키>.<객체>.<필드>}, {@code <키>.<필드>}, {@code <키>.<타입>})로는 여전히 바꿀 수
-     * 있습니다. 값을 바인딩하지 못한 필드({@code typeMismatch})에는 그 오류만 남깁니다(Spring 의 Bean Validation 어댑터와 같음).
+     * 있으며, 그 문구에도 조사 문법({@code {0|은}})을 쓸 수 있습니다. 값을 바인딩하지 못한 필드({@code typeMismatch})에는 그 오류만
+     * 남깁니다(Spring 의 Bean Validation 어댑터와 같음).
      * </p>
      *
      * @param errors The Spring errors | Spring 오류 객체
@@ -266,7 +272,7 @@ public final class S2BindValidator {
         }
         String errorCode = error.errorCode() != null ? error.errorCode() : "";
         if (errors instanceof BindingResult bindingResult) {
-            bindingResult.addError(new S2FieldError(bindingResult, field, errorCode, error));
+            bindingResult.addError(S2FieldError.of(bindingResult, field, errorCode, error));
             return;
         }
         try {
@@ -285,12 +291,40 @@ public final class S2BindValidator {
     private static final class S2FieldError extends FieldError {
         private static final long serialVersionUID = 1L;
 
+        /** S2 조사 문법({0|은}) */
+        private static final Pattern POSTPOSITION = Pattern.compile("\\{\\d+\\|[^{}]+\\}");
+
         private final String code;
 
-        S2FieldError(BindingResult result, String field, String code, S2Validator.S2ValidationError error) {
-            super(result.getObjectName(), result.getNestedPath() + field, readValue(result, field), false,
-                    codesWithoutKey(result, code, field), error.errorArgs(), error.defaultMessage());
+        private S2FieldError(BindingResult result, String field, String code, String[] codes, Object[] args, String message) {
+            super(result.getObjectName(), result.getNestedPath() + field, readValue(result, field), false, codes, args, message);
             this.code = code;
+        }
+
+        static S2FieldError of(BindingResult result, String field, String code, S2Validator.S2ValidationError error) {
+            String[] codes = codesWithoutKey(result, code, field);
+            String completed = completeByS2(codes, error.errorArgs());
+            return completed != null
+                    ? new S2FieldError(result, field, code, new String[0], error.errorArgs(), completed)
+                    : new S2FieldError(result, field, code, codes, error.errorArgs(), error.defaultMessage());
+        }
+
+        /**
+         * Spring 이 고를 코드의 문구에 조사 문법이 있으면 S2 가 완성한 문구, 아니면 null. Spring 은 코드로 찾은 문구를 {@code MessageFormat}
+         * 으로 읽어 이 문법에서 예외를 내므로 화면이 500 으로 끝난다. 그 밖의 문구는 Spring 이 완성하게 둔다({@code {1,number}} 등).
+         */
+        private static String completeByS2(String[] codes, Object[] args) {
+            S2MessageResolver resolver = S2Validator.getMessageResolver();
+            if (resolver == null) {
+                return null;
+            }
+            for (String code : codes) {
+                Optional<String> template = resolver.resolve(code, LocaleContextHolder.getLocale());
+                if (template != null && template.isPresent()) {
+                    return POSTPOSITION.matcher(template.get()).find() ? S2StringUtil.formatMessage(template.get(), args) : null;
+                }
+            }
+            return null;
         }
 
         /** 읽을 수 없는 경로(없는 속성, null 중간 경로, 가상 경로 등)는 값 없이 기록한다 */
@@ -380,20 +414,14 @@ public final class S2BindValidator {
          * // Controller (Java): uses the current request locale (LocaleContextHolder)
          * model.addAttribute("validationRules", S2BindValidator.bind(validator).getRulesJson());
          *
-         * // View (HTML/Thymeleaf)
-         * &lt;form id="saveForm" th:data-s2-rules="${validationRules}"&gt;
-         *     &lt;input type="text" name="userId" /&gt;
-         *     &lt;button type="button" onclick="doSave()"&gt;저장&lt;/button&gt;
-         * &lt;/form&gt;
+         * // View (Thymeleaf)
+         * <form id="saveForm" th:data-s2-rules="${validationRules}">
+         *     <input type="text" name="userId" />
+         *     <button type="submit">저장</button>
+         * </form>
          *
-         * // Script (JS)
-         * // Just import it and it will be applied to all forms that have data-s2-rules. | 임포트만 하면 data-s2-rules가 있는 모든 폼에 적용된다.
-         * import '/s2-util/js/s2.validator.js';
-         *
-         * or With Thymeleaf
-         *
-         * const contextPath = \/*[[@{/}]]*\/ '';
-         * import(`${contextPath.endsWith('/') ? contextPath : contextPath + '/'}s2-util/js/s2.validator.js`);
+         * // Script: load it once and it applies to every form that has data-s2-rules | 한 번 불러오면 data-s2-rules 가 있는 모든 폼에 적용된다
+         * <script type="module" th:src="@{/s2-util/js/s2.validator.js}"></script>
          *  }</pre>
          */
         public String getRulesJson() {

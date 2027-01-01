@@ -255,7 +255,7 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
             return Boolean.TRUE.equals(expected) ? TRUE_TEXTS.contains(flag) : FALSE_TEXTS.contains(flag);
         }
         if (actual instanceof Number || expected instanceof Number) {
-            java.math.BigDecimal a = S2Rule.toDecimal(actual);
+            java.math.BigDecimal a = S2Rule.toConditionDecimal(actual);
             java.math.BigDecimal e = S2Rule.toDecimal(expected);
             if (a != null && e != null && (expected instanceof Number
                     || e.stripTrailingZeros().toPlainString().equals(normalizeValue(expected)))) {
@@ -273,7 +273,7 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
         if (actualValue == null || actualValue instanceof Collection<?> || actualValue instanceof Object[])
             return false;
         // 정확한 십진 비교(규칙 MIN/MAX_VALUE·브라우저와 같은 방식)
-        java.math.BigDecimal actual = S2Rule.toDecimal(actualValue);
+        java.math.BigDecimal actual = S2Rule.toConditionDecimal(actualValue);
         java.math.BigDecimal criterion = S2Rule.toDecimal(value);
         if (actual == null || criterion == null)
             return false;

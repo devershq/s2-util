@@ -107,7 +107,8 @@ import com.google.errorprone.annotations.CheckReturnValue;
  * <li><b>Fluent API:</b> Construct validation rules using a readable, chainable syntax
  * ({@code .field().rule().ko()}).</li>
  * <li><b>Static Analysis Support:</b> Integrates with {@code s2-validator-plugin} to verify
- * field names at compile-time, preventing runtime {@code NoSuchFieldException}.</li>
+ * field names at build time. At run time a name that does not exist is only logged as a warning and judged as an empty
+ * value.</li>
  * <li><b>Thread Safety:</b> Completed {@link S2Validator} instances are thread-safe and can
  * be cached and reused across multiple threads.</li>
  * <li><b>Multi-language Messages:</b> Deep integration with {@link java.util.ResourceBundle}
@@ -304,6 +305,7 @@ public class S2Validator<T> {
      *
      * UserDTO user2 = new UserDTO();
      * user2.setUserId("test");
+     * user2.setUserPw("password456");
      * userValidator.validate(user2);  // Reuses the same validator for user2
      *
      * // Example 2: Complex rules with conditional validation
@@ -1171,7 +1173,7 @@ public class S2Validator<T> {
                             valid = processWildcardGroup(prefix, target, pass);
                         }
                     } else if (field.shouldValidate(target, -1, outerTargets)) {
-                        valid = validateField(field, declaredName, target, pass);
+                        valid = validateField(field, declaredName, declaredName, target, outerTargets, target, pass);
                     }
                     if (!valid) {
                         isAllValid = false;
@@ -1220,8 +1222,10 @@ public class S2Validator<T> {
             if (collection == null) {
                 S2PropertyCheck.warnIfMissing(target, collectionPrefix);
             }
-            for (Row row : rowsOf(collection)) {
-                index++;
+            Object flattened = S2Util.isEmpty(collection) ? S2FlatKeys.find(target, collectionPrefix) : null;
+            for (Row row : rowsOf(flattened != null ? flattened : collection)) {
+                // 펼친 키에서 모은 행은 번호가 건너뛸 수 있다
+                index = flattened != null ? S2FlatKeys.rowNumber(row.key(), index + 1) : index + 1;
                 Object item = row.item();
                 // A missing element (index gap) is not a row, like the client | 빈 요소(인덱스 빈칸)는 클라이언트와 같이 행으로 보지 않음
                 if (item == null) {
@@ -1234,14 +1238,7 @@ public class S2Validator<T> {
                     if (!field.shouldValidateRow(collectionPrefix, index, item, target, outerTargets)) {
                         continue;
                     }
-                    // item에서 실제 값 추출. 요소 자체면 빈 값도 그대로 넘긴다
-                    boolean itself = S2Util.isEmpty(suffix);
-                    Object rawValue = itself ? item : S2Util.getValue(item, suffix);
-                    if (rawValue == null) {
-                        S2PropertyCheck.warnIfMissing(item, suffix);
-                    }
-                    Object value = !itself && S2Util.isEmpty(rawValue) ? null : rawValue;
-                    if (!validateValue(field, pathOf(rowPath, suffix), rawValue, value, item, rowOuter, target, pass)) {
+                    if (!validateField(field, pathOf(rowPath, suffix), suffix, item, rowOuter, target, pass)) {
                         isAllValid = false;
                         if (stopRequested)
                             return false;
@@ -1251,30 +1248,29 @@ public class S2Validator<T> {
             return isAllValid;
         }
 
-        /** 일반 필드(와일드카드가 아닌 필드) 하나를 검증한다 */
-        private boolean validateField(S2Field<T> field, String fieldName, T target, Pass pass) {
-            // 규칙은 저장될 원래 값으로 판정(공백만인 값의 길이 상한), 그 밖의 처리는 이전처럼 빈 값을 null 로 본다
-            Object rawValue = S2Util.getValue(target, fieldName);
-            if (rawValue == null) {
-                // 대상 클래스에 없는 필드명(오타 등)은 항상 빈 값이 되므로 한 번 경고
-                S2PropertyCheck.warnIfMissing(target, fieldName);
-            }
-            return validateValue(field, fieldName, rawValue, S2Util.isEmpty(rawValue) ? null : rawValue, target, outerTargets,
-                    target, pass);
-        }
-
         /**
-         * 값 하나를 그 필드의 모든 규칙으로 검증한다(일반 필드와 와일드카드 행이 함께 쓴다).
+         * 필드 하나를 그 필드의 모든 규칙으로 검증한다(일반 필드와 와일드카드 행이 함께 쓴다).
          *
          * @param path       오류 경로(name, items[0].name)
-         * @param rawValue   저장될 원래 값 — 내장 규칙이 판정
-         * @param value      빈 값을 null 로 본 값 — 람다 규칙·하위 검증기가 받음
+         * @param name       owner 에서 읽을 이름. 비었으면 owner 자체(tags[])
          * @param owner      값을 가진 객체(일반 필드는 대상 객체, 와일드카드는 행)
          * @param ownerOuter owner 의 바깥 객체들(가까운 순서)
          * @param target     이 검증기의 대상 객체
          */
-        private boolean validateValue(S2Field<T> field, String path, Object rawValue, Object value, Object owner,
-                List<Object> ownerOuter, T target, Pass pass) {
+        private boolean validateField(S2Field<T> field, String path, String name, Object owner, List<Object> ownerOuter,
+                T target, Pass pass) {
+            // 내장 규칙은 저장될 원래 값으로 판정(공백만인 값의 길이 상한), 람다 규칙과 하위 검증기는 빈 값을 null 로 본다.
+            // 요소 자체면 빈 값도 그대로 넘긴다
+            boolean itself = S2Util.isEmpty(name);
+            Object rawValue = itself ? owner : S2Util.getValue(owner, name);
+            if (rawValue == null) {
+                // 대상 클래스에 없는 필드명(오타 등)은 항상 빈 값이 되므로 한 번 경고
+                S2PropertyCheck.warnIfMissing(owner, name);
+            }
+            Object value = !itself && S2Util.isEmpty(rawValue) ? null : rawValue;
+            // "items[0].qty" 처럼 펼친 키로만 들어 있는 목록·객체. 있는지·몇 개인지 묻는 규칙과 하위 검증기만 본다
+            Object flattened = rawValue == null ? S2FlatKeys.find(owner, name) : null;
+
             boolean isAllValid = true;
             Locale locale = pass.locale();
             var rules = field.getRules();
@@ -1283,7 +1279,7 @@ public class S2Validator<T> {
             // 규칙이 없으면 필수 입력으로 본다
             if (rules.isEmpty() && customRules.isEmpty()) {
                 var requiredCheck = S2Rule.required();
-                if (requiredCheck.isInvalid(value, owner)) {
+                if (requiredCheck.isInvalid(flattened != null ? flattened : value, owner)) {
                     isAllValid = false;
                     report(pass, () -> new S2ValidationError(path, requiredCheck.getErrorMessageKey(),
                             new Object[] { field.getLabel(locale) }, field.getErrorMessage(requiredCheck, locale)));
@@ -1298,9 +1294,10 @@ public class S2Validator<T> {
                     if (rule.getCheckValue() instanceof S2Validator<?> sub) {
                         @SuppressWarnings("unchecked")
                         S2Validator<Object> subObj = (S2Validator<Object>) sub;
-                        isAllValid &= runSubValidator(rule, subObj, value, path, field, prepend(owner, ownerOuter), pass);
+                        isAllValid &= runSubValidator(rule, subObj, flattened != null ? flattened : value, path, field,
+                                prepend(owner, ownerOuter), pass);
                     }
-                } else if (!rule.isValidIn(rawValue, owner, ownerOuter)) {
+                } else if (!rule.isValidIn(flattened != null && rule.judgesPresenceOrSize() ? flattened : rawValue, owner, ownerOuter)) {
                     isAllValid = false;
                     report(pass, () -> {
                         Object criterion = field.localizedCriterion(rule, locale, outerValidators);

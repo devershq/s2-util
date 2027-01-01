@@ -115,6 +115,77 @@ public class FormFreeCheckTest {
         Assertions.assertEquals(Set.of("name"), client(data));
     }
 
+    /** 펼친 키만 있는 데이터(폼 파라미터 맵)를 서버와 브라우저가 같게 본다. 이전에는 서버가 목록의 행과 하위 객체를 아예 보지 않았다 */
+    @Test
+    void flatKeysAreJudgedLikeNestedData() {
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("name", "a");
+        data.put("age", 20);
+        data.put("agree", true);
+        data.put("tags[0]", "x");
+        data.put("items[0].qty", 1);
+        data.put("items[2].qty", 0);
+        data.put("items[2000000000].qty", 0); // 번호를 자리로 쓰는 목록을 만들면 메모리가 모자란다
+        data.put("rows[1].code", "ABCD");
+        data.put("rows[3].other", "");
+        data.put("address.zip", "12");
+        Set<String> expected = Set.of("items[2].qty", "items[2000000000].qty", "rows[1].code", "rows[3].code", "address.zip");
+        Assertions.assertEquals(expected, server(data));
+        Assertions.assertEquals(expected, client(data));
+    }
+
+    @Test
+    void sizeAndPresenceOfAListOrObjectThatExistsOnlyUnderFlatKeys() {
+        S2Validator<Map<String, Object>> validator = S2Validator.<Map<String, Object>>builder()
+                .field("items", "품목").rule(S2RuleType.REQUIRED).rule(S2RuleType.MIN_SIZE, 2).rule(S2RuleType.MAX_SIZE, 3)
+                .field("address", "주소").rule(S2RuleType.REQUIRED)
+                .field("orders[].lines", "줄").rule(S2RuleType.MIN_SIZE, 2)
+                .build();
+        record Case(Map<String, Object> data, Set<String> expected) {}
+        for (Case c : List.of(
+                new Case(Map.of(), Set.of("items", "address")),
+                new Case(Map.of("items[0].qty", 1, "address.zip", ""), Set.of("items")),
+                new Case(Map.of("items[0].qty", 1, "items[0].id", 2, "items[5].qty", 1, "address.zip", ""), Set.of()),
+                new Case(Map.of("items[0]", 1, "items[1]", 1, "items[2]", 1, "items[3]", 1, "address.geo.lat", 1), Set.of("items")),
+                new Case(Map.of("items", List.of(1, 2), "address", Map.of("zip", 1), "orders[0].lines[0].v", 1, "orders[1].lines[0].v", 1,
+                        "orders[1].lines[1].v", 1), Set.of("orders[0].lines")))) {
+            Set<String> server = new TreeSet<>();
+            validator.validate(c.data(), e -> server.add(e.fieldName()), Locale.KOREAN);
+            Assertions.assertEquals(c.expected(), server, "server " + c.data());
+            Assertions.assertEquals(c.expected(), new TreeSet<>(check(validator.getRulesJson(Locale.KOREAN), c.data()).getMemberKeys()),
+                    "client " + c.data());
+        }
+    }
+
+    @Test
+    void amountsWithThousandsSeparators() {
+        S2Validator<Map<String, Object>> validator = S2Validator.<Map<String, Object>>builder()
+                .field("reason", "사유").rule(S2RuleType.REQUIRED).when("price", S2Operator.GTE, 1_000_000)
+                .field("exact", "정확히").rule(S2RuleType.REQUIRED).when("price", 1_000_000)
+                .build();
+        for (Object price : new Object[] { "1,000,000", 1_000_000, "1000000", new java.math.BigDecimal("1000000.0") }) {
+            Map<String, Object> data = Map.of("price", price);
+            Set<String> server = new TreeSet<>();
+            validator.validate(data, e -> server.add(e.fieldName()), Locale.KOREAN);
+            Assertions.assertEquals(Set.of("reason", "exact"), server, String.valueOf(price));
+            Assertions.assertEquals(server, new TreeSet<>(check(validator.getRulesJson(Locale.KOREAN), data).getMemberKeys()),
+                    String.valueOf(price));
+        }
+
+        // 값 규칙은 @NumberFormat 필드에서 숫자를 보는 서버가 받을 값을 브라우저가 막지 않는다. 글자로 받은 서버는 거부한다
+        S2Validator<Map<String, Object>> range = S2Validator.<Map<String, Object>>builder()
+                .field("price", "금액").rule(S2RuleType.MIN_VALUE, 1000).rule(S2RuleType.MAX_VALUE, 5_000_000).build();
+        String rules = range.getRulesJson(Locale.KOREAN);
+        for (String text : new String[] { "1,000", "5,000,000", "+1,234.50" }) {
+            Assertions.assertFalse(check(rules, Map.of("price", text)).hasMember("price"), text);
+            Assertions.assertTrue(range.validateAll(Map.of("price", new java.math.BigDecimal(text.replace(",", "")))).isValid(), text);
+            Assertions.assertFalse(range.validateAll(Map.of("price", text)).isValid(), text);
+        }
+        for (String text : new String[] { "999", "1,00", "10,00,000", "1,000,", ",100", "5,000,001", "1,000원" }) {
+            Assertions.assertTrue(check(rules, Map.of("price", text)).hasMember("price"), text);
+        }
+    }
+
     @Test
     void messagesAndFlatKeysAndBadRules() {
         Value errors = check(rules().getRulesJson(Locale.KOREAN), Map.of("age", 20, "agree", true, "tags", List.of("a")));

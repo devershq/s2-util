@@ -81,14 +81,14 @@ export const initS2Validator = () => {
   // setCustomValidity()+reportValidity().
   const turnedOff = new WeakSet(); // 여기서 네이티브 검증을 끈 폼(처음부터 novalidate 인 폼은 제외)
   const disableNativeValidation = (form) => {
-    if (form instanceof HTMLFormElement && !form.noValidate) {
-      form.noValidate = true;
+    if (form instanceof HTMLFormElement && !formMember(form, 'noValidate')) {
+      setNoValidate(form, true);
       turnedOff.add(form);
     }
   };
   // data-s2-rules 를 뗀 폼은 더 검증하지 않으므로 네이티브 검증을 되돌린다(아무 검증 없이 제출되지 않게)
   const restoreNativeValidation = (form) => {
-    if (turnedOff.delete(form)) form.noValidate = false;
+    if (turnedOff.delete(form)) setNoValidate(form, false);
   };
 
   // 페이지 로드 시점에 이미 존재하는 폼 처리
@@ -103,8 +103,8 @@ export const initS2Validator = () => {
   // never touches any field and goes straight for the submit button, so a MutationObserver is used
   // instead to react deterministically to DOM insertion / attribute changes.
   const scanAndDisable = (root) => {
-    if (root.matches?.('form[data-s2-rules]')) disableNativeValidation(root);
-    root.querySelectorAll?.('form[data-s2-rules]').forEach(disableNativeValidation);
+    if (isRulesForm(root)) disableNativeValidation(root);
+    queryAll(root, 'form[data-s2-rules]').forEach(disableNativeValidation);
   };
 
   const observer = new MutationObserver((mutations) => {
@@ -114,7 +114,7 @@ export const initS2Validator = () => {
           if (node instanceof Element) scanAndDisable(node);
         });
       } else if (mutation.type === 'attributes' && mutation.target instanceof HTMLFormElement) {
-        if (mutation.target.hasAttribute('data-s2-rules')) disableNativeValidation(mutation.target);
+        if (isRulesForm(mutation.target)) disableNativeValidation(mutation.target);
         else restoreNativeValidation(mutation.target);
       }
     }
@@ -126,24 +126,48 @@ export const initS2Validator = () => {
     attributeFilter: ['data-s2-rules']
   });
 
+  // 폼의 처리기가 이번 제출에서 한 일을 아래에서 알 수 있게, 처리기보다 먼저 지난 상태를 적어 둔다
+  const runsBefore = new WeakMap();
+  const resetWhileSubmitting = new WeakSet();
+  document.addEventListener(
+    'submit',
+    (e) => {
+      if (!isRulesForm(e.target)) return;
+      runsBefore.set(e.target, lastRuns.get(e.target));
+      resetWhileSubmitting.delete(e.target);
+    },
+    true
+  );
+
   document.addEventListener('submit', (e) => {
     const form = e.target;
 
     // 선택자에 매칭되는 폼인 경우 자동 검증 수행
-    if (form && form instanceof HTMLFormElement && form.matches('form[data-s2-rules]')) {
+    if (isRulesForm(form)) {
       // 제출 버튼에 formnovalidate 가 있으면 검증하지 않는다(HTML 표준과 같음) — 단계 이동, 목록 행 더하기·빼기처럼 입력을
       // 서버로 보내 화면만 다시 그리는 버튼 | A submitter with formnovalidate skips validation (same as HTML) — e.g. step
       // navigation or add/remove-row buttons that only re-render the form on the server
       if (e.submitter && e.submitter.hasAttribute('formnovalidate')) return;
+      // 처리기가 직접 보내고(preventDefault) 폼을 비웠다. 지금 검증하면 잘 보낸 사용자에게 "필수 입력" 오류가 뜬다
+      if (e.defaultPrevented && resetWhileSubmitting.has(form)) return;
       let errors;
       try {
-        // 누른 버튼의 name·value 도 함께 전송되므로 넘긴다
-        errors = S2Validator.validate(form, undefined, undefined, e.submitter);
+        // 처리기가 이 폼의 규칙으로 이미 validate() 를 불렀으면 그 추가 데이터로 판정하고, 결과가 같으면 다시 표시하지 않는다
+        // (알림창을 띄우는 렌더러가 두 번 뜬다)
+        const last = lastRuns.get(form);
+        const run = last && last !== runsBefore.get(form) && !last.rulesSource ? last : null;
+        const additionalData = run ? run.additionalData : undefined;
+        errors = run && run.errors ? judgeForm(form, readRules(form), e.submitter, additionalData) : null;
+        if (!errors || JSON.stringify(errors) !== JSON.stringify(run.errors)) {
+          // 누른 버튼의 name·value 도 함께 전송되므로 넘긴다
+          errors = S2Validator.validate(form, undefined, additionalData, e.submitter);
+        }
       } catch (err) {
         // 검증 중 예상하지 못한 오류가 나도 검증 없이 제출되지 않게 막는다(fail-closed) — 이전에는 예외가 그대로 나가
         // preventDefault 가 불리지 않아 폼이 제출됐다
         console.error('[S2Validator] 검증 중 오류가 나서 제출을 막았습니다. | Submission blocked: validation failed with an error.', err);
         e.preventDefault();
+        reportSystemError(form, e.submitter);
         return;
       }
 
@@ -161,10 +185,21 @@ export const initS2Validator = () => {
     (e) => {
       const button = e.target && typeof e.target.closest === 'function' ? e.target.closest('button, input') : null;
       if (!button || (button.type !== 'submit' && button.type !== 'image')) return;
-      if (button.form && !button.form.noValidate) clearNativeErrors(button.form);
+      if (button.form && !formMember(button.form, 'noValidate')) clearNativeErrors(button.form);
     },
     true
   );
+
+  // 폼을 처음 값으로 되돌리면 지난 검증의 오류도 지운다. 이 라이브러리가 표시한 적 없으면 서버가 그려 준 오류일 수 있어 그대로 둔다
+  // (처음 값이 그 오류를 낸 값이다)
+  document.addEventListener('reset', (e) => {
+    const form = e.target;
+    if (e.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+    resetWhileSubmitting.add(form);
+    if (liveInvalid(form).size === 0) return;
+    clearErrors(form);
+    liveInvalid(form).clear();
+  });
 
   // Live validation (opt-in: data-s2-live or setLiveMode) | 실시간 검증 (선택: data-s2-live 또는 setLiveMode)
   document.addEventListener('focusout', onLiveEvent);
@@ -176,6 +211,10 @@ export const initS2Validator = () => {
   document.addEventListener('input', onEditBeforeValidation, true);
   document.addEventListener('pointerdown', onFormTouch, true);
   document.addEventListener('keydown', onFormTouch, true);
+
+  // 마우스를 누르고 있는 동안의 실시간 검증 미루기
+  document.addEventListener('mousedown', holdLiveChecks, true);
+  document.addEventListener('mouseup', releaseLiveChecks, true);
 
   isS2ValidatorInitialized = true;
 };
@@ -246,9 +285,16 @@ export const S2Validator = {
    * <li><b>DATE_AFTER:</b> Date after (value: target field name) | 날짜 이후 (value: targetField 이름)</li>
    * <li><b>DATE_BEFORE:</b> Date before (value: target field name) | 날짜 이전 (value: targetField 이름)</li>
    * <li><b>EQUALS_FIELD:</b> Field equality (value: target field name) | 필드 동등 (value: targetField 이름)</li>
-   * <li><b>NESTED:</b> Nested object validation (value: sub-validator) | 중첩 객체 검증 (value: 하위 S2Validator)</li>
-   * <li><b>EACH:</b> List/array element iteration validation (value: sub-validator) | 리스트/배열 요소 반복 검증 (value: 하위 S2Validator)</li>
+   * <li><b>NESTED:</b> Nested object validation (nestedRules: field rules) | 중첩 객체 검증 (nestedRules: 하위 필드 규칙)</li>
+   * <li><b>EACH:</b> List/array element iteration validation (nestedRules: field rules) | 리스트/배열 요소 반복 검증 (nestedRules: 하위 필드 규칙)</li>
    * </ul>
+   * <p>
+   * Format rules (NUMBER to NWINO except DATE and JUMIN) are judged by the <code>regex</code> the server puts in the rules;
+   * rules written by hand need it too, and without it every value fails.
+   * <br>
+   * 형식 규칙(DATE·JUMIN 을 뺀 NUMBER ~ NWINO)은 서버가 규칙에 넣어 준 <code>regex</code>로 판정합니다. 손으로 쓴 규칙에도 넣어야 하며, 없으면 모든
+   * 값이 실패합니다.
+   * </p>
    *
    * <h3>JSON Structure Example (JSON 구조 예시)</h3>
    * <pre>
@@ -310,6 +356,14 @@ export const S2Validator = {
    * (<code>showNativeErrors</code> 참고) 브라우저 네이티브 툴팁이 표시되도록 합니다 (폼 먹통 방지).
    * 이 앵커는 다음 검증 시 또는 사용자 입력 시 자동으로 제거됩니다.
    * </p>
+   * <p>
+   * <b>Errors set by the application: (애플리케이션이 직접 건 오류)</b><br>
+   * An error the application set with <code>setCustomValidity</code> ("this name is taken") is kept and returned with the
+   * other errors, so the form is not submitted. It goes away when the application clears it or the user edits that field.
+   * <br>
+   * 애플리케이션이 <code>setCustomValidity</code>로 건 오류("이미 쓰는 이름")는 지우지 않고 다른 오류와 함께 돌려주므로 폼이 제출되지 않습니다.
+   * 애플리케이션이 지우거나 사용자가 그 칸을 고치면 사라집니다.
+   * </p>
    *
    * @function validate
    * @param {string|HTMLFormElement} formSource - Form element selector or HTMLFormElement object | 검증할 폼 요소의 셀렉터 또는 HTMLFormElement 객체
@@ -352,8 +406,10 @@ export const S2Validator = {
    *
    * // 2. Passing custom rules directly
    * // 2. 커스텀 규칙을 직접 전달하는 경우
+   * // Format rules such as EMAIL or ZIP need the regex, which the server's getRulesJson() fills in
+   * // EMAIL·ZIP 같은 형식 규칙에는 regex 가 필요하다(서버의 getRulesJson() 은 넣어 준다)
    * const myRules = [
-   *   { name: 'email', rules: [{ type: 'EMAIL', message: '올바른 이메일 형식이 아닙니다.' }] }
+   *   { name: 'zip', rules: [{ type: 'ZIP', regex: '^[0-9]{5}$', message: '우편번호는 숫자 5자리입니다.' }] }
    * ];
    * const errors = S2Validator.validate('#myForm', myRules);
    *
@@ -368,69 +424,26 @@ export const S2Validator = {
       return { __system_error__: [systemMessage('유효한 폼 요소를 찾을 수 없습니다.', 'No valid form element was found.')] };
     }
 
-    // 검증 전 이전에 생성된 임시 1px 더미 앵커 제거
-    removeAnchors(form);
     // 이름 → 요소 색인을 한 번만 만든다(필드마다 querySelectorAll 로 폼을 다시 훑으면 요소 수의 제곱으로 느려짐)
     const byName = elementsByName(form);
+    clearErrors(form, byName);
 
-    // 지난 검증에서 글자를 넣은 대리 요소를 비운다(additionalData 필드처럼 입력칸이 없는 것 포함)
-    (errorTextsByForm.get(form) || []).forEach((el) => {
-      el.textContent = '';
-    });
-    errorTextsByForm.delete(form);
-
-    // Custom renderer: clear the previous error display before validating | 사용자 렌더러: 검증 전 이전 오류 표시 제거
-    callRenderer('clear', form);
-
-    // 검증 전 모든 폼 엘리먼트의 CustomValidity 초기화 및 자동 초기화 이벤트 등록
-    Array.from(form.elements).forEach((el) => {
-      if (typeof el.setCustomValidity === 'function') {
-        el.setCustomValidity('');
-
-        // 커스텀 에러 엘리먼트 초기화
-        const errorEl = (byName.get(el.name + '_error') || [])[0];
-        if (errorEl) {
-          if (typeof errorEl.setCustomValidity === 'function') errorEl.setCustomValidity('');
-          errorEl.textContent = '';
-        }
-
-        // HTML5 Validation 연동: 사용자가 입력을 시작하면 즉시 에러 상태를 해제
-        if (!el.__s2_val_bound__) {
-          const clearValidity = (type) => {
-            if (isRepeatedEdit(el, type)) return;
-            if (activeRenderer) {
-              // Custom renderer owns the display; let it clear this field | 사용자 렌더러가 표시를 담당하므로 해당 필드 해제를 위임
-              clearRenderedField(form, el.name);
-              return;
-            }
-            if (el.type === 'radio' || el.type === 'checkbox') {
-              // 라디오/체크박스는 그룹 전체의 에러를 해제해야 함
-              const group = elementsByName(form).get(el.name) || [];
-              group.forEach((groupEl) => {
-                if (typeof groupEl.setCustomValidity === 'function') groupEl.setCustomValidity('');
-              });
-            } else {
-              el.setCustomValidity('');
-            }
-            // 커스텀 에러 엘리먼트 및 임시 더미 앵커 초기화
-            const errorEl = (elementsByName(form).get(el.name + '_error') || [])[0];
-            if (errorEl) {
-              if (typeof errorEl.setCustomValidity === 'function') errorEl.setCustomValidity('');
-              errorEl.textContent = '';
-            }
-            removeAnchors(form);
-            // 다른 필드에 남은 오류가 브라우저의 제출 차단으로 이어지는 폼이면 함께 지운다(제출 때 다시 검증됨)
-            if (!form.noValidate) clearNativeErrors(form);
-          };
-
-          el.addEventListener('input', () => clearValidity('input'));
-          el.addEventListener('change', () => clearValidity('change')); // 라디오/체크박스 대응
-          el.__s2_val_bound__ = true;
-        }
-      }
+    // HTML5 Validation 연동: 사용자가 입력을 시작하면 즉시 에러 상태를 해제
+    controlsOf(form).forEach((el) => {
+      if (typeof el.setCustomValidity !== 'function' || el.__s2_val_bound__) return;
+      const onEdit = (type) => {
+        if (isRepeatedEdit(el, type)) return;
+        clearEditedField(form, el);
+        recheckShownErrors(form, el.name);
+      };
+      // capture 로 먼저 받아, 같은 이벤트에 애플리케이션이 거는 오류(중복 확인의 "이미 쓰는 이름")는 남긴다
+      el.addEventListener('input', () => onEdit('input'), true);
+      el.addEventListener('change', () => onEdit('change'), true); // 라디오/체크박스 대응
+      el.__s2_val_bound__ = true;
     });
 
     const rules = readRules(form, rulesSource);
+    lastRuns.set(form, { rulesSource, additionalData, submitter, errors: null });
     if (!rules) {
       // 제출은 계속 막되(fail-closed) 화면에 아무 표시가 없으므로 원인을 콘솔에 남김
       console.error(
@@ -438,6 +451,7 @@ export const S2Validator = {
           'Submission blocked: the rules JSON is missing or invalid. Check the data-s2-rules value.',
         form
       );
+      reportSystemError(form, submitter);
       return {
         __system_error__: [
           systemMessage(
@@ -449,6 +463,7 @@ export const S2Validator = {
     }
 
     const errors = judgeForm(form, rules, submitter, additionalData);
+    lastRuns.get(form).errors = errors;
 
     // Native UI: attach the first message of each field, in validation order (anchors keep field order) | 기본 UI: 필드마다 첫 메시지를 검증 순서대로 설정 (앵커가 필드 순서를 유지)
     if (!activeRenderer) {
@@ -463,7 +478,7 @@ export const S2Validator = {
         callRenderer('show', form, errors);
       } else {
         try {
-          form.reportValidity();
+          formMember(form, 'reportValidity').call(form);
         } catch (e) {
           console.warn(
             'S2Validator: 브라우저가 에러 메시지를 표시할 수 없습니다. 비표시 필드 설정을 확인하세요.',
@@ -518,16 +533,20 @@ export const S2Validator = {
     }
     const flat = flattenData(data && typeof data === 'object' ? data : {});
     // Objects and rows that exist, including those only implied by flat keys such as 'items[0].qty' | 존재하는 객체·행 ('items[0].qty' 같은 펼친 키로만 드러나는 것 포함)
-    const existing = new Set();
+    // → 그 바로 안의 이름들
+    const existing = new Map();
     Object.keys(flat).forEach((key) => {
-      for (let p = parentPath(key); p; p = parentPath(p)) existing.add(p);
+      for (let child = key, p = parentPath(key); p; child = p, p = parentPath(p)) {
+        if (!existing.has(p)) existing.set(p, new Set());
+        existing.get(p).add(child);
+      }
     });
     return collectErrors(rules, flat, (name, owner) => {
       // Like the server: a missing field is empty, but nothing under a missing (or null) object or row is validated | 서버처럼 없는 필드는 빈 값이지만, 없거나 null 인 객체·행 아래는 검증하지 않음
       if (owner && (flat[owner] === null || (flat[owner] === undefined && !existing.has(owner)))) {
         return { present: false };
       }
-      return { present: true, value: Object.prototype.hasOwnProperty.call(flat, name) ? flat[name] : null };
+      return { present: true, value: Object.prototype.hasOwnProperty.call(flat, name) ? flat[name] : null, parts: existing.get(name) };
     });
   },
 
@@ -545,7 +564,9 @@ export const S2Validator = {
    * <code>show</code>) and <code>clearField</code>; with the native UI it only sets the field's validity (for
    * <code>:invalid</code>/<code>:user-invalid</code> styles) and the bubble appears on submit. Use
    * <code>classRenderer()</code> for inline messages. Other fields that refer to the edited one (e.g. a password
-   * confirmation) are checked on their own events and on submit.
+   * confirmation) are checked on their own events and on submit; an error they already show goes away as soon as the edit
+   * settles it. A check caused by pressing the mouse elsewhere runs after the button is released, so a message that appears
+   * does not move the button away from the click.
    * </p>
    *
    * <p>
@@ -562,7 +583,8 @@ export const S2Validator = {
    * 실시간 검증은 초점을 옮기거나 말풍선을 띄우지 않습니다. 렌더러가 있으면 <code>showField</code>(없으면 <code>show</code>)와
    * <code>clearField</code>를 호출하고, 기본 UI 에서는 필드의 유효성 상태만 설정하며(<code>:invalid</code>/<code>:user-invalid</code> 스타일용)
    * 말풍선은 제출 시 나타납니다. 입력칸 옆 메시지에는 <code>classRenderer()</code>를 쓰십시오. 고친 필드를 참조하는 다른 필드(예: 비밀번호
-   * 확인)는 자신의 이벤트와 제출 시 검사됩니다.
+   * 확인)는 자신의 이벤트와 제출 시 검사됩니다. 다만 이미 표시된 오류는 고쳐서 풀리면 바로 지웁니다. 다른 곳을 마우스로 눌러 생긴 검사는 버튼을
+   * 뗀 뒤에 하므로, 나타난 메시지에 버튼이 밀려 클릭이 사라지지 않습니다.
    * </p>
    *
    * @param {'blur'|'input'|'submit'|null} mode - Live validation mode | 실시간 검증 모드
@@ -690,7 +712,7 @@ export const S2Validator = {
       originalAria.delete(el);
       markedByForm.get(form)?.delete(el);
     };
-    const messageElements = (form, name) => form.querySelectorAll(`[${messageAttribute}="${cssAttr(name)}"]`);
+    const messageElements = (form, name) => queryAll(form, `[${messageAttribute}="${cssAttr(name)}"]`);
     const hasText = (el) => el.textContent.trim() !== '';
     const clearField = (form, name) => {
       const targets = Array.from(messageElements(form, name));
@@ -714,7 +736,7 @@ export const S2Validator = {
     return {
       messageAttribute,
       clear(form) {
-        const targets = Array.from(form.querySelectorAll(`[${messageAttribute}]`));
+        const targets = queryAll(form, `[${messageAttribute}]`);
         const shown = new Set(targets.filter(hasText).map((el) => el.getAttribute(messageAttribute)));
         if (shown.size > 0) {
           elementsByName(form).forEach((fields, name) => {
@@ -722,7 +744,7 @@ export const S2Validator = {
           });
         }
         Array.from(markedByForm.get(form) || []).forEach((el) => unmark(form, el));
-        if (classSelector) form.querySelectorAll(classSelector).forEach((el) => unmark(form, el));
+        if (classSelector) queryAll(form, classSelector).forEach((el) => unmark(form, el));
         targets.forEach((el) => {
           el.textContent = '';
         });
@@ -734,7 +756,7 @@ export const S2Validator = {
         // 오류마다 폼을 다시 훑지 않도록 필드와 메시지 요소의 색인을 한 번만 만든다(오류 수 × 요소 수로 늘던 비용 제거)
         const fieldsByName = elementsByName(form);
         const targetsByName = new Map();
-        form.querySelectorAll(`[${messageAttribute}]`).forEach((el) => pushTo(targetsByName, el.getAttribute(messageAttribute), el));
+        queryAll(form, `[${messageAttribute}]`).forEach((el) => pushTo(targetsByName, el.getAttribute(messageAttribute), el));
         const shown = Object.entries(errors).map(([name, messages]) => {
           const fields = fieldsByName.get(name) || [];
           const targets = targetsByName.get(name) || [];
@@ -797,7 +819,7 @@ export const S2Validator = {
     const attributes = ['name', 'data-s2-error-for'];
     const messageAttribute = activeRenderer && activeRenderer.messageAttribute;
     if (messageAttribute && !attributes.includes(messageAttribute)) attributes.push(messageAttribute);
-    const elements = Array.from(form.querySelectorAll(attributes.map((attr) => `[${attr}]`).join(', ')));
+    const elements = queryAll(form, attributes.map((attr) => `[${attr}]`).join(', '));
 
     // Old index -> new index, in order of first appearance in the document | 문서에 처음 나타나는 순서대로 이전 인덱스 -> 새 인덱스
     const mapping = new Map();
@@ -863,6 +885,172 @@ const clearRenderedField = (form, name) => {
 };
 
 /**
+ * Reads a property or method of a form. Through the form itself a control named <code>elements</code>, <code>matches</code>
+ * or <code>dataset</code> comes back instead (HTML standard), so the prototypes are searched.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 폼의 속성이나 메서드를 읽습니다. 폼에서 바로 읽으면 이름이 <code>elements</code>·<code>matches</code>·<code>dataset</code> 인 입력칸이 대신
+ * 나오므로(HTML 표준) 프로토타입에서 찾습니다.
+ *
+ * @function formMember
+ * @param {HTMLFormElement} form - Form | 폼
+ * @param {string} name - Member name | 멤버 이름
+ * @returns {*} The property value, or the method (call it with the form) | 속성의 값 또는 메서드(폼으로 불러야 함)
+ */
+const formMember = (form, name) => {
+  for (let proto = Object.getPrototypeOf(form); proto; proto = Object.getPrototypeOf(proto)) {
+    const member = Object.getOwnPropertyDescriptor(proto, name);
+    if (member) return member.get ? member.get.call(form) : member.value;
+  }
+  return form[name];
+};
+
+const controlsOf = (form) => Array.from(formMember(form, 'elements'));
+const queryAll = (root, selector) => Array.from(formMember(root, 'querySelectorAll').call(root, selector));
+const isRulesForm = (form) => form instanceof HTMLFormElement && formMember(form, 'hasAttribute').call(form, 'data-s2-rules');
+const setNoValidate = (form, on) => {
+  if (on) formMember(form, 'setAttribute').call(form, 'novalidate', '');
+  else formMember(form, 'removeAttribute').call(form, 'novalidate');
+};
+
+// 폼 → 마지막 validate() 의 인자와 결과
+const lastRuns = new WeakMap();
+
+/** 지난 검증의 오류 표시를 모두 지운다. 애플리케이션이 직접 건 오류(setCustomValidity)는 남긴다 */
+const clearErrors = (form, byName = elementsByName(form)) => {
+  clearNativeErrors(form);
+
+  // 지난 검증에서 글자를 넣은 대리 요소를 비운다(additionalData 필드처럼 입력칸이 없는 것 포함)
+  (errorTextsByForm.get(form) || []).forEach((el) => {
+    el.textContent = '';
+  });
+  errorTextsByForm.delete(form);
+
+  // Custom renderer: clear the previous error display before validating | 사용자 렌더러: 검증 전 이전 오류 표시 제거
+  callRenderer('clear', form);
+
+  // 커스텀 에러 엘리먼트 초기화
+  controlsOf(form).forEach((el) => {
+    const errorEl = (byName.get(el.name + '_error') || [])[0];
+    if (!errorEl) return;
+    if (typeof errorEl.setCustomValidity === 'function') setNativeError(form, errorEl, '');
+    errorEl.textContent = '';
+  });
+};
+
+/** 사용자가 고친 칸의 오류 표시를 지운다. 애플리케이션이 이 이벤트 전에 걸어 둔 오류도 고치기 전의 값에 대한 것이라 함께 지운다 */
+const clearEditedField = (form, el) => {
+  // 라디오/체크박스는 그룹 전체의 에러를 해제해야 함
+  const edited = el.type === 'radio' || el.type === 'checkbox' ? elementsByName(form).get(el.name) || [el] : [el];
+  edited.forEach((control) => {
+    if (typeof control.setCustomValidity === 'function') control.setCustomValidity('');
+  });
+  if (activeRenderer) {
+    // Custom renderer owns the display; let it clear this field | 사용자 렌더러가 표시를 담당하므로 해당 필드 해제를 위임
+    clearRenderedField(form, errorKey(el));
+    return;
+  }
+  // 커스텀 에러 엘리먼트 및 임시 더미 앵커 초기화
+  const errorEl = (elementsByName(form).get(el.name + '_error') || [])[0];
+  if (errorEl) {
+    if (typeof errorEl.setCustomValidity === 'function') errorEl.setCustomValidity('');
+    errorEl.textContent = '';
+  }
+  removeAnchors(form);
+  // 다른 필드에 남은 오류가 브라우저의 제출 차단으로 이어지는 폼이면 함께 지운다(제출 때 다시 검증됨)
+  if (!formMember(form, 'noValidate')) clearNativeErrors(form);
+};
+
+/** 입력칸의 오류를 담을 이름: 이름이 없는 칸(전송하지 않는 비밀번호 확인 등)은 id */
+const errorKey = (el) => el.name || el.id || '';
+
+/** 필드 하나의 표시만 바꾼다. messages 가 없으면 지운다 */
+const showFieldErrors = (form, name, messages) => {
+  if (activeRenderer) {
+    callRenderer('clearField', form, name);
+    if (messages) {
+      if (typeof activeRenderer.showField === 'function') {
+        callRenderer('showField', form, name, messages);
+      } else {
+        callRenderer('show', form, { [name]: messages });
+      }
+    }
+    return;
+  }
+  const byName = elementsByName(form);
+  const message = messages ? messages[0] : '';
+  (byName.get(name) || []).forEach((el) => {
+    if (typeof el.setCustomValidity === 'function') setNativeError(form, el, message);
+  });
+  const proxy = (byName.get(name + '_error') || [])[0];
+  if (proxy) {
+    if (isTextProxy(proxy)) setErrorText(form, proxy, message);
+    else setNativeError(form, proxy, message);
+  }
+};
+
+/**
+ * Judges the errors shown on fields that depend on the edited one again (a password confirmation, an end date, a field
+ * with a condition, the size of the list the row belongs to) and removes those the edit has settled. It never shows a new
+ * error.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 고친 칸에 기대는 다른 필드(비밀번호 확인, 종료일, 조건이 걸린 필드, 그 행이 든 목록의 개수)에 떠 있는 오류를 다시 판정해 풀린 것을 지웁니다.
+ * 새 오류는 띄우지 않습니다.
+ *
+ * @function recheckShownErrors
+ * @param {HTMLFormElement} form - Form | 폼
+ * @param {string} edited - Name of the edited field | 고친 필드의 이름
+ */
+const recheckShownErrors = (form, edited) => {
+  const shown = Array.from(liveInvalid(form)).filter((name) => name !== edited);
+  if (shown.length === 0 || !edited) return;
+  const { rulesSource, submitter, additionalData } = lastRuns.get(form) || {};
+  const rules = readRules(form, rulesSource);
+  if (!rules || !(refersTo(rules, lastSegment(edited)) || shown.some((name) => edited.startsWith(`${name}[`)))) return;
+  const errors = judgeForm(form, rules, submitter, additionalData);
+  shown.forEach((name) => {
+    if (errors[name]) return;
+    showFieldErrors(form, name, null);
+    liveInvalid(form).delete(name);
+  });
+};
+
+// 경로의 마지막 이름: items[0].start → start, tags[0] → tags
+const lastSegment = (path) => String(path).replace(/\[\d*\]/g, '').replace(/^.*\./, '');
+const FIELD_COMPARISONS = new Set(['EQUALS_FIELD', 'DATE_AFTER', 'DATE_BEFORE']);
+
+/** 이 이름의 필드를 보는 조건이나 비교 규칙이 있는지(행·중첩 객체 안의 필드는 마지막 이름으로 본다) */
+const refersTo = (rules, name) =>
+  rules.some(
+    (rule) =>
+      (rule.conditions || []).some((group) => group.some((cond) => lastSegment(cond.field) === name)) ||
+      (rule.rules || []).some(
+        (check) =>
+          (FIELD_COMPARISONS.has(check.type) && lastSegment(check.value) === name) || refersTo(check.nestedRules || [], name)
+      )
+  );
+
+/** 검증하지 못해 제출을 막았음을 누른 버튼(없으면 첫 칸)의 말풍선으로 알린다. 콘솔에만 남기면 사용자는 버튼이 고장 난 줄 안다 */
+const reportSystemError = (form, submitter) => {
+  const el = [submitter, ...controlsOf(form)].find(
+    (control) => control && typeof control.reportValidity === 'function' && control.willValidate !== false && !isNotRendered(control)
+  );
+  if (!el) return;
+  setNativeError(
+    form,
+    el,
+    systemMessage(
+      '입력 내용을 확인하지 못해 보내지 않았습니다. 페이지를 새로 고친 뒤 다시 시도하십시오.',
+      'The form could not be checked, so it was not submitted. Reload the page and try again.'
+    )
+  );
+  el.reportValidity();
+};
+
+/**
  * Default live validation mode (see <code>S2Validator.setLiveMode</code>); null means submit only.
  */
 let liveMode = null;
@@ -903,8 +1091,9 @@ const parseRules = (rulesSource) => {
 const readRules = (form, rulesSource) => {
   const explicit = parseRules(rulesSource);
   if (explicit) return explicit;
-  if (form.dataset.s2Rules) return parseRules(form.dataset.s2Rules);
-  const holder = form.querySelector('[data-s2-rules]');
+  const own = formMember(form, 'dataset').s2Rules;
+  if (own) return parseRules(own);
+  const holder = formMember(form, 'querySelector').call(form, '[data-s2-rules]');
   return holder ? parseRules(holder.dataset.s2Rules) : null;
 };
 
@@ -934,8 +1123,8 @@ const elementsByName = (form) => {
     if (name) pushTo(map, name, el);
   };
   // form.elements 에는 form="id" 로 연결된 폼 밖의 입력칸도 들어 있다
-  Array.from(form.elements).forEach(add);
-  form.querySelectorAll('[name]').forEach(add);
+  controlsOf(form).forEach(add);
+  queryAll(form, '[name]').forEach(add);
   return map;
 };
 
@@ -979,7 +1168,7 @@ const formFieldReader = (formData, unreadable) => (name) => {
  */
 const unreadableInputs = (form, submitter) => {
   const inputs = new Map();
-  Array.from(form.elements).forEach((el) => {
+  controlsOf(form).forEach((el) => {
     if (el.name && el.validity && el.validity.badInput && !inputs.has(el.name) && isSubmitted(el, submitter)) inputs.set(el.name, el);
   });
   return inputs;
@@ -1013,13 +1202,21 @@ const judgeForm = (form, rules, submitter, additionalData, onlyField = null) => 
   const formData = getFormData(form, submitter); // 전송되는 필드 값 맵 (cross-field용)
   const unreadable = unreadableInputs(form, submitter);
   if (additionalData && typeof additionalData === 'object') {
-    Object.assign(formData, additionalData);
-    Object.keys(additionalData).forEach((name) => unreadable.delete(name));
+    // 중첩 데이터({ items: [{ qty: 1 }] })의 행도 check() 처럼 판정한다
+    const extra = flattenData(additionalData);
+    Object.assign(formData, extra);
+    Object.keys(extra).forEach((name) => unreadable.delete(name));
   }
   const errors = collectErrors(rules, formData, formFieldReader(formData, unreadable), onlyField);
   // 규칙이 없거나 조건이 맞지 않아 판정하지 않은 칸도 알린다. 그중 보이지 않는 칸은 사용자가 고칠 수 없으므로 그냥 둔다
   unreadable.forEach((el, name) => {
     if (!errors[name] && (onlyField === null || name === onlyField) && !isNotRendered(el)) errors[name] = [unreadableMessage(el)];
+  });
+  // 애플리케이션이 건 오류(중복 확인의 "이미 쓰는 이름" 등). 폼의 noValidate 로 꺼 둔 네이티브 검증이 막던 것이라, 빼면 그 오류가 있어도 제출된다
+  controlsOf(form).forEach((el) => {
+    const name = errorKey(el);
+    const message = onlyField === null || name === onlyField ? applicationError(el) : '';
+    if (message && !(errors[name] || []).includes(message)) errors[name] = [message, ...(errors[name] || [])];
   });
   return errors;
 };
@@ -1125,6 +1322,7 @@ const indexRows = (names) => {
 };
 
 const NO_ROWS = new Set();
+const PRESENCE_OR_SIZE_RULES = new Set(['REQUIRED', 'MIN_SIZE', 'MAX_SIZE']);
 
 /**
  * Judges rules against a field-value map without touching the page: the shared engine of <code>validate</code>,
@@ -1139,8 +1337,10 @@ const NO_ROWS = new Set();
  * @param {Object} formData - Field name → value (for cross-field rules, conditions and row discovery) | 필드 이름 → 값
  * @param {Function} readField - (name, owner path) → {present, value}; absent fields are skipped. The owner is the
  *   nested object or row whose rules are judged ('' at the top). {@code unreadable} is the message for an input the
- *   browser could not read | (이름, 소유 객체 경로) → {present, value}, 없는 필드는 건너뜀.
- *   소유 객체는 지금 규칙을 판정하는 중첩 객체·행(맨 위는 ''). {@code unreadable} 은 브라우저가 값으로 읽지 못한 입력칸의 문구
+ *   browser could not read, {@code parts} the names inside a list or object that exists only under flat keys
+ *   | (이름, 소유 객체 경로) → {present, value}, 없는 필드는 건너뜀.
+ *   소유 객체는 지금 규칙을 판정하는 중첩 객체·행(맨 위는 ''). {@code unreadable} 은 브라우저가 값으로 읽지 못한 입력칸의 문구,
+ *   {@code parts} 는 펼친 키로만 있는 목록·객체 안의 이름들
  * @param {string} [onlyField] - Judge only this field, skipping rules that cannot lead to it (live validation) |
  *   이 필드만 판정하고 이 필드로 이어지지 않는 규칙은 건너뜀(실시간 검증)
  * @returns {Object} Error object {fieldName: [messages]} | 에러 객체
@@ -1208,7 +1408,12 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
           else if (!errors[name]) errors[name] = [field.unreadable];
           return;
         }
-        if (field.present && !validateCheck(field.value, check, formData, prefix, name)) {
+        // 목록이나 객체가 펼친 이름(items[0].qty)으로만 있으면 그 자체의 값은 없다. 있는지·몇 개인지 묻는 규칙은 행으로 본다(서버 S2FlatKeys 와
+        // 같음). 폼에 행이 하나도 없으면 화면에 없는 필드와 구별할 수 없으므로 서버에 맡긴다
+        const absent = field.value === null || field.value === undefined;
+        const parts = absent && PRESENCE_OR_SIZE_RULES.has(check.type) ? field.parts || rowIndices(name) : NO_ROWS;
+        if (!field.present && parts.size === 0) return;
+        if (!validateCheck(parts.size > 0 ? Array.from(parts) : field.value, check, formData, prefix, name)) {
           (errors[name] = errors[name] || []).push(check.message);
         }
       });
@@ -1281,30 +1486,8 @@ const liveInvalid = (form) => {
 const validateLiveField = (form, name) => {
   const rules = readRules(form);
   if (!rules || rules.length === 0) return;
-  const byName = elementsByName(form);
   const messages = judgeForm(form, rules, null, null, name)[name];
-
-  if (activeRenderer) {
-    callRenderer('clearField', form, name);
-    if (messages) {
-      if (typeof activeRenderer.showField === 'function') {
-        callRenderer('showField', form, name, messages);
-      } else {
-        callRenderer('show', form, { [name]: messages });
-      }
-    }
-  } else {
-    const message = messages ? messages[0] : '';
-    (byName.get(name) || []).forEach((el) => {
-      if (typeof el.setCustomValidity === 'function') setNativeError(form, el, message);
-    });
-    const proxy = (byName.get(name + '_error') || [])[0];
-    if (proxy) {
-      if (isTextProxy(proxy)) setErrorText(form, proxy, message);
-      else setNativeError(form, proxy, message);
-    }
-  }
-
+  showFieldErrors(form, name, messages);
   if (messages) liveInvalid(form).add(name);
   else liveInvalid(form).delete(name);
 };
@@ -1322,14 +1505,33 @@ const validateLiveField = (form, name) => {
 const onLiveEvent = (e) => {
   const el = e.target;
   const form = el && el.form;
-  if (!(form instanceof HTMLFormElement) || !form.matches('form[data-s2-rules]')) return;
+  if (!isRulesForm(form)) return;
   if (!el.name || el.name.endsWith('_error')) return;
-  const mode = form.dataset.s2Live || liveMode;
+  const mode = formMember(form, 'dataset').s2Live || liveMode;
   if (mode !== 'blur' && mode !== 'input') return;
   const committed = e.type === 'focusout' || e.type === 'change';
   if (mode === 'input' || committed || liveInvalid(form).has(el.name)) {
-    validateLiveField(form, el.name);
+    // 다른 곳을 누르는 중에 메시지가 나타나면 누르던 버튼이 밀려 click 이 나지 않는다
+    if (committed && pressed && pressed !== el) heldChecks.push([form, el.name]);
+    else validateLiveField(form, el.name);
   }
+};
+
+// 마우스로 누르고 있는 요소와, 뗄 때까지 미룬 검사들
+let pressed = null;
+let releaseTimer = 0;
+const heldChecks = [];
+const holdLiveChecks = (e) => {
+  pressed = e.target;
+  clearTimeout(releaseTimer);
+  // 떼는 이벤트가 오지 않는 경우(끌어다 놓기, 목록 상자의 펼친 창)에 대비한다
+  releaseTimer = setTimeout(releaseLiveChecks, 1000);
+};
+const releaseLiveChecks = () => {
+  pressed = null;
+  clearTimeout(releaseTimer);
+  // click 은 mouseup 바로 뒤에 온다
+  if (heldChecks.length > 0) setTimeout(() => heldChecks.splice(0).forEach(([form, name]) => validateLiveField(form, name)), 0);
 };
 
 // 칸 → 마지막 input 때의 값
@@ -1391,15 +1593,11 @@ const onFormTouch = (e) => {
 const onEditBeforeValidation = (e) => {
   const el = e.target;
   const form = el && el.form;
-  if (!(form instanceof HTMLFormElement) || !form.matches('form[data-s2-rules]') || el.__s2_val_bound__) return;
-  if (!el.name || el.name.endsWith('_error')) return;
+  if (!isRulesForm(form) || el.__s2_val_bound__) return;
+  if (!errorKey(el) || errorKey(el).endsWith('_error')) return;
   if (!touchedForms.has(form) || isRepeatedEdit(el, e.type)) return;
-  if (activeRenderer) {
-    clearRenderedField(form, el.name);
-    return;
-  }
-  const proxy = (elementsByName(form).get(el.name + '_error') || [])[0];
-  if (proxy && isTextProxy(proxy)) proxy.textContent = '';
+  clearEditedField(form, el);
+  recheckShownErrors(form, el.name);
 };
 
 /**
@@ -1426,7 +1624,7 @@ const onEditBeforeValidation = (e) => {
  */
 const getFormData = (form, submitter = null) => {
   const controls = new Map();
-  Array.from(form.elements).forEach((el) => {
+  controlsOf(form).forEach((el) => {
     if (el.name && isSubmitted(el, submitter)) pushTo(controls, el.name, el);
   });
   const data = {};
@@ -2263,7 +2461,9 @@ const validateJumin = (jumin, checksumEnabled = false) => {
 
   // 달력 날짜 유효성 검증 (윤년 포함)
   if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return false;
-  if (!utcDate(year, mm, dd)) return false;
+  const birth = utcDate(year, mm, dd);
+  // 아직 오지 않은 날(한국 시각)은 뒷자리 첫 숫자를 잘못 적은 것이다 — 서버와 같음
+  if (!birth || birth.getTime() > Date.now() + 9 * 60 * 60 * 1000) return false;
 
   // Checksum is opt-in: numbers issued or changed from Oct 2020 carry random digits regardless of birth date. | 검증번호 검사는 선택: 2020-10 이후 부여·변경된 번호는 출생일과 무관하게 임의번호
   if (!checksumEnabled) {
@@ -2327,6 +2527,7 @@ const utcDate = (year, month, day, hour = 0, minute = 0, second = 0, millisecond
  * <p>
  * Validates the date format and that the date exists on the calendar (leap years included).
  * There is no year lower bound, same as the server. Supports both string and Date object inputs.
+ * A time is accepted only the way a <code>datetime-local</code> input sends it (<code>2026-01-02T10:30</code>).
  * </p>
  *
  * <p>
@@ -2336,6 +2537,7 @@ const utcDate = (year, month, day, hour = 0, minute = 0, second = 0, millisecond
  * <p>
  * 날짜 형식과 달력상 존재하는 날짜인지(윤년 포함)를 검증합니다.
  * 서버와 같이 연도 하한은 없습니다. 문자열과 Date 객체 입력을 모두 지원합니다.
+ * 시각은 <code>datetime-local</code> 입력칸이 보내는 모양(<code>2026-01-02T10:30</code>)만 받습니다.
  * </p>
  *
  * @function validateDate
@@ -2343,28 +2545,13 @@ const utcDate = (year, month, day, hour = 0, minute = 0, second = 0, millisecond
  * @returns {boolean} Validity status | 유효 여부
  */
 const validateDate = (value) => {
-  if (typeof value === 'string') {
-    value = value.replace(/[-.]/g, '');
-    if (!/^\d{8}$/.test(value)) return false;
-    const year = parseInt(value.substring(0, 4));
-    const month = parseInt(value.substring(4, 6));
-    const day = parseInt(value.substring(6, 8));
-    if (isNaN(year) || isNaN(month) || isNaN(day)) return false;
-    // No year lower bound, same as the server (a fixed "current year - 100" limit rejected valid birth dates). | 서버와 같이 연도 하한 없음 ("현재 연도 - 100" 고정 하한은 정상 생년월일을 거부했음)
-    // JS Date는 존재하지 않는 날짜(2월 30일 등)를 예외 없이 다음 날짜로 굴려버리므로, 만든 Date를
-    // 되짚어 입력값과 일치하는지 확인해야 서버(LocalDate.of)와 동일하게 걸러낼 수 있다 | JS Date silently
-    // rolls invalid dates over (e.g. Feb 30 -> Mar 2) instead of throwing, so the constructed Date must
-    // be checked back against the input to reject them the same way the server's LocalDate.of() does.
-    return utcDate(year, month, day) !== null;
-  } else if (value instanceof Date) {
-    return !isNaN(value.getTime());
-  }
-  return false;
+  // No year lower bound, same as the server (a fixed "current year - 100" limit rejected valid birth dates). | 서버와 같이 연도 하한 없음 ("현재 연도 - 100" 고정 하한은 정상 생년월일을 거부했음)
+  return !(typeof value === 'string' && value.includes(' ')) && parseDate(value) !== null;
 };
 
 /**
- * Date parsing for DATE_AFTER/DATE_BEFORE (yyyyMMdd with optional '-'/'.' separators, optionally followed by
- * 'T' or a space and HH:mm[:ss[.fraction]], e.g. a datetime-local value).
+ * Date parsing for DATE and DATE_AFTER/DATE_BEFORE (yyyyMMdd with optional '-'/'.' separators and an optional dot after
+ * the day, optionally followed by 'T' or a space and HH:mm[:ss[.fraction]], e.g. a datetime-local value).
  * <p>
  * Converts string date formats or Date objects into standardized Date objects, the same way as the server
  * (S2Rule.toComparableDateTime). A date without time is midnight; the fraction is ignored.
@@ -2374,7 +2561,7 @@ const validateDate = (value) => {
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * DATE_AFTER/DATE_BEFORE 용 날짜 파싱 (yyyyMMdd, '-'/'.' 구분자 선택, 뒤에 'T' 또는 공백과 HH:mm[:ss[.소수]] 선택 — 예: datetime-local 값).
+ * DATE 와 DATE_AFTER/DATE_BEFORE 용 날짜 파싱 (yyyyMMdd, '-'/'.' 구분자와 일 뒤의 점 선택, 뒤에 'T' 또는 공백과 HH:mm[:ss[.소수]] 선택 — 예: datetime-local 값).
  * <p>
  * 문자열 날짜 형식 또는 Date 객체를 서버(S2Rule.toComparableDateTime)와 같은 방식으로 Date 객체로 변환합니다.
  * 시간이 없으면 0시, 소수 초는 무시합니다. 입력을 파싱할 수 없는 경우 null을 반환합니다.
@@ -2385,6 +2572,7 @@ const validateDate = (value) => {
  * @returns {Date|null} Date object or null | Date 객체 or null
  */
 const parseDate = (value) => {
+  if (typeof value === 'number') value = String(value); // 20260101 — 서버와 같이 글자로 읽는다
   if (typeof value === 'string') {
     const m = DATE_TIME_TEXT.exec(value.trim());
     if (!m) return null;
@@ -2401,8 +2589,8 @@ const parseDate = (value) => {
   return null;
 };
 
-// 날짜·일시 문자열: yyyyMMdd(구분자 '-'/'.' 선택) + 선택적 (T|공백)HH:mm[:ss[.소수]] — 서버 S2Rule.DATE_TIME_TEXT 와 같음
-const DATE_TIME_TEXT = /^(\d{4})[-.]?(\d{2})[-.]?(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?)?$/;
+// 날짜·일시 문자열: yyyyMMdd(구분자 '-'/'.' 와 일 뒤의 점 선택) + 선택적 (T|공백)HH:mm[:ss[.소수]] — 서버 S2Rule.DATE_TIME_TEXT 와 같음
+const DATE_TIME_TEXT = /^(\d{4})[-.]?(\d{2})[-.]?(\d{2})\.?(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?)?$/;
 
 /**
  * Shows the first message of each field using the browser's native constraint validation UI.
@@ -2463,6 +2651,7 @@ const errorPlace = (form, fieldName, byName) => {
 
   const elements = (byName.get(fieldName) || []).filter((el) => typeof el.setCustomValidity === 'function');
   if (elements.length === 0 && proxy) elements.push(proxy);
+  if (elements.length === 0) elements.push(...standInControls(form, fieldName));
   if (elements.length === 0) return {};
   // readonly·disabled 요소(willValidate 가 false)는 그려져 있어도 브라우저가 말풍선을 띄우지 않는다
   const targets = elements.filter((el) => el.willValidate !== false && !isNotRendered(el));
@@ -2474,8 +2663,20 @@ const errorPlace = (form, fieldName, byName) => {
     host = host.parentElement;
   }
   // 폼 밖의 입력칸 뒤에 두는 앵커는 form 속성으로 연결해야 폼이 말풍선을 띄운다. 이름이 id 인 입력칸이 있으면 form.id 가 그 요소라 속성으로 읽는다
-  const outside = typeof form.contains === 'function' && !form.contains(host);
-  return { host, linkTo: outside ? form.getAttribute('id') : null };
+  const contains = formMember(form, 'contains');
+  const outside = typeof contains === 'function' && !contains.call(form, host);
+  return { host, linkTo: outside ? formMember(form, 'getAttribute').call(form, 'id') : null };
+};
+
+/** 같은 이름의 칸이 없는 오류를 대신 보여 줄 칸: 목록 자체의 오류(개수 등)는 그 행의 칸, 이름 없는 칸에 애플리케이션이 건 오류는 그 칸 */
+const standInControls = (form, name) => {
+  const controls = controlsOf(form).filter(
+    (el) =>
+      typeof el.setCustomValidity === 'function' &&
+      (el.name ? el.name.startsWith(`${name}[`) : errorKey(el) === name && applicationError(el) !== '')
+  );
+  const visible = controls.find((el) => el.willValidate !== false && !isNotRendered(el));
+  return visible ? [visible] : controls.slice(0, 1);
 };
 
 /** 자신은 보이지만 안에 둔 앵커는 보이지 않거나 비활성이 되는 컨테이너 */
@@ -2512,11 +2713,24 @@ const removeAnchors = (form) => {
   (anchorsByForm.get(form) || []).forEach((anchor) => anchor.remove());
   anchorsByForm.delete(form);
   // 행을 복제하면서 함께 복제된 앵커
-  form.querySelectorAll('.__s2_dummy_anchor__').forEach((anchor) => anchor.remove());
+  queryAll(form, '.__s2_dummy_anchor__').forEach((anchor) => anchor.remove());
 };
 
+// 입력칸 → 이 라이브러리가 건 오류 문구(브라우저가 돌려주는 글자 그대로)
+const ownMessages = new WeakMap();
+
+/** 애플리케이션이 setCustomValidity 로 건 오류의 문구, 없으면 ''. 브라우저가 검증하지 않는 칸(readonly·disabled·hidden)의 것은 네이티브 검증처럼 뺀다 */
+const applicationError = (el) => {
+  const message = el.validity && el.validity.customError && el.willValidate !== false ? el.validationMessage : '';
+  return message && message !== ownMessages.get(el) ? message : '';
+};
+
+/** 입력칸에 오류를 건다. 문구가 비었으면 지운다. 애플리케이션이 건 오류는 덮어쓰거나 지우지 않는다 */
 const setNativeError = (form, el, message) => {
-  el.setCustomValidity(message);
+  if (!applicationError(el)) {
+    el.setCustomValidity(message);
+    ownMessages.set(el, el.validationMessage || message);
+  }
   if (!message) return;
   if (!nativeErrorsByForm.has(form)) nativeErrorsByForm.set(form, new Set());
   nativeErrorsByForm.get(form).add(el);
@@ -2524,7 +2738,7 @@ const setNativeError = (form, el, message) => {
 
 /** 이 라이브러리가 건 브라우저 오류 상태를 모두 지운다(애플리케이션이 직접 건 오류는 그대로) */
 const clearNativeErrors = (form) => {
-  (nativeErrorsByForm.get(form) || []).forEach((el) => el.setCustomValidity(''));
+  (nativeErrorsByForm.get(form) || []).forEach((el) => setNativeError(form, el, ''));
   nativeErrorsByForm.delete(form);
   removeAnchors(form);
 };
@@ -2630,9 +2844,13 @@ const NUMERIC_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 // 이보다 긴 문자열은 숫자로 읽지 않는다 (서버 S2Rule 과 같음)
 const NUMERIC_TEXT_MAX_LENGTH = 1000;
 
+// 세 자리마다 쉼표를 넣은 수(1,000,000)
+const GROUPED_NUMBER = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
+
 /**
  * Parses a plain decimal number exactly as { sign, digits, exp } (value = sign × digits × 10^exp, digits without
- * leading/trailing zeros), or returns null if the value is not a finite plain decimal number.
+ * leading/trailing zeros), or returns null if the value is not a finite plain decimal number. Thousands separators
+ * ({@code 1,000,000}) are read too: a field with {@code @NumberFormat} reaches the server's rules as a number.
  *
  * @function toExactDecimal
  * @param {*} value - The value to parse
@@ -2649,6 +2867,7 @@ const toExactDecimal = (value) => {
     if (value === null || value === undefined) return null;
     str = String(value).trim();
     if (str.length > NUMERIC_TEXT_MAX_LENGTH) return null;
+    if (GROUPED_NUMBER.test(str)) str = str.replace(/,/g, '');
   }
   if (!NUMERIC_PATTERN.test(str)) return null;
   const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(str);

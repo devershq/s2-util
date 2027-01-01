@@ -163,6 +163,16 @@ class DifferentialFuzzParityTest {
         return configs;
     }
 
+    /**
+     * 쉼표를 넣은 수("1,000")의 MIN_VALUE·MAX_VALUE 는 브라우저만 통과시킨다: {@code @NumberFormat} 필드면 서버의 규칙은 숫자를 보는데
+     * 브라우저는 어떤 필드인지 모르므로, 막지 않고 서버에 맡긴다.
+     */
+    private static boolean passesOnlyInTheBrowser(S2RuleType type, Object value, boolean client) {
+        List<?> values = value instanceof List<?> list ? list : java.util.Collections.singletonList(value);
+        return client && (type == S2RuleType.MIN_VALUE || type == S2RuleType.MAX_VALUE) && values.stream()
+                .anyMatch(v -> v instanceof String text && text.strip().matches("[+-]?\\d{1,3}(,\\d{3})+(\\.\\d+)?"));
+    }
+
     @Test
     @DisplayName("규칙마다 무작위 입력의 서버·클라이언트 판정이 같다")
     void rulesJudgeRandomInputsTheSame() {
@@ -187,7 +197,7 @@ class DifferentialFuzzParityTest {
                 boolean server = rule.isValid(value, data);
                 boolean client = validateCheck.execute(S2JsonUtil.toJson(value), ruleJson, S2JsonUtil.toJson(data))
                         .asBoolean();
-                if (server != client) {
+                if (server != client && !passesOnlyInTheBrowser(type, value, client)) {
                     mismatches.add(config.getKey() + " value=" + S2JsonUtil.toJson(value) + " other="
                             + S2JsonUtil.toJson(data.get("other")) + " server=" + server + " client=" + client);
                 }

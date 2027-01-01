@@ -33,7 +33,7 @@ test.describe('basic form', () => {
     expect(await page.locator('#basic').evaluate((f) => f.noValidate)).toBe(true);
   });
 
-  test('number with comma is invalid, spaces count toward max length but not numbers, valid input submits', async ({ page }) => {
+  test('number with comma is read as a number (1,000 is over the max), spaces count toward max length but not numbers, valid input submits', async ({ page }) => {
     await ready(page, '/');
     const form = page.locator('#basic');
     await form.locator('[name="name"]').fill('홍길동');

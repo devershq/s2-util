@@ -56,6 +56,27 @@ public class RuleCriterionTest {
     }
 
     @Test
+    void aCriterionThatTheRuleDoesNotUseIsRejectedAtCreation() {
+        // 이전에는 조용히 버려, 메시지 키나 날짜 형식을 준 줄 알고 지나갔다
+        for (S2RuleType type : new S2RuleType[] { S2RuleType.REQUIRED, S2RuleType.ASSERT_TRUE, S2RuleType.ASSERT_FALSE,
+                S2RuleType.EMAIL, S2RuleType.NUMBER, S2RuleType.DATE, S2RuleType.TEL_NO, S2RuleType.PASSWORD, S2RuleType.NWINO }) {
+            var e = Assertions.assertThrows(IllegalArgumentException.class, () -> new S2Rule(type, "my.key"), type.name());
+            Assertions.assertTrue(e.getMessage().contains("rule(" + type + ", null, key)"), e.getMessage());
+            Assertions.assertDoesNotThrow(() -> new S2Rule(type, null), type.name());
+            Assertions.assertDoesNotThrow(() -> new S2Rule(type, ""), type.name());
+        }
+        // 검증번호 검사 여부만 받는 규칙
+        for (S2RuleType type : new S2RuleType[] { S2RuleType.JUMIN, S2RuleType.BIZRNO }) {
+            for (Object ok : new Object[] { true, false, "true", " FALSE ", "" }) {
+                Assertions.assertDoesNotThrow(() -> new S2Rule(type, ok), type + " " + ok);
+            }
+            for (Object bad : new Object[] { "Y", 1, "checksum" }) {
+                Assertions.assertThrows(IllegalArgumentException.class, () -> new S2Rule(type, bad), type + " " + bad);
+            }
+        }
+    }
+
+    @Test
     void integerCriterionWithSurroundingWhitespaceIsAcceptedAtCreationAndValidation() {
         // Creation and validation parse the same way, so " 5" never passes creation and then fails at validation. | 생성과 판정이 같은 방식으로 파싱하므로 " 5"가 생성은 통과하고 판정에서 실패하는 일이 없음
         for (S2RuleType type : new S2RuleType[] { S2RuleType.LENGTH, S2RuleType.MIN_LENGTH, S2RuleType.MAX_LENGTH,

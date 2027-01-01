@@ -3,6 +3,9 @@ package io.github.devers2.s2util.validation;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -117,6 +120,11 @@ public class ServerClientParityTest {
     // 테스트 케이스 정의 — 새 룰 추가 시 여기에 한 줄만 추가하면 된다
     // ========================================================================================
 
+    /** 그날 태어난 사람의 주민등록번호(검증번호는 맞추지 않음) */
+    private static String juminBornOn(LocalDate date) {
+        return date.format(DateTimeFormatter.ofPattern("yyMMdd")) + "-3123456";
+    }
+
     /**
      * 각 테스트 케이스: (설명, S2RuleType, checkValue, 테스트값, 기대결과)
      * <p>
@@ -124,6 +132,7 @@ public class ServerClientParityTest {
      * </p>
      */
     static Stream<Arguments> testCases() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         return Stream.of(
                 // ── REQUIRED ─────────────────────────────────────────────
                 Arguments.of("REQUIRED: null → 실패", S2RuleType.REQUIRED, null, null, false),
@@ -280,14 +289,40 @@ public class ServerClientParityTest {
                 // ── MPHONE_NO ────────────────────────────────────────────
                 Arguments.of("MPHONE_NO: 010-1234-5678 → 성공", S2RuleType.MPHONE_NO, null, "010-1234-5678", true),
                 Arguments.of("MPHONE_NO: 잘못된 형식 → 실패", S2RuleType.MPHONE_NO, null, "02-1234-5678", false),
+                Arguments.of("MPHONE_NO: 하이픈 없이 01012345678 → 성공", S2RuleType.MPHONE_NO, null, "01012345678", true),
+                Arguments.of("MPHONE_NO: 하이픈 없이 10자리 0111234567 → 성공", S2RuleType.MPHONE_NO, null, "0111234567", true),
+                Arguments.of("MPHONE_NO: 한 자리 빠진 0101234567 → 실패", S2RuleType.MPHONE_NO, null, "0101234567", false),
+                Arguments.of("MPHONE_NO: 한 자리 더 많은 010123456789 → 실패", S2RuleType.MPHONE_NO, null, "010123456789", false),
+                Arguments.of("MPHONE_NO: 하이픈이 하나뿐 010-12345678 → 실패", S2RuleType.MPHONE_NO, null, "010-12345678", false),
+                Arguments.of("MPHONE_NO: 없는 번호 012-1234-5678 → 실패", S2RuleType.MPHONE_NO, null, "012-1234-5678", false),
 
                 // ── TEL_NO ───────────────────────────────────────────────
                 Arguments.of("TEL_NO: 02-1234-5678 → 성공", S2RuleType.TEL_NO, null, "02-1234-5678", true),
                 Arguments.of("TEL_NO: 잘못된 형식 → 실패", S2RuleType.TEL_NO, null, "1234", false),
+                Arguments.of("TEL_NO: 하이픈 없이 021234567 → 성공", S2RuleType.TEL_NO, null, "021234567", true),
+                Arguments.of("TEL_NO: 하이픈 없이 0311234567 → 성공", S2RuleType.TEL_NO, null, "0311234567", true),
+                Arguments.of("TEL_NO: 지역번호 064-123-4567 → 성공", S2RuleType.TEL_NO, null, "064-123-4567", true),
+                Arguments.of("TEL_NO: 휴대폰 01012345678 → 성공", S2RuleType.TEL_NO, null, "01012345678", true),
+                Arguments.of("TEL_NO: 인터넷전화 070-1234-5678 → 성공", S2RuleType.TEL_NO, null, "070-1234-5678", true),
+                Arguments.of("TEL_NO: 안심번호 0507-1234-5678 → 성공", S2RuleType.TEL_NO, null, "0507-1234-5678", true),
+                Arguments.of("TEL_NO: 하이픈 없이 050712345678 → 성공", S2RuleType.TEL_NO, null, "050712345678", true),
+                Arguments.of("TEL_NO: 수신자부담 080-123-4567 → 성공", S2RuleType.TEL_NO, null, "080-123-4567", true),
+                Arguments.of("TEL_NO: 대표번호 1588-1234 → 성공", S2RuleType.TEL_NO, null, "1588-1234", true),
+                Arguments.of("TEL_NO: 하이픈 없이 16001234 → 성공", S2RuleType.TEL_NO, null, "16001234", true),
+                Arguments.of("TEL_NO: 없는 지역번호 99-999-9999 → 실패", S2RuleType.TEL_NO, null, "99-999-9999", false),
+                Arguments.of("TEL_NO: 없는 지역번호 034-123-4567 → 실패", S2RuleType.TEL_NO, null, "034-123-4567", false),
+                Arguments.of("TEL_NO: 없는 지역번호 056-123-4567 → 실패", S2RuleType.TEL_NO, null, "056-123-4567", false),
+                Arguments.of("TEL_NO: 하이픈이 하나뿐 02-1234567 → 실패", S2RuleType.TEL_NO, null, "02-1234567", false),
+                Arguments.of("TEL_NO: 자리가 모자란 021234 → 실패", S2RuleType.TEL_NO, null, "021234", false),
+                Arguments.of("TEL_NO: 1로 시작하지만 대표번호가 아닌 1234-5678 → 실패", S2RuleType.TEL_NO, null, "1234-5678", false),
 
                 // ── INTERNATIONAL_TEL_NO ─────────────────────────────────
                 Arguments.of("INTERNATIONAL_TEL_NO: +82 10 1234 5678 → 성공", S2RuleType.INTERNATIONAL_TEL_NO, null, "+82 10 1234 5678", true),
                 Arguments.of("INTERNATIONAL_TEL_NO: 국제형식 아님 → 실패", S2RuleType.INTERNATIONAL_TEL_NO, null, "010-1234-5678", false),
+                Arguments.of("INTERNATIONAL_TEL_NO: 오류 문구의 예 +1 123-456-7890 → 성공", S2RuleType.INTERNATIONAL_TEL_NO, null, "+1 123-456-7890", true),
+                Arguments.of("INTERNATIONAL_TEL_NO: +82-10-1234-5678 → 성공", S2RuleType.INTERNATIONAL_TEL_NO, null, "+82-10-1234-5678", true),
+                Arguments.of("INTERNATIONAL_TEL_NO: 구분자가 겹침 +82--10-1234-5678 → 실패", S2RuleType.INTERNATIONAL_TEL_NO, null, "+82--10-1234-5678", false),
+                Arguments.of("INTERNATIONAL_TEL_NO: 숫자 16자리 → 실패", S2RuleType.INTERNATIONAL_TEL_NO, null, "+1234567890123456", false),
 
                 // ── ZIP ──────────────────────────────────────────────────
                 Arguments.of("ZIP: 5자리 → 성공", S2RuleType.ZIP, null, "12345", true),
@@ -346,6 +381,9 @@ public class ServerClientParityTest {
                 Arguments.of("JUMIN: 존재하지 않는 월 (13월) → 실패", S2RuleType.JUMIN, null, "901301-1234567", false),
                 Arguments.of("JUMIN: 알파벳 포함 → 실패", S2RuleType.JUMIN, null, "900101-123456a", false),
                 Arguments.of("JUMIN: 길이 부족 → 실패", S2RuleType.JUMIN, null, "900101-12345", false),
+                Arguments.of("JUMIN: 아직 오지 않은 생년월일(2080-01-01) → 실패", S2RuleType.JUMIN, null, "800101-3000008", false),
+                Arguments.of("JUMIN: 오늘 태어난 사람 → 성공", S2RuleType.JUMIN, null, juminBornOn(today), true),
+                Arguments.of("JUMIN: 모레 태어날 사람 → 실패", S2RuleType.JUMIN, null, juminBornOn(today.plusDays(2)), false),
                 Arguments.of("JUMIN: 빈값 → 성공(skip)", S2RuleType.JUMIN, null, null, true),
 
                 // ── DATE ─────────────────────────────────────────────────
@@ -360,6 +398,13 @@ public class ServerClientParityTest {
                 Arguments.of("DATE: 빈값 → 성공(skip)", S2RuleType.DATE, null, null, true),
                 Arguments.of("DATE: 숫자가 아닌 문자 섞임('1a240101') → 실패", S2RuleType.DATE, null, "1a240101", false),
                 Arguments.of("DATE: 부호 섞임('+2020101') → 실패", S2RuleType.DATE, null, "+2020101", false),
+                Arguments.of("DATE: datetime-local 값 → 성공", S2RuleType.DATE, null, "2024-01-01T10:30", true),
+                Arguments.of("DATE: 초가 있는 datetime-local 값 → 성공", S2RuleType.DATE, null, "2024-01-01T10:30:15", true),
+                Arguments.of("DATE: 없는 시각 → 실패", S2RuleType.DATE, null, "2024-01-01T24:30", false),
+                Arguments.of("DATE: 공백으로 나눈 시각 → 실패", S2RuleType.DATE, null, "2024-01-01 10:30", false),
+                Arguments.of("DATE: 일 뒤의 점 '2024.01.01.' → 성공", S2RuleType.DATE, null, "2024.01.01.", true),
+                Arguments.of("DATE: 구분자가 엉뚱한 자리에 있음 → 실패", S2RuleType.DATE, null, "2-0-2-4-0101", false),
+                Arguments.of("DATE: 숫자 20240101 → 성공", S2RuleType.DATE, null, 20240101, true),
 
                 // ── TEXT_COMBINE ──────────────────────────────────────────
                 Arguments.of("TEXT_COMBINE: 한글+숫자 → 성공", S2RuleType.TEXT_COMBINE, null, "홍길동123", true),

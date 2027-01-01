@@ -43,6 +43,8 @@ import java.util.regex.Pattern;
 import io.github.devers2.s2util.core.S2Cache;
 import io.github.devers2.s2util.core.S2StringUtil;
 import io.github.devers2.s2util.core.S2Util;
+import io.github.devers2.s2util.log.S2LogManager;
+import io.github.devers2.s2util.log.S2Logger;
 
 /**
  * Represents a single evaluation rule for field validation.
@@ -87,6 +89,8 @@ import io.github.devers2.s2util.core.S2Util;
  */
 public class S2Rule implements S2RuleMessageStep {
 
+    private static final S2Logger logger = S2LogManager.getLogger(S2Rule.class);
+
     /** Plain decimal number notation shared with the client validator | 클라이언트 검증기와 공유하는 일반 십진 숫자 표기 */
     private static final Pattern NUMERIC_PATTERN = Pattern
             .compile("[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?");
@@ -98,6 +102,8 @@ public class S2Rule implements S2RuleMessageStep {
     private static final int MAX_EMAIL_TEXT = 320;
 
     private static final Pattern JUMIN_DIGITS = Pattern.compile("[0-9]{13}");
+
+    private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
 
 
@@ -203,6 +209,7 @@ public class S2Rule implements S2RuleMessageStep {
             throw new IllegalArgumentException("[S2Rule] REGEX does not support Pattern flags (write them into the expression, "
                     + "such as [A-Za-z] for CASE_INSENSITIVE), but was: " + regex + " with flags " + regex.flags());
         }
+        rejectUnusedCriterion(ruleType, checkValue);
         validateNumericCriterion(ruleType, checkValue);
         this.pattern = compilePattern(ruleType, checkValue);
 
@@ -234,6 +241,14 @@ public class S2Rule implements S2RuleMessageStep {
         }
         if (owner != null) {
             owner.ensureNotBuilt();
+        }
+        if (ruleType == S2RuleType.NESTED || ruleType == S2RuleType.EACH) {
+            if (S2Util.isKorean()) {
+                logger.warn("{} 규칙에 단 메시지는 쓰이지 않습니다. 오류는 하위 검증기의 필드마다 나오므로 그쪽 규칙에 다십시오: {}", ruleType, template);
+            } else {
+                logger.warn("The message set on a {} rule is not used: errors are reported per field of the sub-validator, so set it "
+                        + "on those rules: {}", ruleType, template);
+            }
         }
         if (language != null && !language.isBlank() && template != null) {
             this.messageTemplates.put(language, template);
@@ -444,21 +459,9 @@ public class S2Rule implements S2RuleMessageStep {
                 }
 
                 if (value instanceof String || value instanceof Number) {
-                    // 날짜 문자열에서 특수문자를 제거. 숫자(20250101)는 브라우저가 보는 글자로 판정한다
-                    String dateString = S2StringUtil.removeChars(textOf(value), '-', '.');
-                    // 숫자 8자리만 (Integer.parseInt 가 '+202' 같은 부호를 받아들이지 않도록, 클라이언트와 같은 기준)
-                    if (!EIGHT_DIGITS.matcher(dateString).matches()) {
-                        yield false;
-                    }
-                    try {
-                        var year = Integer.parseInt(dateString.substring(0, 4));
-                        var month = Integer.parseInt(dateString.substring(4, 6));
-                        var day = Integer.parseInt(dateString.substring(6, 8));
-                        LocalDate.of(year, month, day);
-                        yield true;
-                    } catch (DateTimeException | NumberFormatException e) {
-                        yield false;
-                    }
+                    // 숫자(20250101)는 브라우저가 보는 글자로 판정한다. DATE_AFTER·DATE_BEFORE 가 읽는 글자만 받는다 — 더 받으면 DATE 는
+                    // 통과하는데 비교는 조용히 빠진다. 시각은 datetime-local 이 보내는 모양(2026-01-02T10:30)만 받는다
+                    yield textOf(value).indexOf(' ') < 0 && toComparableDateTime(value) != null;
                 }
 
                 yield false;
@@ -526,9 +529,11 @@ public class S2Rule implements S2RuleMessageStep {
                     default -> { yield false; }
                 }
 
-                // 생년월일 달력 유효성 검증 (윤년 포함)
+                // 생년월일 달력 유효성 검증 (윤년 포함). 아직 오지 않은 날은 뒷자리 첫 숫자를 잘못 적은 것이다(80년생이 3 → 2080년생)
                 try {
-                    LocalDate.of(year, mm, dd);
+                    if (LocalDate.of(year, mm, dd).isAfter(LocalDate.now(KOREA))) {
+                        yield false;
+                    }
                 } catch (DateTimeException e) {
                     yield false;
                 }
@@ -715,6 +720,11 @@ public class S2Rule implements S2RuleMessageStep {
         return values.stream().map(v -> v == null ? "" : S2Whitespace.trim(String.valueOf(v))).sorted().toList();
     }
 
+    /** 값이 있는지, 몇 개인지만 보는 규칙인지 */
+    boolean judgesPresenceOrSize() {
+        return ruleType == S2RuleType.REQUIRED || ruleType == S2RuleType.MIN_SIZE || ruleType == S2RuleType.MAX_SIZE;
+    }
+
     /**
      * Returns the number of values: the size of a collection, array or map, or one for a single value.
      *
@@ -760,18 +770,18 @@ public class S2Rule implements S2RuleMessageStep {
         return null;
     }
 
-    /** Eight ASCII digits (yyyyMMdd) | ASCII 숫자 8자리 (yyyyMMdd) */
-    private static final Pattern EIGHT_DIGITS = Pattern.compile("\\d{8}");
-
-    /** Date or date-time text: yyyyMMdd with optional '-'/'.' separators, then optional (T| )HH:mm[:ss[.fraction]] | 날짜·일시 문자열 형식 */
+    /**
+     * Date or date-time text: yyyyMMdd with optional '-'/'.' separators and an optional dot after the day (2026.01.02.), then
+     * optional (T| )HH:mm[:ss[.fraction]] | 날짜·일시 문자열 형식. 일 뒤의 점(2026.01.02.)도 받는다
+     */
     private static final Pattern DATE_TIME_TEXT = Pattern
-            .compile("(\\d{4})[-.]?(\\d{2})[-.]?(\\d{2})(?:[T ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d{1,9})?)?)?");
+            .compile("(\\d{4})[-.]?(\\d{2})[-.]?(\\d{2})\\.?(?:[T ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d{1,9})?)?)?");
 
     /**
      * Converts a date value into a {@link LocalDateTime} for DATE_AFTER/DATE_BEFORE comparison, so values of different
      * types compare correctly. A date without time is the start of the day; zoned values and {@code java.util.Date}
      * are converted to the system time zone. Text accepts {@code yyyyMMdd} (with optional {@code -}/{@code .}
-     * separators) and an optional time ({@code T} or space, {@code HH:mm[:ss[.fraction]]}, the fraction is ignored),
+     * separators, and a dot after the day) and an optional time ({@code T} or space, {@code HH:mm[:ss[.fraction]]}, the fraction is ignored),
      * the same as the client.
      *
      * <p>
@@ -779,7 +789,7 @@ public class S2Rule implements S2RuleMessageStep {
      * </p>
      * DATE_AFTER/DATE_BEFORE 비교를 위해 날짜 값을 {@link LocalDateTime}으로 바꿉니다. 타입이 서로 달라도 올바르게 비교됩니다. 시간이 없는
      * 날짜는 그날 0시, 시간대가 있는 값과 {@code java.util.Date}는 시스템 시간대로 바꿉니다. 문자열은 {@code yyyyMMdd}({@code -}/{@code .}
-     * 구분자 선택)와 선택적 시간({@code T} 또는 공백 뒤 {@code HH:mm[:ss[.소수]]}, 소수 무시)을 받으며 클라이언트와 같습니다.
+     * 구분자와 일 뒤의 점은 선택)와 선택적 시간({@code T} 또는 공백 뒤 {@code HH:mm[:ss[.소수]]}, 소수 무시)을 받으며 클라이언트와 같습니다.
      *
      * @param value The value to convert | 변환할 값
      * @return The date-time, or null if the value is not a recognizable date | 일시 (날짜로 볼 수 없으면 null)
@@ -1136,6 +1146,46 @@ public class S2Rule implements S2RuleMessageStep {
         } catch (NumberFormatException | ArithmeticException e) {
             return null; // 지수가 너무 큰 경우 등
         }
+    }
+
+    /** 기준값을 받지 않는 규칙에 준 기준값을 거부한다. 조용히 버리면 메시지 키나 날짜 형식을 준 줄 알고 지나간다 */
+    private static void rejectUnusedCriterion(S2RuleType ruleType, Object checkValue) {
+        if (S2Util.isEmpty(checkValue)) {
+            return;
+        }
+        switch (ruleType) {
+            case REQUIRED, ASSERT_TRUE, ASSERT_FALSE, DATE, NUMBER, TEXT_INTACT, TEXT_COMBINE, MPHONE_NO, TEL_NO,
+                    INTERNATIONAL_TEL_NO, EMAIL, ZIP, LOGIN_ID, PASSWORD, PASSWORD_ANSWR, NWINO -> throw new IllegalArgumentException(
+                            "[S2Rule] " + ruleType + " takes no criterion, but was: " + checkValue
+                                    + " (to set a message key, pass it as the third argument: rule(" + ruleType + ", null, key))");
+            case JUMIN, BIZRNO -> {
+                String text = S2Whitespace.trim(String.valueOf(checkValue));
+                if (!"true".equalsIgnoreCase(text) && !"false".equalsIgnoreCase(text)) {
+                    throw new IllegalArgumentException("[S2Rule] " + ruleType
+                            + " takes true or false (whether to verify the check digit), but was: " + checkValue);
+                }
+            }
+            default -> {
+                // 그 밖의 규칙은 기준값을 쓴다
+            }
+        }
+    }
+
+    /** 세 자리마다 쉼표를 넣은 수(1,000,000) */
+    private static final Pattern GROUPED_NUMBER = Pattern.compile("[+-]?\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?");
+
+    /**
+     * 조건({@code when("price", GTE, 1000000)})이 볼 수. {@link #toDecimal} 과 달리 "1,000,000" 도 읽는다. 값 규칙에는 쓰지 않는다 —
+     * 글자로 받은 "1,000" 이 MIN_VALUE 를 통과하면 그 뒤에 수로 바꾸는 코드가 실패한다.
+     */
+    static BigDecimal toConditionDecimal(Object value) {
+        if (value instanceof CharSequence text) {
+            String str = S2Whitespace.trim(text.toString());
+            if (str.length() <= MAX_NUMBER_TEXT && GROUPED_NUMBER.matcher(str).matches()) {
+                return toDecimal(str.replace(",", ""));
+            }
+        }
+        return toDecimal(value);
     }
 
     /**

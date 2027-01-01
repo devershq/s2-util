@@ -832,27 +832,29 @@ public class S2Field<T> {
     }
 
     /**
-     * Performs validation based on the current configuration.
+     * Validates the target with every field of the validator, not only this one. Same as
+     * {@link S2Validator#validate(Object)}.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 현재까지 구성된 내용을 바탕으로 검증을 수행합니다.
+     * 이 필드만이 아니라 검증기의 모든 필드로 대상을 검증합니다. {@link S2Validator#validate(Object)} 와 같습니다.
      *
      * @param target Target object to validate | 검증 대상 객체
-     * @return True if all rules pass, false otherwise | 모든 규칙을 통과하면 true, 아니면 false
+     * @return True if all rules pass | 모든 규칙을 통과하면 true
+     * @throws S2ValidationException If a rule fails | 실패한 규칙이 있는 경우
      */
     public boolean validate(T target) {
         return validator.validate(target);
     }
 
     /**
-     * Performs validation and passes errors to a handler.
+     * Validates the target with every field of the validator, not only this one, and passes errors to a handler.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 현재까지 구성된 내용을 바탕으로 검증을 수행하고, 발생한 에러를 핸들러로 전달합니다.
+     * 이 필드만이 아니라 검증기의 모든 필드로 대상을 검증하고, 발생한 에러를 핸들러로 전달합니다.
      *
      * @param target Target object to validate | 검증 대상 객체
      * @param h      Error handler to be invoked | 에러 발생 시 호출될 핸들러

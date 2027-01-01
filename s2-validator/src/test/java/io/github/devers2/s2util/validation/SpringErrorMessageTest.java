@@ -147,6 +147,28 @@ class SpringErrorMessageTest {
     }
 
     @Test
+    @DisplayName("필드를 정한 Spring 코드의 문구에도 조사 문법을 쓸 수 있고(예전에는 화면이 500), 다른 문구는 Spring 이 완성한다")
+    void specificCodeMayUseThePostpositionSyntax() {
+        messages.addMessage("valid.err.required.member.name", Locale.KOREAN, "{0|은} 회원에게 꼭 필요합니다.");
+        messages.addMessage("valid.err.required.name", Locale.KOREAN, "쓰이지 않는 문구 {0|은}");
+        messages.addMessage("valid.err.minvalue.age", Locale.KOREAN, "{0}: {1,number,#,##0} 이상");
+        messages.addMessage("valid.err.required.java.lang.String", Locale.KOREAN, "{0|을} 적으십시오.");
+        Member member = new Member();
+        member.setAge(3);
+
+        BindingResult result = validate(S2Validator.<Member>builder()
+                .field("name", "이름").rule(S2RuleType.REQUIRED)
+                .field("age", "나이").rule(S2RuleType.MIN_VALUE, 10000)
+                .field("address.zip", "우편번호").rule(S2RuleType.REQUIRED)
+                .build(), member);
+
+        Assertions.assertEquals("이름은 회원에게 꼭 필요합니다.", shown(result.getFieldError("name")));
+        Assertions.assertEquals("valid.err.required", result.getFieldError("name").getCode());
+        Assertions.assertEquals("나이: 10,000 이상", shown(result.getFieldError("age")));
+        Assertions.assertEquals("우편번호를 적으십시오.", shown(result.getFieldError("address.zip")));
+    }
+
+    @Test
     @DisplayName("메시지 키가 없는 람다 규칙의 문구가 같은 키(member.age)로 등록한 라벨로 바뀌지 않는다")
     void labelKeyDoesNotReplaceTheMessageOfALambdaRule() {
         messages.addMessage("member.age", Locale.KOREAN, "나이(라벨)");

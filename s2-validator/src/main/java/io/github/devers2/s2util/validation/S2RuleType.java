@@ -91,7 +91,16 @@ public enum S2RuleType {
     /** 최대 값 체크 ({0}: 필드설명, {1}: 기준값) */
     MAX_VALUE("valid.err.maxvalue", "{0|은} 최대 {1} 이하 입력해야 합니다.", "{0} must be at most {1}.", null),
 
-    /** 날짜 형식 체크 (yyyyMMdd 형식) ({0}: 필드설명) */
+    /**
+     * Date format ({0}: field label): {@code yyyyMMdd}, {@code yyyy-MM-dd} or {@code yyyy.MM.dd}, or the value of an
+     * {@code <input type="datetime-local">} ({@code 2026-01-02T10:30}).
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 날짜 형식 체크 ({0}: 필드설명). {@code yyyyMMdd}, {@code yyyy-MM-dd}, {@code yyyy.MM.dd} 와
+     * {@code <input type="datetime-local">} 의 값({@code 2026-01-02T10:30})을 받습니다.
+     */
     DATE("valid.err.date", "{0|은} 날짜 형식이 올바르지 않습니다.", "Invalid date format for {0}.", null),
 
     /** 날짜 선후 관계 확인 (기준일 이후) {0}: 대상필드명, {1}: 기준필드설명 */
@@ -116,17 +125,50 @@ public enum S2RuleType {
     TEXT_COMBINE("valid.err.textcombine", "{0|은} 텍스트만 입력 가능합니다.", "{0} must contain only text and numbers.",
             "^[가-힣a-zA-Z0-9 \\t\\n\\x0B\\f\\r\\-\\(\\)\\,\\.]*$"),
 
-    /** 휴대폰 번호 형식 체크 ({0}: 필드설명) */
+    /**
+     * Korean mobile phone number ({0}: field label), with hyphens ({@code 010-1234-5678}) or digits only
+     * ({@code 01012345678}). Digits starting with 010 must be 11 long, so a number with a digit missing is rejected.
+     * Store the numbers in one form: a value that passed may have hyphens or not.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 휴대폰 번호 형식 체크 ({0}: 필드설명). 하이픈을 넣은 번호({@code 010-1234-5678})와 숫자만 적은 번호({@code 01012345678})를 받습니다.
+     * 숫자만 적은 010 번호는 11자리여야 하므로 한 자리가 빠진 번호는 거부합니다. 통과한 값에는 하이픈이 있을 수도 없을 수도 있으니 저장할 때
+     * 한 가지 모양으로 맞추십시오.
+     */
     MPHONE_NO("valid.err.mphone", "{0|은} 휴대폰 번호 형식이 올바르지 않습니다.", "Invalid mobile phone format for {0}.",
-            "^01[016789]-\\d{3,4}-\\d{4}$"),
+            "^(?:01[016789]-\\d{3,4}-\\d{4}|010\\d{8}|01[16789]\\d{7,8})$"),
 
-    /** 전화번호 형식 체크 ({0}: 필드설명) */
+    /**
+     * Korean phone number ({0}: field label), with hyphens or digits only.
+     * <ul>
+     * <li>Area codes (02, 031~033, 041~044, 051~055, 061~064), mobile (01X) and service numbers (030, 050, 060, 070, 080)
+     * followed by 7 or 8 digits: {@code 02-123-4567}, {@code 0212345678}</li>
+     * <li>030X and 050X numbers: {@code 0507-1234-5678}</li>
+     * <li>Nationwide numbers (15XX, 16XX, 18XX): {@code 1588-1234}</li>
+     * </ul>
+     * Area codes that do not exist ({@code 099-999-9999}), special numbers ({@code 114}) and six-digit numbers starting
+     * with 14 are rejected.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 전화번호 형식 체크 ({0}: 필드설명). 하이픈을 넣은 번호와 숫자만 적은 번호를 받습니다.
+     * <ul>
+     * <li>지역번호(02, 031~033, 041~044, 051~055, 061~064)·휴대폰(01X)·서비스 번호(030, 050, 060, 070, 080) 뒤에 7~8자리:
+     * {@code 02-123-4567}, {@code 0212345678}</li>
+     * <li>030X·050X 번호: {@code 0507-1234-5678}</li>
+     * <li>전국 대표번호(15XX, 16XX, 18XX): {@code 1588-1234}</li>
+     * </ul>
+     * 없는 지역번호({@code 099-999-9999}), 특수번호({@code 114}), 14로 시작하는 6자리 번호는 거부합니다.
+     */
     TEL_NO("valid.err.telno", "{0|은} 전화번호 형식이 올바르지 않습니다.", "Invalid phone number format for {0}.",
-            "^(\\d{2,3}-\\d{3,4}-\\d{4}|\\d{10,11})$"),
+            "^(?:(?:02|0(?:3[1-3]|4[1-4]|5[1-5]|6[1-4])|01[0-25-9]|0[35678]0|0[35]0\\d)(?:-\\d{3,4}-\\d{4}|\\d{7,8})|1[568]\\d{2}-?\\d{4})$"),
 
-    /** 국제 전화번호 형식 체크 - E.164 표준 기반 ({0}: 필드설명) */
+    /** 국제 전화번호 형식 체크 - E.164 표준 기반, 숫자 사이에 공백이나 하이픈 하나를 넣을 수 있음 ({0}: 필드설명) */
     INTERNATIONAL_TEL_NO("valid.err.intltelno", "{0|은} 전화번호 형식이 올바르지 않습니다.",
-            "Invalid international phone format for {0}. (e.g., +1 123-456-7890)", "^\\+(?:[0-9] ?){6,14}[0-9]$"),
+            "Invalid international phone format for {0}. (e.g., +1 123-456-7890)", "^\\+(?:[0-9][ -]?){6,14}[0-9]$"),
 
     /** 이메일 형식 체크 ({0}: 필드설명) */
     EMAIL("valid.err.email", "{0} 형식이 올바르지 않습니다.", "Invalid email format for {0}.",
@@ -181,8 +223,9 @@ public enum S2RuleType {
     PASSWORD("valid.err.password", "{0} 형식이 올바르지 않습니다.", "Invalid password format for {0}.",
             "^(?=.*[0-9])(?=.*[!@#$%^&*()_+\\-=\\[\\]{};':\"\\\\|,.<>\\/?~`])(?=.*[a-zA-Z]).{8,64}$"), // 8~64자리 (영문+숫자+특수문자 조합)
 
-    /** 비밀번호 찾기 질문 답변 형식 체크 ({0}: 필드설명) */
-    PASSWORD_ANSWR("valid.err.passwordanswr", "{0} 형식이 올바르지 않습니다.", "Invalid password answer format for {0}.",
+    /** 비밀번호 찾기 질문 답변 형식 체크: 한글·영문·숫자·공백으로 10~80자 ({0}: 필드설명) */
+    PASSWORD_ANSWR("valid.err.passwordanswr", "{0|은} 한글·영문·숫자·공백으로 10~80자여야 합니다.",
+            "{0} must be 10 to 80 characters long, using only Korean or English letters, digits and spaces.",
             "^[가-힣a-zA-Z0-9 \\t\\n\\x0B\\f\\r]{10,80}$"), // 10~80자리
 
     /**
@@ -215,8 +258,8 @@ public enum S2RuleType {
      * <p>
      * <b>Validation Policy:</b>
      * <ul>
-     * <li><b>Default ({@code rule(JUMIN)}):</b> 13 digits (hyphen allowed), valid calendar birth date (YYMMDD), and valid
-     * gender code (0~9). The check digit is not verified.</li>
+     * <li><b>Default ({@code rule(JUMIN)}):</b> 13 digits (hyphen allowed), a birth date (YYMMDD) that exists and is not
+     * later than today in Korea, and valid gender code (0~9). The check digit is not verified.</li>
      * <li><b>Checksum ({@code rule(JUMIN, true)}):</b> additionally applies the legacy Modulo 11 check digit to people born
      * before October 2020.</li>
      * </ul>
@@ -234,8 +277,8 @@ public enum S2RuleType {
      * <p>
      * <b>검증 정책:</b>
      * <ul>
-     * <li><b>기본 ({@code rule(JUMIN)}):</b> 13자리 숫자(하이픈 허용), 생년월일 달력 유효성(윤년 포함), 성별 코드(0~9)만 검증합니다.
-     * 검증번호는 검사하지 않습니다.</li>
+     * <li><b>기본 ({@code rule(JUMIN)}):</b> 13자리 숫자(하이픈 허용), 생년월일(달력에 있고 한국 날짜로 오늘보다 늦지 않은 날), 성별
+     * 코드(0~9)만 검증합니다. 검증번호는 검사하지 않습니다.</li>
      * <li><b>검증번호 검사 ({@code rule(JUMIN, true)}):</b> 2020년 10월 이전 출생자에 한해 기존 Modulo 11 검증번호도 검사합니다
      * (내국인/외국인 구분).</li>
      * </ul>
@@ -249,7 +292,7 @@ public enum S2RuleType {
     JUMIN("valid.err.jumin", "{0|은} 주민번호 형식이 올바르지 않습니다.", "Invalid resident registration number for {0}.", null),
 
     /**
-     * 중첩 객체 검증 ({0}: 필드설명)
+     * 중첩 객체 검증 ({0}: 필드설명). 오류는 하위 검증기의 필드마다 나오므로 이 규칙에 단 메시지는 쓰이지 않는다.
      *
      * @apiNote
      *
@@ -271,7 +314,7 @@ public enum S2RuleType {
     NESTED("valid.err.nested", "{0|은} 하위 유효성 검증에 실패했습니다.", "{0} failed nested validation.", null),
 
     /**
-     * 리스트/배열의 각 요소 검증 ({0}: 필드설명)
+     * 리스트/배열의 각 요소 검증 ({0}: 필드설명). 오류는 하위 검증기의 필드마다 나오므로 이 규칙에 단 메시지는 쓰이지 않는다.
      *
      * @apiNote
      *
