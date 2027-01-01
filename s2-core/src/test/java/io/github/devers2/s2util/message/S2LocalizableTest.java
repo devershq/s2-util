@@ -12,7 +12,6 @@ import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import io.github.devers2.s2util.exception.S2Exception;
 import io.github.devers2.s2util.exception.S2RuntimeException;
 
 class S2LocalizableTest {
@@ -65,7 +64,7 @@ class S2LocalizableTest {
     void withoutAKeyOrATranslationTheEnglishMessageIsUsed() {
         assertEquals("plain", new S2RuntimeException("plain").getLocalizedMessage(Locale.KOREAN));
         assertNull(new S2RuntimeException("plain").getMessageKey());
-        var missing = new S2Exception("English", S2MessageKey.of(BASENAME, "no.such.key"));
+        var missing = new S2RuntimeException("English", S2MessageKey.of(BASENAME, "no.such.key"));
         assertEquals("English", missing.getLocalizedMessage(Locale.KOREAN));
         assertTrue(S2MessageKey.of("no.such.bundle", "x").resolve(Locale.KOREAN).isEmpty());
         assertThrows(IllegalArgumentException.class, () -> S2MessageKey.of(BASENAME, " "));

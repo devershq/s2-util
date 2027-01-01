@@ -64,7 +64,7 @@
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2:s2-util:2.3.1'
+    implementation 'io.github.devers2:s2-util:2.4.0'
 }
 ```
 
@@ -74,7 +74,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-util</artifactId>
-    <version>2.3.1</version>
+    <version>2.4.0</version>
 </dependency>
 ```
 
@@ -95,13 +95,13 @@ dependencies {
 ```groovy
 dependencies {
     // 1. 검증 기능만 필요한 경우
-    implementation 'io.github.devers2:s2-validator:2.3.1'
+    implementation 'io.github.devers2:s2-validator:2.4.0'
 
     // 2. 동적 JPQL 기능만 필요한 경우
-    implementation 'io.github.devers2:s2-jpa:2.3.1'
+    implementation 'io.github.devers2:s2-jpa:2.4.0'
 
     // 3. 코어 유틸리티 및 객체 복사 기능만 필요한 경우 (가장 경량)
-    implementation 'io.github.devers2:s2-core:2.3.1'
+    implementation 'io.github.devers2:s2-core:2.4.0'
 }
 ```
 
@@ -556,7 +556,7 @@ S2Util은 메시지 템플릿에 조사 하나만 지정하더라도(`{0|은}`, 
 
 예외 메시지(`getMessage()`)는 어느 서버에서나 로그·검색이 같도록 영어입니다. 사용자에게 보일 수 있는 실패는 **메시지
 키**(`S2MessageKey`)를 함께 담을 수 있고, `getLocalizedMessage(locale)`이 **요청한 사용자**의 언어로 문구를 만듭니다.
-`S2RuntimeException`·`S2Exception`이 키를 받으며, 다른 예외 종류도 `S2Localizable`을 구현하면 됩니다.
+`S2RuntimeException`이 키를 받으며, 다른 예외 종류(체크 예외라면 `IOException` 등)도 `S2Localizable`을 구현하면 됩니다.
 
 ```java
 throw new S2RuntimeException("File already exists: " + path,          // 로그용 영어
@@ -568,8 +568,16 @@ ResponseEntity<String> handle(Exception e, Locale locale) {
     return ResponseEntity.badRequest()
             .body(S2Localizable.localizedMessageOrDefault(e, locale)); // 키가 없으면 일반 문구
 }
+
+// 검증 실패는 따로: 메시지 키가 없고, getMessage() 가 이미 사용자용 문구
+@ExceptionHandler(S2ValidationException.class)
+ResponseEntity<String> handle(S2ValidationException e) {
+    return ResponseEntity.badRequest().body(e.getMessage());
+}
 ```
 
+- `S2ValidationException`을 따로 받지 않으면 검증 문구 대신 일반 문구가 나갑니다. 검증 문구의 언어는 검증할 때 정해지므로
+  `validate(locale)`로 요청 로케일을 넘기십시오.
 - 찾는 순서: 애플리케이션 번들(`S2ResourceBundle.setDefaultBasename`, 문구 덮어쓰기용), 그다음 키의 번들. 각각 `_ko_KR`,
   `_ko`, 기본 파일 순서입니다. `ResourceBundle.getBundle`과 달리 **서버 기본 로케일로 대체하지 않으므로**, 한국어 서버에서도
   영어 요청에는 영어로 답합니다. 파일은 UTF-8 로 읽고 캐시합니다.
@@ -1135,4 +1143,4 @@ dependencies {
 
 [//]: # 'S2_DEPS_INFO_END'
 
-s2-util Version: 2.3.1 (2026-12-31)
+s2-util Version: 2.4.0 (2027-01-01)

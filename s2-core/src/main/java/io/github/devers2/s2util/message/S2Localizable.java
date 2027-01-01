@@ -35,11 +35,14 @@ import java.util.Optional;
  *     return ResponseEntity.badRequest().body(S2Localizable.localizedMessageOrDefault(e, locale));
  * }
  * }</pre>
+ * Handle {@code S2ValidationException} (s2-validator) separately: it has no key, and its {@link #getMessage()} is already
+ * the user's text.
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
  * 사용자의 언어로 자신을 설명할 수 있는 예외입니다. {@link #getMessage()} 는 로그·검색용으로 영어를 유지하고,
  * {@link #getLocalizedMessage(Locale)} 가 요청 로케일에 맞게 {@link S2MessageKey} 를 문구로 만듭니다.
+ * {@code S2ValidationException}(s2-validator)은 따로 처리하십시오. 메시지 키가 없고 {@link #getMessage()} 가 이미 사용자용 문구입니다.
  */
 public interface S2Localizable {
 

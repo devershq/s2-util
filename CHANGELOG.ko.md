@@ -4,11 +4,21 @@
 
 `s2-util`(`s2-core`, `s2-validator`, `s2-jpa`)과 `s2-validator-plugin`의 주요 변경 사항을 기록합니다.
 
-## [2.3.1] - 미배포
+## [2.4.0] - 미배포
+
+### 변경
+
+- **`S2DateUtil` 이 빈 날짜·빈 패턴도 잘못된 값과 같은 예외로 알립니다.** `parseToLocalDate`·`parseToLocalDateTime`·`parseToOffsetDateTime`·`compareDates` 는 날짜가 비었으면 `DateTimeParseException`, 패턴이 비었거나 `compareDates` 의 기준 일시가 `null` 이면 `IllegalArgumentException` 을 던집니다. 이전에는 모두 `S2RuntimeException` 이라, 문서대로 `DateTimeParseException` 을 잡는 코드가 빈 값만 놓쳤습니다. `isThrowException` 에 `false` 를 주면 지금처럼 `null` 입니다.
+- `S2Copier.to(Class)` 는 대상 객체나 레코드를 만들지 못하면 `RuntimeException` 대신 그 하위형인 `S2RuntimeException` 을 던집니다(`S2Util.createInstance` 와 같음). `RuntimeException` 을 잡던 코드는 그대로 동작합니다.
+
+### 제거
+
+- **체크 예외 `S2Exception`** — 라이브러리가 던지지 않던 클래스입니다. `S2RuntimeException` 을 쓰거나, 체크 예외가 필요하면 `IOException` 등을 상속하고 `S2Localizable` 을 구현하십시오. `S2Exception.getStackTrace(e, 바이트)` 는 `e.printStackTrace(new PrintWriter(stringWriter))` 로 얻은 문자열을 `S2StringUtil.substringByBytes(문자열, 0, 바이트)` 로 자르면 같습니다.
 
 ### 수정
 
 - **`S2Validator.of(target)…validate()` 의 반환값을 쓰지 않아도 Error Prone 이 `CheckReturnValue` 로 지적하지 않습니다.** 이 호출은 실패하면 예외를 던지거나 처리기에 오류를 넘기므로 반환값을 쓰지 않는 것이 맞습니다. `check(값, 라벨)…validate()` 도 같습니다. `validate()` 를 부르지 않은 체인과, `false` 만 돌려주는 `check(값)…validate()` 는 지금처럼 지적합니다. `of(target, false)` 는 예외를 던지지 않으니 반환값을 꼭 확인하십시오. 실행 동작은 그대로입니다.
+- 문서(매뉴얼 4-3): 사용자용 예외 문구 처리기 예제에 `S2ValidationException` 처리기를 더했습니다. 이전 예제만 쓰면 검증 문구("이름은 필수 입력 항목입니다.") 대신 일반 문구가 나갔습니다.
 
 ## [2.3.0] - 2026-12-31
 

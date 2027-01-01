@@ -43,7 +43,6 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
-import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
 
@@ -130,6 +129,13 @@ public class S2DateUtil {
         throw first;
     }
 
+    /** 빈 입력의 예외. 잘못된 입력과 같은 종류로 알린다 — 빈 패턴은 IllegalArgumentException, 빈 일시는 DateTimeParseException */
+    private static RuntimeException blankInput(String pattern) {
+        return pattern == null || pattern.isBlank()
+                ? new IllegalArgumentException("Pattern must not be blank")
+                : new DateTimeParseException("Date-time string must not be blank", "", 0);
+    }
+
     // 따옴표 리터럴을 뺀 패턴에 로케일 의존 문자형 필드가 있는지(오전/오후·월/요일 이름·연호·시간대 이름 등)
     private static final Pattern TEXT_FIELDS = Pattern.compile("[aEGBzvO]|M{3}|L{3}|Q{3}|q{3}|e{3}|c{3}");
 
@@ -197,7 +203,8 @@ public class S2DateUtil {
      * @param dateString The date string to parse | 파싱할 날짜 문자열
      * @param pattern    The format pattern (e.g., "yyyy-MM-dd") | 포맷 패턴 (예: "yyyy-MM-dd")
      * @return The parsed {@link LocalDate} | 파싱된 {@link LocalDate} 객체
-     * @throws DateTimeParseException If parsing fails | 파싱 실패 시 발생
+     * @throws DateTimeParseException   If the string is blank or invalid | 문자열이 비었거나 잘못된 경우
+     * @throws IllegalArgumentException If the pattern is blank or invalid | 패턴이 비었거나 잘못된 경우
      */
     public static LocalDate parseToLocalDate(String dateString, String pattern) throws DateTimeParseException {
         return parseToLocalDate(dateString, pattern, true);
@@ -215,8 +222,8 @@ public class S2DateUtil {
      * @param pattern          The format pattern (e.g., "yyyy-MM-dd")
      * @param isThrowException Whether to throw an exception on parse failure
      * @return The parsed {@link LocalDate}, or {@code null} if parsing fails and {@code isThrowException} is false
-     * @throws DateTimeParseException   If {@code isThrowException} is true and the string is invalid
-     * @throws IllegalArgumentException If {@code isThrowException} is true and the pattern is invalid
+     * @throws DateTimeParseException   If {@code isThrowException} is true and the string is blank or invalid
+     * @throws IllegalArgumentException If {@code isThrowException} is true and the pattern is blank or invalid
      */
     public static LocalDate parseToLocalDate(String dateString, String pattern, boolean isThrowException) {
         LocalDate result = null;
@@ -226,7 +233,7 @@ public class S2DateUtil {
             if (!isThrowException) {
                 return null;
             }
-            throw new S2RuntimeException("Date string and pattern must not be blank");
+            throw blankInput(pattern);
         }
 
         try {
@@ -258,7 +265,8 @@ public class S2DateUtil {
      * @param dateTimeString The datetime string (requires time components) | 일시 문자열 (시간 정보 포함 필수)
      * @param pattern        The format pattern (e.g., "yyyy-MM-dd HH:mm:ss") | 포맷 패턴 (예: "yyyy-MM-dd HH:mm:ss")
      * @return The parsed {@link LocalDateTime} | 파싱된 {@link LocalDateTime} 객체
-     * @throws DateTimeParseException If parsing fails | 파싱 실패 시 발생
+     * @throws DateTimeParseException   If the string is blank or invalid | 문자열이 비었거나 잘못된 경우
+     * @throws IllegalArgumentException If the pattern is blank or invalid | 패턴이 비었거나 잘못된 경우
      */
     public static LocalDateTime parseToLocalDateTime(String dateTimeString, String pattern)
             throws DateTimeParseException {
@@ -277,6 +285,8 @@ public class S2DateUtil {
      * @param pattern          The format pattern
      * @param isThrowException Whether to throw an exception on failure
      * @return The parsed {@link LocalDateTime}, or {@code null} if failed and {@code isThrowException} is false
+     * @throws DateTimeParseException   If {@code isThrowException} is true and the string is blank or invalid
+     * @throws IllegalArgumentException If {@code isThrowException} is true and the pattern is blank or invalid
      */
     public static LocalDateTime parseToLocalDateTime(String dateTimeString, String pattern, boolean isThrowException) {
         LocalDateTime result = null;
@@ -285,7 +295,7 @@ public class S2DateUtil {
             if (!isThrowException) {
                 return null;
             }
-            throw new S2RuntimeException("Date-time string and pattern must not be blank");
+            throw blankInput(pattern);
         }
         try {
             result = parseStrict(dateTimeString, pattern, LocalDateTime::from);
@@ -375,13 +385,14 @@ public class S2DateUtil {
      * @param referenceDateTimeString The reference datetime string
      * @param pattern                 The format pattern
      * @return Negative if earlier, zero if equal, positive if later than reference
-     * @throws DateTimeParseException If parsing fails
+     * @throws DateTimeParseException   If either string is blank or invalid | 두 문자열 중 하나라도 비었거나 잘못된 경우
+     * @throws IllegalArgumentException If the pattern is blank or invalid | 패턴이 비었거나 잘못된 경우
      */
     public static int compareDates(String dateTimeString, String referenceDateTimeString, String pattern)
             throws DateTimeParseException {
         if (dateTimeString == null || dateTimeString.isBlank() || referenceDateTimeString == null
                 || referenceDateTimeString.isBlank() || pattern == null || pattern.isBlank()) {
-            throw new S2RuntimeException("Date-time string, reference and pattern must not be blank");
+            throw blankInput(pattern);
         }
 
         var reference = parseStrict(referenceDateTimeString, pattern, ComparableDateTime::from);
@@ -402,13 +413,17 @@ public class S2DateUtil {
      * @param pattern        The format pattern
      * @param referenceDate  The reference {@link LocalDateTime} object
      * @return Negative if earlier, zero if equal, positive if later than reference
-     * @throws DateTimeParseException If parsing fails
+     * @throws DateTimeParseException   If the string is blank or invalid | 문자열이 비었거나 잘못된 경우
+     * @throws IllegalArgumentException If the pattern is blank or invalid, or {@code referenceDate} is null |
+     *                                  패턴이 비었거나 잘못된 경우, {@code referenceDate} 가 null 인 경우
      */
     public static int compareDates(String dateTimeString, String pattern, LocalDateTime referenceDate)
             throws DateTimeParseException {
-        if (dateTimeString == null || dateTimeString.isBlank() || pattern == null || pattern.isBlank()
-                || referenceDate == null) {
-            throw new S2RuntimeException("Date-time string, reference and pattern must not be blank");
+        if (referenceDate == null) {
+            throw new IllegalArgumentException("Reference date must not be null");
+        }
+        if (dateTimeString == null || dateTimeString.isBlank() || pattern == null || pattern.isBlank()) {
+            throw blankInput(pattern);
         }
 
         // 일시 문자열을 LocalDate 객체로 파싱
@@ -449,7 +464,8 @@ public class S2DateUtil {
      *                       ZZZZ: GMT+09:00
      *                       ZZZZZ: +09:00, Z
      * @return The parsed {@link OffsetDateTime}
-     * @throws DateTimeParseException if the string cannot be parsed
+     * @throws DateTimeParseException   If the string is blank or invalid | 문자열이 비었거나 잘못된 경우
+     * @throws IllegalArgumentException If the pattern is blank or invalid | 패턴이 비었거나 잘못된 경우
      */
     public static OffsetDateTime parseToOffsetDateTime(String dateTimeString, String pattern)
             throws DateTimeParseException {
@@ -480,6 +496,8 @@ public class S2DateUtil {
      *                         ZZZZZ: +09:00, Z
      * @param isThrowException Whether to throw an exception on failure
      * @return The parsed {@link OffsetDateTime}, or {@code null} if failed and {@code isThrowException} is false
+     * @throws DateTimeParseException   If {@code isThrowException} is true and the string is blank or invalid
+     * @throws IllegalArgumentException If {@code isThrowException} is true and the pattern is blank or invalid
      */
     public static OffsetDateTime parseToOffsetDateTime(String dateTimeString, String pattern,
             boolean isThrowException) {
@@ -487,7 +505,7 @@ public class S2DateUtil {
 
         if (dateTimeString == null || dateTimeString.isBlank() || pattern == null || pattern.isBlank()) {
             if (isThrowException) {
-                throw new S2RuntimeException("Date-time string and pattern must not be blank");
+                throw blankInput(pattern);
             } else {
                 if (logger.isDebugEnabled()) {
                     if (S2Util.isKorean()) {

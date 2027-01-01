@@ -64,7 +64,7 @@ Add a single dependency to access all modules (`s2-core`, `s2-validator`, and `s
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2:s2-util:2.3.1'
+    implementation 'io.github.devers2:s2-util:2.4.0'
 }
 ```
 
@@ -74,7 +74,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-util</artifactId>
-    <version>2.3.1</version>
+    <version>2.4.0</version>
 </dependency>
 ```
 
@@ -95,13 +95,13 @@ For minimal footprint, declare only the specific sub-modules your application re
 ```groovy
 dependencies {
     // 1. Validation only
-    implementation 'io.github.devers2:s2-validator:2.3.1'
+    implementation 'io.github.devers2:s2-validator:2.4.0'
 
     // 2. JPA dynamic queries only
-    implementation 'io.github.devers2:s2-jpa:2.3.1'
+    implementation 'io.github.devers2:s2-jpa:2.4.0'
 
     // 3. Core utilities & copier only (lightest)
-    implementation 'io.github.devers2:s2-core:2.3.1'
+    implementation 'io.github.devers2:s2-core:2.4.0'
 }
 ```
 
@@ -556,8 +556,8 @@ Write "이에요/예요" as `{0|이에}요` (한마디 → 한마디예요, 멍�
 
 Exception messages (`getMessage()`) are English so that logs and searches look the same on every server. A failure a
 user may see can also carry a **message key** (`S2MessageKey`); `getLocalizedMessage(locale)` renders it in the
-**request's** language. `S2RuntimeException` and `S2Exception` take a key, and any exception type can implement
-`S2Localizable`.
+**request's** language. `S2RuntimeException` takes a key, and any other exception type (for a checked one, `IOException`
+or similar) can implement `S2Localizable`.
 
 ```java
 throw new S2RuntimeException("File already exists: " + path,          // English, for logs
@@ -569,8 +569,16 @@ ResponseEntity<String> handle(Exception e, Locale locale) {
     return ResponseEntity.badRequest()
             .body(S2Localizable.localizedMessageOrDefault(e, locale)); // no key: a generic message
 }
+
+// Validation failures separately: they have no key, and getMessage() is already the user's text
+@ExceptionHandler(S2ValidationException.class)
+ResponseEntity<String> handle(S2ValidationException e) {
+    return ResponseEntity.badRequest().body(e.getMessage());
+}
 ```
 
+- Without a separate `S2ValidationException` handler the user gets the generic message instead of the validation message.
+  The language of a validation message is fixed when validating, so pass the request locale: `validate(locale)`.
 - Lookup: the application bundle (`S2ResourceBundle.setDefaultBasename`, to override any text), then the key's bundle;
   `_ko_KR`, `_ko`, then the base file. It **never falls back to the server's default locale**, so an English request gets
   English even on a Korean server (unlike `ResourceBundle.getBundle`). Files are read as UTF-8 and cached.
@@ -1139,4 +1147,4 @@ dependencies {
 
 [//]: # 'S2_DEPS_INFO_END'
 
-s2-util Version: 2.3.1 (2026-12-31)
+s2-util Version: 2.4.0 (2027-01-01)

@@ -222,7 +222,7 @@ A **MAX_DEPTH limit (100)** provides a secondary safeguard against unexpectedly 
 
 try {
     ClassA copy = S2Copier.from(deeplyNested).deep().to(ClassA.class);
-} catch (RuntimeException e) {
+} catch (S2RuntimeException e) {
     if (e.getMessage().contains("Maximum deep copy depth exceeded")) {
         // Handle MAX_DEPTH exceeded
         System.out.println("Object nesting too deep");
@@ -500,7 +500,7 @@ for (int i = 0; i < 1000; i++) {
 ### 8-1. "Unable to instantiate target class"
 
 ```
-Error: RuntimeException - Failed to instantiate target class
+Error: S2RuntimeException - Failed to instantiate target class
 
 Cause: The class doesn't have a no-argument constructor
 
@@ -512,7 +512,7 @@ public MyClass() {}
 ### 8-2. "Maximum deep copy depth exceeded"
 
 ```
-Error: RuntimeException - Maximum deep copy depth exceeded (MAX_DEPTH=100)
+Error: S2RuntimeException - Maximum deep copy depth exceeded (MAX_DEPTH=100)
 
 Cause: Object nesting exceeds 100 levels
 

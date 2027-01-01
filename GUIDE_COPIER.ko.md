@@ -217,7 +217,7 @@ assert aCopy.getRef().getRef() == aCopy;
 
 try {
     ClassA copy = S2Copier.from(deeplyNested).deep().to(ClassA.class);
-} catch (RuntimeException e) {
+} catch (S2RuntimeException e) {
     if (e.getMessage().contains("Maximum deep copy depth exceeded")) {
         // MAX_DEPTH 초과 처리
         System.out.println("Object nesting too deep");
@@ -494,7 +494,7 @@ for (int i = 0; i < 1000; i++) {
 ### 8-1. "Unable to instantiate target class"
 
 ```
-Error: RuntimeException - Failed to instantiate target class
+Error: S2RuntimeException - Failed to instantiate target class
 
 원인: no-argument 생성자가 없음
 
@@ -506,7 +506,7 @@ public MyClass() {}
 ### 8-2. "Maximum deep copy depth exceeded"
 
 ```
-Error: RuntimeException - Maximum deep copy depth exceeded (MAX_DEPTH=100)
+Error: S2RuntimeException - Maximum deep copy depth exceeded (MAX_DEPTH=100)
 
 [한국어] 원인: 객체 중첩이 100 레벨 초과
 

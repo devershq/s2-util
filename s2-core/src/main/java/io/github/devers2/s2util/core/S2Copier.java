@@ -41,6 +41,7 @@ import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.devers2.s2util.exception.S2PropertyAccessException;
+import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
 
@@ -568,7 +569,7 @@ public class S2Copier<S> {
      * @param <T>         Target object type | 대상 객체의 타입
      * @param targetClass The target class to instantiate (must have a no-argument constructor) | 인스턴스를 생성할 대상 클래스 (no-argument 생성자 필요)
      * @return A new instance of targetClass populated with copied values | 복사된 값으로 채워진 새 인스턴스
-     * @throws RuntimeException if instantiation fails | 인스턴스 생성 실패 시
+     * @throws S2RuntimeException if instantiation fails | 인스턴스 생성 실패 시
      * @throws io.github.devers2.s2util.exception.S2PropertyAccessException if a source getter throws (exclude such fields with {@link #exclude(String...)}) | 원본 getter 가 예외를 던질 때 ({@link #exclude(String...)} 로 제외 가능)
      */
     public <T> T to(Class<T> targetClass) {
@@ -582,7 +583,7 @@ public class S2Copier<S> {
         try {
             instance = newInstance(targetClass);
         } catch (Exception e) {
-            throw new RuntimeException(
+            throw new S2RuntimeException(
                     "Failed to instantiate target class: " + targetClass.getName() + " (한국어: 대상 클래스 인스턴스 생성 실패)",
                     e);
         }
@@ -1110,10 +1111,10 @@ public class S2Copier<S> {
             constructor.setAccessible(true);
             return constructor.newInstance(args);
         } catch (java.lang.reflect.InvocationTargetException e) {
-            throw new RuntimeException("Record constructor of " + recordClass.getName() + " threw an exception"
+            throw new S2RuntimeException("Record constructor of " + recordClass.getName() + " threw an exception"
                     + " (한국어: 레코드 생성자가 예외를 던짐)", e.getCause());
         } catch (ReflectiveOperationException e) {
-            throw new RuntimeException("Failed to instantiate record " + recordClass.getName()
+            throw new S2RuntimeException("Failed to instantiate record " + recordClass.getName()
                     + " (한국어: 레코드 인스턴스 생성 실패)", e);
         }
     }
@@ -1131,7 +1132,7 @@ public class S2Copier<S> {
     }
 
     /** 깊은 복사 깊이 초과 — 필드 단위 오류처럼 건너뛰지 않고 호출자에게 알린다(가이드 3-5) */
-    private static final class DepthExceededException extends io.github.devers2.s2util.exception.S2RuntimeException {
+    private static final class DepthExceededException extends S2RuntimeException {
         private static final long serialVersionUID = 1L;
 
         DepthExceededException(String message) {

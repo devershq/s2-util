@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.annotation.Retention;
@@ -24,6 +25,7 @@ import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
 import io.github.devers2.s2util.log.S2LoggerFactory;
@@ -343,6 +345,36 @@ class S2CopierTest {
         var e = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
                 () -> S2Copier.from(head).deep().to(Node.class));
         assertTrue(e.getMessage().contains("Maximum deep copy depth exceeded"), e.getMessage());
+    }
+
+    @Test
+    void instantiationFailureIsReportedLikeCreateInstance() {
+        // 같은 실패를 S2Util.createInstance 는 S2RuntimeException 으로 알린다 — 한쪽만 RuntimeException 이면 함께 잡을 수 없다
+        for (var type : List.of(NoDefaultConstructor.class, ThrowingConstructor.class, ThrowingRecord.class)) {
+            var e = assertThrows(S2RuntimeException.class, () -> S2Copier.from(new PersonSource()).to(type));
+            assertTrue(e.getMessage().contains(type.getName()), e.getMessage());
+            assertTrue(e.getCause() != null, "원인 예외를 남긴다: " + type);
+        }
+        assertThrows(S2RuntimeException.class, () -> S2Util.createInstance(ThrowingConstructor.class));
+    }
+
+    public static class NoDefaultConstructor {
+        public NoDefaultConstructor(String name) {
+        }
+    }
+
+    public static class ThrowingConstructor {
+        public ThrowingConstructor() {
+            throw new IllegalStateException("constructor");
+        }
+    }
+
+    public record ThrowingRecord(String name) {
+        public ThrowingRecord {
+            if (name != null) {
+                throw new IllegalStateException("record");
+            }
+        }
     }
 
     public static class Node {

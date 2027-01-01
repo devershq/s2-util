@@ -14,8 +14,6 @@ import java.time.format.DateTimeParseException;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.devers2.s2util.exception.S2RuntimeException;
-
 /**
  * 다른 시험이 다루지 않던 S2DateUtil 공개 메서드의 현재 동작을 고정한다.
  */
@@ -55,9 +53,34 @@ class S2DateUtilTest {
                 S2DateUtil.parseToOffsetDateTime("2025-10-12T10:00:00+09:00", "yyyy-MM-dd'T'HH:mm:ssXXX"));
         assertThrows(DateTimeParseException.class,
                 () -> S2DateUtil.parseToOffsetDateTime("2025-10-12T10:00:00", "yyyy-MM-dd'T'HH:mm:ssXXX"));
-        assertThrows(S2RuntimeException.class, () -> S2DateUtil.parseToOffsetDateTime("", "yyyy"));
         assertNull(S2DateUtil.parseToOffsetDateTime("2025-10-12T10:00:00", "yyyy-MM-dd'T'HH:mm:ssXXX", false));
         assertNull(S2DateUtil.parseToOffsetDateTime(null, "yyyy", false));
+    }
+
+    @Test
+    void blankInputIsReportedLikeInvalidInput() {
+        // 빈 값만 다른 예외면 Javadoc 대로 DateTimeParseException·IllegalArgumentException 을 잡는 코드가 놓친다
+        for (String blank : new String[] { null, "", "  " }) {
+            assertThrows(DateTimeParseException.class, () -> S2DateUtil.parseToLocalDate(blank, "yyyy-MM-dd"));
+            assertThrows(DateTimeParseException.class, () -> S2DateUtil.parseToLocalDateTime(blank, "yyyy-MM-dd HH:mm"));
+            assertThrows(DateTimeParseException.class, () -> S2DateUtil.parseToOffsetDateTime(blank, "yyyy-MM-dd'T'HH:mm:ssXXX"));
+            assertThrows(DateTimeParseException.class, () -> S2DateUtil.compareDates(blank, "2025-10-12", "yyyy-MM-dd"));
+            assertThrows(DateTimeParseException.class, () -> S2DateUtil.compareDates("2025-10-12", blank, "yyyy-MM-dd"));
+            assertThrows(DateTimeParseException.class, () -> S2DateUtil.compareDates(blank, "yyyy-MM-dd", LocalDateTime.now()));
+
+            assertThrows(IllegalArgumentException.class, () -> S2DateUtil.parseToLocalDate("2025-10-12", blank));
+            assertThrows(IllegalArgumentException.class, () -> S2DateUtil.parseToLocalDateTime("2025-10-12 10:00", blank));
+            assertThrows(IllegalArgumentException.class, () -> S2DateUtil.parseToOffsetDateTime("2025-10-12T10:00:00+09:00", blank));
+            assertThrows(IllegalArgumentException.class, () -> S2DateUtil.compareDates("2025-10-12", "2025-10-12", blank));
+            assertThrows(IllegalArgumentException.class, () -> S2DateUtil.compareDates("2025-10-12", blank, LocalDateTime.now()));
+
+            // 예외를 받지 않겠다고 하면 빈 값도 null
+            assertNull(S2DateUtil.parseToLocalDate(blank, "yyyy-MM-dd", false));
+            assertNull(S2DateUtil.parseToLocalDateTime("2025-10-12 10:00", blank, false));
+            assertNull(S2DateUtil.parseToOffsetDateTime(blank, blank, false));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> S2DateUtil.compareDates("2025-10-12", "yyyy-MM-dd", (LocalDateTime) null));
     }
 
     @Test

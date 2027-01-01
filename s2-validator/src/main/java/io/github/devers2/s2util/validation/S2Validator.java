@@ -34,7 +34,6 @@ import java.util.function.Predicate;
 
 import io.github.devers2.s2util.core.S2Util;
 import io.github.devers2.s2util.json.S2JsonUtil;
-import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2util.message.S2ResourceBundle;
 import io.github.devers2.s2util.validation.S2Field.S2CustomRule;
 import com.google.errorprone.annotations.CheckReturnValue;
@@ -154,7 +153,7 @@ public class S2Validator<T> {
     private volatile List<S2Field<T>> fields = new ArrayList<>();
     /** Whether {@code build()} has been called; the validator can no longer be changed */
     private volatile boolean built;
-    /** Whether to throw {@link S2RuntimeException} immediately on first failure */
+    /** Whether to throw {@link S2ValidationException} immediately on first failure */
     private boolean failFastWithException = true;
 
     private S2Validator() {
@@ -214,8 +213,8 @@ public class S2Validator<T> {
      *     S2Validator.of(userData)
      *         .field("userId", "아이디").rule(S2RuleType.REQUIRED)
      *         .field("email", "이메일").rule(S2RuleType.EMAIL)
-     *         .validate();  // Throws S2RuntimeException if validation fails
-     * } catch (S2RuntimeException e) {
+     *         .validate();  // Throws S2ValidationException if validation fails
+     * } catch (S2ValidationException e) {
      *     System.err.println("검증 실패: " + e.getMessage());
      * }
      *
@@ -396,7 +395,7 @@ public class S2Validator<T> {
     /**
      * [단일 값 검증 모드 - 예외 발생]
      * <p>
-     * 객체나 Map이 아닌 단일 값을 검증하며, 실패 시 지정된 라벨을 사용하여 S2RuntimeException을 던진다.
+     * 객체나 Map이 아닌 단일 값을 검증하며, 실패 시 지정된 라벨을 사용하여 S2ValidationException을 던진다.
      * 라벨이 있으므로 에러 메시지 커스터마이징(ko/en)이 가능하다.
      * </p>
      * <br>

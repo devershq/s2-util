@@ -4,11 +4,21 @@
 
 All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-validator-plugin` are recorded here.
 
-## [2.3.1] - Unreleased
+## [2.4.0] - Unreleased
+
+### Changed
+
+- **`S2DateUtil` reports a blank date or pattern with the same exceptions as an invalid one.** `parseToLocalDate`, `parseToLocalDateTime`, `parseToOffsetDateTime` and `compareDates` throw `DateTimeParseException` for a blank date, and `IllegalArgumentException` for a blank pattern or a `null` reference date of `compareDates`. Previously all of these were `S2RuntimeException`, so code that catches `DateTimeParseException` as documented missed only blank values. With `isThrowException` set to `false` the result is still `null`.
+- `S2Copier.to(Class)` throws `S2RuntimeException`, a subtype of the previous `RuntimeException`, when it cannot create the target object or record (same as `S2Util.createInstance`). Code that catches `RuntimeException` keeps working.
+
+### Removed
+
+- **The checked exception `S2Exception`**: the library never threw it. Use `S2RuntimeException`, or, when you need a checked exception, extend `IOException` or similar and implement `S2Localizable`. For `S2Exception.getStackTrace(e, bytes)`, cut the text written by `e.printStackTrace(new PrintWriter(stringWriter))` with `S2StringUtil.substringByBytes(text, 0, bytes)`.
 
 ### Fixed
 
 - **Error Prone no longer reports `CheckReturnValue` for `S2Validator.of(target)…validate()`** when the result is not used. This call throws on failure (or passes the errors to the handler), so ignoring the result is correct. The same applies to `check(value, label)…validate()`. A chain that never calls `validate()` and `check(value)…validate()`, which only returns `false`, are still reported. With `of(target, false)` nothing is thrown, so always check the result. Runtime behavior is unchanged.
+- Docs (manual 4-3): the example handler for user-facing exception messages now has a separate handler for `S2ValidationException`. With the previous example alone, users got the generic message instead of the validation message.
 
 ## [2.3.0] - 2026-12-31
 
