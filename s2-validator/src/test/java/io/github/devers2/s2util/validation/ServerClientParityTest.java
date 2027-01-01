@@ -303,6 +303,8 @@ public class ServerClientParityTest {
                 Arguments.of("TEL_NO: 하이픈 없이 0311234567 → 성공", S2RuleType.TEL_NO, null, "0311234567", true),
                 Arguments.of("TEL_NO: 지역번호 064-123-4567 → 성공", S2RuleType.TEL_NO, null, "064-123-4567", true),
                 Arguments.of("TEL_NO: 휴대폰 01012345678 → 성공", S2RuleType.TEL_NO, null, "01012345678", true),
+                Arguments.of("TEL_NO: 한 자리 빠진 휴대폰 0101234567 → 실패", S2RuleType.TEL_NO, null, "0101234567", false),
+                Arguments.of("TEL_NO: 하이픈 없이 10자리 0111234567 → 성공", S2RuleType.TEL_NO, null, "0111234567", true),
                 Arguments.of("TEL_NO: 인터넷전화 070-1234-5678 → 성공", S2RuleType.TEL_NO, null, "070-1234-5678", true),
                 Arguments.of("TEL_NO: 안심번호 0507-1234-5678 → 성공", S2RuleType.TEL_NO, null, "0507-1234-5678", true),
                 Arguments.of("TEL_NO: 하이픈 없이 050712345678 → 성공", S2RuleType.TEL_NO, null, "050712345678", true),

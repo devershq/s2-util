@@ -144,7 +144,8 @@ public enum S2RuleType {
      * Korean phone number ({0}: field label), with hyphens or digits only.
      * <ul>
      * <li>Area codes (02, 031~033, 041~044, 051~055, 061~064), mobile (01X) and service numbers (030, 050, 060, 070, 080)
-     * followed by 7 or 8 digits: {@code 02-123-4567}, {@code 0212345678}</li>
+     * followed by 7 or 8 digits: {@code 02-123-4567}, {@code 0212345678}. Digits starting with 010 must be 11 long, as in
+     * {@link #MPHONE_NO}</li>
      * <li>030X and 050X numbers: {@code 0507-1234-5678}</li>
      * <li>Nationwide numbers (15XX, 16XX, 18XX): {@code 1588-1234}</li>
      * </ul>
@@ -157,14 +158,15 @@ public enum S2RuleType {
      * 전화번호 형식 체크 ({0}: 필드설명). 하이픈을 넣은 번호와 숫자만 적은 번호를 받습니다.
      * <ul>
      * <li>지역번호(02, 031~033, 041~044, 051~055, 061~064)·휴대폰(01X)·서비스 번호(030, 050, 060, 070, 080) 뒤에 7~8자리:
-     * {@code 02-123-4567}, {@code 0212345678}</li>
+     * {@code 02-123-4567}, {@code 0212345678}. 숫자만 적은 010 번호는 {@link #MPHONE_NO} 처럼 11자리여야 합니다</li>
      * <li>030X·050X 번호: {@code 0507-1234-5678}</li>
      * <li>전국 대표번호(15XX, 16XX, 18XX): {@code 1588-1234}</li>
      * </ul>
      * 없는 지역번호({@code 099-999-9999}), 특수번호({@code 114}), 14로 시작하는 6자리 번호는 거부합니다.
      */
     TEL_NO("valid.err.telno", "{0|은} 전화번호 형식이 올바르지 않습니다.", "Invalid phone number format for {0}.",
-            "^(?:(?:02|0(?:3[1-3]|4[1-4]|5[1-5]|6[1-4])|01[0-25-9]|0[35678]0|0[35]0\\d)(?:-\\d{3,4}-\\d{4}|\\d{7,8})|1[568]\\d{2}-?\\d{4})$"),
+            "^(?:010(?:-\\d{3,4}-\\d{4}|\\d{8})|(?:02|0(?:3[1-3]|4[1-4]|5[1-5]|6[1-4])|01[125-9]|0[35678]0|0[35]0\\d)"
+                    + "(?:-\\d{3,4}-\\d{4}|\\d{7,8})|1[568]\\d{2}-?\\d{4})$"),
 
     /** 국제 전화번호 형식 체크 - E.164 표준 기반, 숫자 사이에 공백이나 하이픈 하나를 넣을 수 있음 ({0}: 필드설명) */
     INTERNATIONAL_TEL_NO("valid.err.intltelno", "{0|은} 전화번호 형식이 올바르지 않습니다.",

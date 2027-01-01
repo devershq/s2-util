@@ -430,7 +430,7 @@ S2Validator.check(order.isPayable(), "Order")
         .en("Password must include uppercase, lowercase, numbers, and special characters.");
     ```
 - **`MPHONE_NO` (mobile) / `TEL_NO` (phone number)**:
-  - Accept numbers with hyphens (`010-1234-5678`, `02-123-4567`) and digits only (`01012345678`, `021234567`). A value that passed may have hyphens or not, so store the numbers in one form.
+  - Accept numbers with hyphens (`010-1234-5678`, `02-123-4567`) and digits only (`01012345678`, `021234567`). Digits starting with 010 must be 11 long. A value that passed may have hyphens or not, so store the numbers in one form.
     To require hyphens use `REGEX`: `.rule(S2RuleType.REGEX, "^01[016789]-\\d{3,4}-\\d{4}$")`.
   - `TEL_NO` accepts the area codes in use (02, 031-033, 041-044, 051-055, 061-064), mobile numbers, service numbers (030, 050, 060, 070, 080 and `0507-1234-5678`) and nationwide numbers (`1588-1234`). It rejects area codes that do not exist (`099-…`) and special numbers such as `114`.
 - **`PASSWORD_ANSWR` (password recovery answer)**: 10 to 80 characters of Korean or English letters, digits and spaces. To accept shorter answers use `REGEX` or `MIN_LENGTH`.
