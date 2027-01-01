@@ -415,10 +415,12 @@ S2Validator.check(order.isPayable(), "주문")
   - 서버의 필드가 문자열이면 `"1,000"` 은 숫자가 아니어서 거부합니다. 브라우저에서도 쉼표를 막으려면 `NUMBER` 를 함께 쓰십시오.
 - **`DATE` (날짜 형식)**:
   - `yyyyMMdd`·`yyyy-MM-dd`·`yyyy.MM.dd` 와 `<input type="datetime-local">` 이 보내는 값(`2026-01-02T10:30`)을 받고, 달력에 없는 날(`2026-02-30`)은 거부합니다.
-- **`DATE_AFTER` / `DATE_BEFORE` (날짜 비교)**:
-  - `LocalDate`·`LocalDateTime`·`ZonedDateTime`·`OffsetDateTime`·`Instant`·`java.util.Date`·`java.sql.Date`·`Timestamp`와 문자열을 서로 섞어 비교할 수 있습니다. 시간이 없는 날짜는 그날 0시, 시간대가 있는 값은 시스템 시간대 기준입니다.
-  - 문자열은 `yyyyMMdd`(`-`·`.` 구분자 선택)와 선택적 시간(`T` 또는 공백 뒤 `HH:mm[:ss]`)을 받으므로 `<input type="datetime-local">` 값도 비교됩니다.
-  - 어느 한쪽이 날짜로 읽히지 않으면 비교하지 않고 통과합니다(서버·브라우저 동일). 형식 검사는 `DATE` 규칙을 함께 쓰십시오.
+- **`DATE_AFTER` / `DATE_BEFORE` (날짜·시각 비교)**:
+  - `LocalDate`·`LocalDateTime`·`ZonedDateTime`·`OffsetDateTime`·`Instant`·`java.util.Date`·`java.sql.Date`·`Timestamp`·`Calendar`·`YearMonth`·`Year`와 문자열을 서로 섞어 비교할 수 있습니다. 시간이 없는 날짜는 그날 0시, 년월은 그 달 1일, 연도는 그해 1월 1일, 시간대가 있는 값은 시스템 시간대 기준입니다.
+  - 문자열은 `yyyyMMdd`(`-`·`.` 구분자 선택)와 선택적 시간(`T` 또는 공백 뒤 `HH:mm[:ss]`)을 받으므로 `<input type="datetime-local">` 값도 비교됩니다. 년월(`2026-01`), 연도(`2026`), 시간대가 붙은 일시(`2026-01-02T00:00:00Z`, `…+09:00`)도 읽습니다.
+  - 시각(`LocalTime`·`java.sql.Time`·`<input type="time">` 의 `10:30`)은 시각끼리만 비교합니다. 날짜를 모르므로 자정을 넘기는 시간(`22:00`~`06:00`)은 끝이 더 이른 것으로 봅니다.
+  - 어느 한쪽을 읽지 못하거나 시각과 날짜를 섞으면 비교하지 않고 통과합니다(서버·브라우저 동일). 타입이 맞지 않는 등 선언이 잘못된 것으로 보이면 서버 로그와 브라우저 콘솔에 한 번 알립니다.
+  - 형식 검사는 `DATE` 규칙을 함께 쓰십시오. `DATE` 는 날짜와 일시만 받으므로, 문자열로 받는 시각·년월은 `REGEX` 로 검사하십시오.
 - **`PASSWORD` (현대적 표준 보안 준수)**:
   - 영문자(`a-zA-Z`), 숫자(`0-9`), 32종 특수문자(`!@#$%^&*()_+-=[]{};':"\|,.<>/?~```)의 **3종 조합 필수**.
   - 길이: **8자 ~ 64자** (KISA 및 최신 보안 가이드라인 준수).

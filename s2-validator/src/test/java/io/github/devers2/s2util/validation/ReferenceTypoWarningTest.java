@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -34,6 +36,7 @@ public class ReferenceTypoWarningTest {
             List.of(new Row(null, 1, LocalDate.of(2027, 1, 2), null)), new Address("서울"));
 
     private final List<String> warnings = new CopyOnWriteArrayList<>();
+    private final List<String> details = new CopyOnWriteArrayList<>();
     private Object originalFactory;
 
     @BeforeEach
@@ -54,6 +57,7 @@ public class ReferenceTypoWarningTest {
                     public void log(String level, String message, Object[] args) {
                         if ("WARN".equals(level) && (name.endsWith("S2PropertyCheck") || name.endsWith("S2Rule"))) {
                             warnings.add(String.valueOf(args[0]));
+                            details.add(Arrays.toString(args));
                         }
                     }
 
@@ -138,6 +142,41 @@ public class ReferenceTypoWarningTest {
         assertEquals(List.of("NESTED"), warnings);
         warnings.clear();
         S2Validator.fromJson(validator.getRulesJson());
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    public record Shift(LocalDate day, LocalTime since, LocalTime until, Boolean night, String from, String to) {
+    }
+
+    @Test
+    @DisplayName("날짜 비교가 선언 때문에 아무것도 비교하지 못하면 한 번 알린다. 값은 로그에 남기지 않는다")
+    void dateRuleThatComparesNothing() {
+        Shift shift = new Shift(LocalDate.of(2026, 1, 2), LocalTime.of(9, 0), LocalTime.of(18, 0), true, "2026-01-01", "01/02/2026");
+        validateTwice(S2Validator.<Shift>builder()
+                .field("since", "시작 시각").rule(S2RuleType.DATE_AFTER, "day")
+                .field("night", "야간").rule(S2RuleType.DATE_BEFORE, "day")
+                .field("day", "날짜").rule(S2RuleType.DATE_AFTER, "night")
+                .field("to", "끝").rule(S2RuleType.DATE_AFTER, "from")
+                .build(), shift);
+        assertEquals(List.of("since", "night", "day", "to"), warnings);
+        assertEquals("[since, DATE_AFTER, day, LocalTime, LocalDate]", details.get(0));
+        assertTrue(details.stream().noneMatch(each -> each.contains("01/02/2026") || each.contains("2026-01")), details.toString());
+    }
+
+    public record Stay(String from, String to, LocalTime since, LocalTime until) {
+    }
+
+    @Test
+    @DisplayName("선언이 맞으면 알리지 않는다: 비교했거나, 잘못 적은 글자를 DATE 가 알리거나, 비교 대상만 잘못 적었을 때")
+    void dateRuleThatIsDeclaredRight() {
+        S2Validator<Stay> validator = S2Validator.<Stay>builder()
+                .field("to", "끝").rule(S2RuleType.DATE).rule(S2RuleType.DATE_AFTER, "from")
+                .field("until", "종료 시각").rule(S2RuleType.DATE_AFTER, "since")
+                .build();
+        for (Stay stay : List.of(new Stay("2026-01-01", "2026-01-02", LocalTime.of(9, 0), LocalTime.of(8, 0)),
+                new Stay("2026-01-01", "01/02/2026", null, null), new Stay("01/01/2026", "2026-01-02", null, LocalTime.NOON))) {
+            validateTwice(validator, stay);
+        }
         assertTrue(warnings.isEmpty(), warnings.toString());
     }
 

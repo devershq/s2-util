@@ -25,12 +25,17 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.Year;
+import java.time.YearMonth;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.temporal.Temporal;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.Calendar;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -136,6 +141,9 @@ public class S2Rule implements S2RuleMessageStep {
     /** 이 규칙이 든 검증기(필드에 넣을 때 정해짐) — build() 뒤에는 규칙 객체를 꺼내도 바꿀 수 없게 한다 */
     S2Validator<?> owner;
 
+    /** The field this rule belongs to, or null if the rule was created on its own | 이 규칙이 든 필드(따로 만든 규칙이면 null) */
+    S2Field<?> field;
+
     /**
      * Constructs a new rule with the specified type.
      *
@@ -200,7 +208,7 @@ public class S2Rule implements S2RuleMessageStep {
         }
         // 기준값은 비교할 필드의 이름이다. 날짜를 주면 그런 이름의 필드가 없어 조용히 통과한다
         if ((ruleType == S2RuleType.DATE_AFTER || ruleType == S2RuleType.DATE_BEFORE)
-                && (checkValue instanceof Temporal || toComparableDateTime(checkValue) != null)) {
+                && (checkValue instanceof Temporal || momentOf(checkValue) != null)) {
             throw new IllegalArgumentException("[S2Rule] " + ruleType + " requires the name of the field to compare with, but was a date: "
                     + checkValue);
         }
@@ -454,8 +462,8 @@ public class S2Rule implements S2RuleMessageStep {
                     // Instant 는 연도 필드가 없지만 날짜가 정해지는 시각이므로 유효(DATE_AFTER·DATE_BEFORE 와 같음)
                     yield temporal instanceof Instant || temporal.isSupported(java.time.temporal.ChronoField.YEAR);
                 }
-                if (value instanceof java.util.Date) {
-                    // java.util.Date / java.sql.Date: 이미 유효한 날짜 객체
+                if (value instanceof java.util.Date || value instanceof Calendar) {
+                    // java.util.Date / java.sql.Date / Calendar: 이미 유효한 날짜 객체
                     yield true;
                 }
 
@@ -467,30 +475,24 @@ public class S2Rule implements S2RuleMessageStep {
 
                 yield false;
             }
-            case DATE_AFTER -> {
+            case DATE_AFTER, DATE_BEFORE -> {
                 Object targetValue = resolveTargetValue(target, checkValue, outerTargets);
                 if (S2Util.isEmpty(targetValue))
                     yield true; // 타겟 empty 시 무시 (optional 의미)
 
                 // 타입이 달라도 비교되도록 양쪽을 LocalDateTime 으로 바꿈. 날짜로 볼 수 없으면 형식 검사(DATE)에 맡기고 통과
-                LocalDateTime dateTime1 = toComparableDateTime(value);
-                LocalDateTime dateTime2 = toComparableDateTime(targetValue);
-                if (dateTime1 == null || dateTime2 == null) {
+                Moment moment = momentOf(value);
+                Moment targetMoment = momentOf(targetValue);
+                if (moment == null || targetMoment == null || moment.timeOnly() != targetMoment.timeOnly()) {
+                    boolean misdeclared = moment == null ? !isText(value) || !isFormatChecked()
+                            : targetMoment != null || !isText(targetValue);
+                    if (misdeclared) {
+                        S2PropertyCheck.warnNotCompared(this, target, value, targetValue);
+                    }
                     yield true;
                 }
-                yield !dateTime1.isBefore(dateTime2);
-            }
-            case DATE_BEFORE -> {
-                Object targetValue = resolveTargetValue(target, checkValue, outerTargets);
-                if (S2Util.isEmpty(targetValue))
-                    yield true;
-
-                LocalDateTime dateTime1 = toComparableDateTime(value);
-                LocalDateTime dateTime2 = toComparableDateTime(targetValue);
-                if (dateTime1 == null || dateTime2 == null) {
-                    yield true;
-                }
-                yield !dateTime1.isAfter(dateTime2);
+                int order = moment.at().compareTo(targetMoment.at());
+                yield ruleType == S2RuleType.DATE_AFTER ? order >= 0 : order <= 0;
             }
             case EQUALS_FIELD -> {
                 Object targetValue = resolveTargetValue(target, checkValue, outerTargets);
@@ -824,7 +826,10 @@ public class S2Rule implements S2RuleMessageStep {
         if (value instanceof java.util.Date date) {
             return LocalDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault());
         }
-        if (value instanceof String || value instanceof Number) {
+        if (value instanceof Calendar calendar) {
+            return LocalDateTime.ofInstant(calendar.toInstant(), ZoneId.systemDefault());
+        }
+        if (isText(value)) {
             Matcher m = DATE_TIME_TEXT.matcher(S2Whitespace.trim(textOf(value)));
             if (!m.matches()) {
                 return null;
@@ -840,6 +845,78 @@ public class S2Rule implements S2RuleMessageStep {
             }
         }
         return null;
+    }
+
+    /** 브라우저에서 글자로 보이는 값인지(숫자 타입으로 받은 20250101 도 글자로 읽는다) */
+    private static boolean isText(Object value) {
+        return value instanceof String || value instanceof Number;
+    }
+
+    /** DATE_AFTER·DATE_BEFORE 가 비교하는 때. 날짜가 없는 시각({@code timeOnly})은 시각끼리만 비교한다 */
+    private record Moment(LocalDateTime at, boolean timeOnly) {}
+
+    /** 날짜가 없는 시각에 붙이는 날 */
+    private static final LocalDate ANY_DAY = LocalDate.of(2000, 1, 1);
+
+    /** 년월(2026-01)·연도(2026) 글자. 구분자 없는 여섯 자리는 yyMMdd 와 구별할 수 없어 읽지 않는다 */
+    private static final Pattern MONTH_OR_YEAR_TEXT = Pattern.compile("\\d{4}([-.]\\d{2})?");
+
+    /** 시간대가 붙은 일시 글자(2026-01-02T00:00:00Z). 앞부분의 형식은 {@link #toComparableDateTime} 이 본다 */
+    private static final Pattern ZONED_TEXT = Pattern.compile("([-.\\d]+[T ][\\d:.]+)(Z|[+-]\\d{2}:?\\d{2})");
+
+    /**
+     * Reads a value for DATE_AFTER/DATE_BEFORE, or returns null. On top of what {@link #toComparableDateTime} reads: a
+     * time of day, a month (its first day), a year (January 1) and date-time text with a time zone. They are kept apart
+     * because the DATE rule must not accept them as text. Same as the client ({@code momentOf}).
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * DATE_AFTER/DATE_BEFORE 가 비교할 값을 읽습니다(읽을 수 없으면 null). {@link #toComparableDateTime} 이 읽는 것에 더해 시각,
+     * 년월(그 달 1일), 연도(그해 1월 1일), 시간대가 붙은 일시 글자를 읽습니다. DATE 규칙이 이런 글자를 받으면 안 되므로 따로 둡니다.
+     * 클라이언트({@code momentOf})와 같습니다.
+     */
+    private static Moment momentOf(Object value) {
+        if (value instanceof LocalTime time) {
+            return new Moment(time.atDate(ANY_DAY), true);
+        }
+        if (value instanceof java.sql.Time time) {
+            return new Moment(time.toLocalTime().atDate(ANY_DAY), true);
+        }
+        LocalDateTime dateTime;
+        if (value instanceof YearMonth month) {
+            dateTime = month.atDay(1).atStartOfDay();
+        } else if (value instanceof Year year) {
+            dateTime = year.atDay(1).atStartOfDay();
+        } else {
+            dateTime = toComparableDateTime(value);
+        }
+        if (dateTime != null || !isText(value)) {
+            return dateTime != null ? new Moment(dateTime, false) : null;
+        }
+
+        String text = S2Whitespace.trim(textOf(value));
+        if (MONTH_OR_YEAR_TEXT.matcher(text).matches()) {
+            dateTime = toComparableDateTime(text + (text.length() == 4 ? "-01-01" : "-01"));
+            return dateTime != null ? new Moment(dateTime, false) : null;
+        }
+        Matcher zoned = ZONED_TEXT.matcher(text);
+        if (zoned.matches()) {
+            dateTime = toComparableDateTime(zoned.group(1));
+            try {
+                return dateTime == null ? null
+                        : new Moment(toComparableDateTime(dateTime.atOffset(ZoneOffset.of(zoned.group(2)))), false);
+            } catch (DateTimeException e) {
+                return null; // 없는 시간대(+19:00)
+            }
+        }
+        dateTime = toComparableDateTime(ANY_DAY + "T" + text);
+        return dateTime != null ? new Moment(dateTime, true) : null;
+    }
+
+    /** 같은 필드의 DATE 규칙이 잘못 적힌 글자를 오류로 알리는지 */
+    private boolean isFormatChecked() {
+        return field != null && field.getRules().stream().anyMatch(rule -> rule.getRuleType() == S2RuleType.DATE);
     }
 
     /**

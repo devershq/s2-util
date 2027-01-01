@@ -1413,7 +1413,7 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
         const absent = field.value === null || field.value === undefined;
         const parts = absent && PRESENCE_OR_SIZE_RULES.has(check.type) ? field.parts || rowIndices(name) : NO_ROWS;
         if (!field.present && parts.size === 0) return;
-        if (!validateCheck(parts.size > 0 ? Array.from(parts) : field.value, check, formData, prefix, name)) {
+        if (!validateCheck(parts.size > 0 ? Array.from(parts) : field.value, check, formData, prefix, name, checks)) {
           (errors[name] = errors[name] || []).push(check.message);
         }
       });
@@ -2089,9 +2089,10 @@ const lookupTargetFieldValue = (targetKey, formData, prefix = '', currentFieldNa
  * @param {Object} formData - Complete form data map | 전체 폼 데이터 맵
  * @param {string} prefix - Field name prefix (for nested paths) | 필드명 접두사 (중첩 경로용)
  * @param {string} [fieldName] - Full field name, used only for the "unsupported rule type" diagnostic log | 전체 필드명, "미지원 규칙 타입" 진단 로그에만 사용
+ * @param {Array} [fieldRules] - All rules of the field, used only for diagnostic logs | 그 필드의 모든 규칙, 진단 로그에만 사용
  * @returns {boolean} Validity status | 유효 여부
  */
-const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
+const validateCheck = (value, rule, formData, prefix = '', fieldName = '', fieldRules = []) => {
   // Trim string values before judging, matching the server (S2Rule.trimIfString). | 서버(S2Rule.trimIfString)와 같도록 판정 전 문자열 값의 앞뒤 공백 제거
   // 상한 규칙(LENGTH·MAX_LENGTH·MAX_BYTE)은 서버와 같이 전송될 원래 값으로 판정
   const rawValue = value;
@@ -2228,22 +2229,19 @@ const validateCheck = (value, rule, formData, prefix = '', fieldName = '') => {
       return validateJumin(String(value), isChecksumEnabled(rule.value));
     case 'DATE':
       return validateDate(value); // 문자열/날짜 객체 지원
-    case 'DATE_AFTER': {
-      const afterRaw = getTargetFieldValue(rule.value, formData, prefix, fieldName);
-      if (!afterRaw) return true;
-      const date1 = parseDate(value);
-      const date2 = parseDate(afterRaw);
-      // 날짜로 볼 수 없으면 서버와 같이 형식 검사(DATE)에 맡기고 통과
-      if (!date1 || !date2) return true;
-      return date1 >= date2;
-    }
+    case 'DATE_AFTER':
     case 'DATE_BEFORE': {
-      const beforeRaw = getTargetFieldValue(rule.value, formData, prefix, fieldName);
-      if (!beforeRaw) return true;
-      const date3 = parseDate(value);
-      const date4 = parseDate(beforeRaw);
-      if (!date3 || !date4) return true;
-      return date3 <= date4;
+      const targetRaw = getTargetFieldValue(rule.value, formData, prefix, fieldName);
+      if (!targetRaw) return true;
+      const moment = momentOf(value);
+      const target = momentOf(targetRaw);
+      // 날짜로 볼 수 없으면 서버와 같이 형식 검사(DATE)에 맡기고 통과
+      if (!moment || !target || moment.timeOnly !== target.timeOnly) {
+        // 비교 대상만 잘못 적힌 글자이거나, 잘못 적힌 글자를 DATE 가 오류로 알리면 선언은 맞다
+        if (moment ? target : !fieldRules.some((each) => each.type === 'DATE')) warnNotCompared(rule, fieldName);
+        return true;
+      }
+      return rule.type === 'DATE_AFTER' ? moment.at >= target.at : moment.at <= target.at;
     }
     case 'EQUALS_FIELD': {
       const eqValue = getTargetFieldValue(rule.value, formData, prefix, fieldName);
@@ -2592,6 +2590,59 @@ const parseDate = (value) => {
 
 // 날짜·일시 문자열: yyyyMMdd(구분자 '-'/'.' 와 일 뒤의 점 선택) + 선택적 (T|공백)HH:mm[:ss[.소수]] — 서버 S2Rule.DATE_TIME_TEXT 와 같음
 const DATE_TIME_TEXT = /^(\d{4})[-.]?(\d{2})[-.]?(\d{2})\.?(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?)?$/;
+
+// 년월(2026-01)·연도(2026) 글자와 시간대가 붙은 일시 글자(2026-01-02T00:00:00Z) — 서버 S2Rule 의 같은 이름과 같음
+const MONTH_OR_YEAR_TEXT = /^\d{4}([-.]\d{2})?$/;
+const ZONED_TEXT = /^([-.\d]+[T ][\d:.]+)(?:Z|([+-])(\d{2}):?(\d{2}))$/;
+
+/**
+ * Reads a value for DATE_AFTER/DATE_BEFORE, the same way as the server (S2Rule.momentOf). On top of what
+ * <code>parseDate</code> reads: a time of day, a month (its first day), a year (January 1) and date-time text with a time
+ * zone. They are kept apart because the DATE rule must not accept them.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * DATE_AFTER/DATE_BEFORE 가 비교할 값을 서버(S2Rule.momentOf)와 같이 읽습니다. <code>parseDate</code> 가 읽는 것에 더해 시각, 년월(그 달
+ * 1일), 연도(그해 1월 1일), 시간대가 붙은 일시 글자를 읽습니다. DATE 규칙이 이런 글자를 받으면 안 되므로 따로 둡니다.
+ *
+ * @function momentOf
+ * @param {string|number|Date} value - Value to read | 읽을 값
+ * @returns {{at: Date, timeOnly: boolean}|null} The moment (<code>timeOnly</code>: a time without a date), or null |
+ *   비교할 때(<code>timeOnly</code>: 날짜가 없는 시각), 읽을 수 없으면 null
+ */
+const momentOf = (value) => {
+  const moment = (at, timeOnly = false) => (at ? { at, timeOnly } : null);
+  const date = parseDate(value);
+  if (date || (typeof value !== 'string' && typeof value !== 'number')) return moment(date);
+
+  const text = String(value).trim();
+  if (MONTH_OR_YEAR_TEXT.test(text)) return moment(parseDate(text + (text.length === 4 ? '-01-01' : '-01')));
+  const zoned = ZONED_TEXT.exec(text);
+  if (zoned) {
+    const local = parseDate(zoned[1]);
+    const minutes = Number(zoned[3] || 0) * 60 + Number(zoned[4] || 0);
+    if (!local || minutes > 18 * 60 || Number(zoned[4] || 0) > 59) return null; // 없는 시간대(+19:00)
+    return moment(parseDate(new Date(local.getTime() - (zoned[2] === '-' ? -minutes : minutes) * 60000)));
+  }
+  return moment(parseDate(`2000-01-01T${text}`), true);
+};
+
+// 이미 알린, 비교하지 못한 날짜 규칙
+const notCompared = new Set();
+
+/** DATE_AFTER·DATE_BEFORE 가 비교하지 못하고 통과했음을 규칙마다 한 번 알린다(행 번호는 구별하지 않음, 서버 S2PropertyCheck 와 같음) */
+const warnNotCompared = (rule, fieldName) => {
+  const name = fieldName.replace(/\[\d+\]/g, '[]');
+  const key = `${name} ${rule.type} ${rule.value}`;
+  if (notCompared.has(key)) return;
+  notCompared.add(key);
+  console.warn(
+    systemMessage(
+      `[S2Validator] 필드 "${name}" 의 ${rule.type} 규칙이 "${rule.value}" 와 비교하지 못하고 통과시켰습니다. 날짜·일시·년월·연도끼리나 시각끼리만 비교합니다. 글자로 받는 날짜는 DATE 규칙을 함께 달면 형식을 검사합니다.`,
+      `[S2Validator] Field "${name}": ${rule.type} passed without comparing with "${rule.value}". Only dates, date-times, months and years, or two times of day, can be compared. For dates received as text, add the DATE rule to check the format.`
+    )
+  );
+};
 
 /**
  * Shows the first message of each field using the browser's native constraint validation UI.

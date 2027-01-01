@@ -147,6 +147,7 @@ public class S2Field<T> {
         ensureEditable();
         S2Rule rule = new S2Rule(type, value, errorMessageKey);
         rule.owner = validator;
+        rule.field = this;
         this.rules.add(rule);
         this.currentRule = rule; // Update tracking pointer
         return this;

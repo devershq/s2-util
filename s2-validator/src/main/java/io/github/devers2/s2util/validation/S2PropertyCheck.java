@@ -54,6 +54,9 @@ final class S2PropertyCheck {
     /** 클래스별로 이미 확인한, 조건·비교 대상으로 적은 필드명 */
     private static final ClassValue<Set<String>> CHECKED_REFERENCES = namesByClass();
 
+    /** 클래스별로 이미 알린, 비교하지 못한 날짜 규칙 */
+    private static final ClassValue<Set<String>> NOT_COMPARED = namesByClass();
+
     private static ClassValue<Set<String>> namesByClass() {
         return new ClassValue<>() {
             @Override
@@ -137,6 +140,37 @@ final class S2PropertyCheck {
         } else {
             logger.warn("Field '{}' used in a condition or comparison was not found on {}. It always reads as empty, so the "
                     + "conditional rules or the date comparison may never run (check the field name).", name, owner.getClass().getName());
+        }
+    }
+
+    /**
+     * Logs a warning (once per class and rule) that a {@code DATE_AFTER}/{@code DATE_BEFORE} rule passed without comparing,
+     * because a value has a type that is not a date or time, or a time of day met a date. Only the types are logged, not the values.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * {@code DATE_AFTER}/{@code DATE_BEFORE} 규칙이 비교하지 못하고 통과했음을 알립니다(클래스·규칙당 한 번). 날짜·시각이 아닌 타입이거나
+     * 시각과 날짜를 섞은 경우입니다. 값은 남기지 않고 타입만 적습니다.
+     *
+     * @param rule        The rule | 규칙
+     * @param owner       The object holding the field | 필드를 가진 객체
+     * @param value       The field value | 필드 값
+     * @param targetValue The value to compare with | 비교 대상 값
+     */
+    static void warnNotCompared(S2Rule rule, Object owner, Object value, Object targetValue) {
+        String name = rule.field != null ? String.valueOf(rule.field.getName()) : "";
+        if (owner == null || !NOT_COMPARED.get(owner.getClass()).add(name + ' ' + rule.getRuleType() + ' ' + rule.getCheckValue())) {
+            return;
+        }
+        String types = value.getClass().getSimpleName() + ", " + targetValue.getClass().getSimpleName();
+        if (S2Util.isKorean()) {
+            logger.warn("필드 '{}' 의 {} 규칙이 '{}' 와 비교하지 못하고 통과시켰습니다(타입: {}). 날짜·일시·년월·연도끼리나 시각끼리만 비교합니다. "
+                    + "글자로 받는 날짜는 DATE 규칙을 함께 달면 형식을 검사합니다.", name, rule.getRuleType(), rule.getCheckValue(), types);
+        } else {
+            logger.warn("Field '{}': {} passed without comparing with '{}' (types: {}). Only dates, date-times, months and years, or "
+                    + "two times of day, can be compared. For dates received as text, add the DATE rule to check the format.",
+                    name, rule.getRuleType(), rule.getCheckValue(), types);
         }
     }
 

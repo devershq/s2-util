@@ -103,10 +103,10 @@ public enum S2RuleType {
      */
     DATE("valid.err.date", "{0|은} 날짜 형식이 올바르지 않습니다.", "Invalid date format for {0}.", null),
 
-    /** 날짜 선후 관계 확인 (기준일 이후) {0}: 대상필드명, {1}: 기준필드설명 */
+    /** 날짜·시각 선후 관계 확인 (기준일 이후) {0}: 대상필드명, {1}: 기준필드설명 */
     DATE_AFTER("valid.err.dateafter", "{0|은} {1}보다 이전일 수 없습니다.", "{0} cannot be earlier than {1}.", null),
 
-    /** 날짜 선후 관계 확인 (기준일 이전) {0}: 대상필드명, {1}: 기준필드설명 */
+    /** 날짜·시각 선후 관계 확인 (기준일 이전) {0}: 대상필드명, {1}: 기준필드설명 */
     DATE_BEFORE("valid.err.datebefore", "{0|은} {1}보다 이후일 수 없습니다.", "{0} cannot be later than {1}.", null),
 
     /** 필드 값 동등 확인 ({0}: 대상필드명, {1}: 기준필드설명) */

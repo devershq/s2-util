@@ -415,10 +415,12 @@ S2Validator.check(order.isPayable(), "Order")
   - If the field is a string on the server, `"1,000"` is not a number and is rejected. To stop commas in the browser too, add `NUMBER`.
 - **`DATE` (date format)**:
   - Accepts `yyyyMMdd`, `yyyy-MM-dd`, `yyyy.MM.dd` and what `<input type="datetime-local">` sends (`2026-01-02T10:30`), and rejects days that do not exist (`2026-02-30`).
-- **`DATE_AFTER` / `DATE_BEFORE` (date comparison)**:
-  - `LocalDate`, `LocalDateTime`, `ZonedDateTime`, `OffsetDateTime`, `Instant`, `java.util.Date`, `java.sql.Date`, `Timestamp` and strings can be compared with each other. A date without time is midnight; zoned values use the system time zone.
-  - Strings accept `yyyyMMdd` (optional `-`/`.` separators) with an optional time (`T` or a space, then `HH:mm[:ss]`), so `<input type="datetime-local">` values are compared too.
-  - If either side is not a readable date, the comparison is skipped and passes (same on server and browser). Add the `DATE` rule for format checks.
+- **`DATE_AFTER` / `DATE_BEFORE` (date and time comparison)**:
+  - `LocalDate`, `LocalDateTime`, `ZonedDateTime`, `OffsetDateTime`, `Instant`, `java.util.Date`, `java.sql.Date`, `Timestamp`, `Calendar`, `YearMonth`, `Year` and strings can be compared with each other. A date without time is midnight, a month is its first day and a year is January 1; zoned values use the system time zone.
+  - Strings accept `yyyyMMdd` (optional `-`/`.` separators) with an optional time (`T` or a space, then `HH:mm[:ss]`), so `<input type="datetime-local">` values are compared too. A month (`2026-01`), a year (`2026`) and a date-time with a time zone (`2026-01-02T00:00:00Z`, `…+09:00`) are read as well.
+  - A time of day (`LocalTime`, `java.sql.Time`, the `10:30` of `<input type="time">`) is compared only with another time of day. The day is not known, so for hours past midnight (`22:00` to `06:00`) the end counts as earlier.
+  - If either side cannot be read, or a time of day meets a date, the comparison is skipped and passes (same on server and browser). When the declaration looks wrong, such as a type that does not fit, this is reported once in the server log and the browser console.
+  - Add the `DATE` rule for format checks. `DATE` accepts dates and date-times only, so check a time of day or a month received as a string with `REGEX`.
 - **`PASSWORD` (Modern Standard Compliance)**:
   - Requires a 3-way combination: English letters (`a-zA-Z`), numbers (`0-9`), and special characters (`!@#$%^&*()_+-=[]{};':"\|,.<>/?~```).
   - Length: **8 to 64 characters** (aligned with KISA and modern security guidelines).
