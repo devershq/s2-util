@@ -1260,6 +1260,7 @@ public class S2Validator<T> {
         private boolean validateField(S2Field<T> field, String path, String name, Object owner, List<Object> ownerOuter,
                 T target, Pass pass) {
             // 내장 규칙은 저장될 원래 값으로 판정(공백만인 값의 길이 상한), 람다 규칙과 하위 검증기는 빈 값을 null 로 본다.
+            // 단 하위 검증기는 빈 Map 을 객체로 본다({"address":{}} 의 필수 값도 검사 — DTO·브라우저와 같음).
             // 요소 자체면 빈 값도 그대로 넘긴다
             boolean itself = S2Util.isEmpty(name);
             Object rawValue = itself ? owner : S2Util.getValue(owner, name);
@@ -1294,8 +1295,9 @@ public class S2Validator<T> {
                     if (rule.getCheckValue() instanceof S2Validator<?> sub) {
                         @SuppressWarnings("unchecked")
                         S2Validator<Object> subObj = (S2Validator<Object>) sub;
-                        isAllValid &= runSubValidator(rule, subObj, flattened != null ? flattened : value, path, field,
-                                prepend(owner, ownerOuter), pass);
+                        Object nested = flattened != null ? flattened
+                                : S2Rule.unwrapOptional(rawValue) instanceof Map ? rawValue : value;
+                        isAllValid &= runSubValidator(rule, subObj, nested, path, field, prepend(owner, ownerOuter), pass);
                     }
                 } else if (!rule.isValidIn(flattened != null && rule.judgesPresenceOrSize() ? flattened : rawValue, owner, ownerOuter)) {
                     isAllValid = false;

@@ -45,6 +45,7 @@
 - `S2DateUtil.isValidDate`: 연·월·일이 다 있지 않은 패턴에서 없는 달·날이 통과하던 문제(`yyyy-MM` 의 `2024-13`, `MM-dd` 의 `02-30`).
 - **이름을 펼친 키로 담은 `Map`(폼 파라미터, `{"items[0].qty": "3"}`)에서 `items[].qty` 나 `items` 의 `MIN_SIZE`·`NESTED`·`EACH` 규칙이 실행되지 않던 문제.** 잘못된 값도 통과했습니다.
 - **`MAX_SIZE` 가 빈 값만 든 목록을 세지 않던 문제.** `["", "", ""]` 이 `MAX_SIZE 2` 를 서버·브라우저 모두 통과했습니다. 이제 3개로 셉니다. 고르지 않은 파일 칸은 지금처럼 세지 않습니다.
+- **본문을 `Map` 으로 받으면 빈 객체(`{"address": {}}`)의 `NESTED` 규칙이 실행되지 않던 문제.** 안쪽의 필수 값이 빠져도 서버가 통과시켰습니다. 이제 DTO·브라우저와 같이 안쪽까지 검증합니다. `address` 가 없거나 `null` 이면 지금처럼 건너뜁니다.
 - `messages.properties` 의 필드별 코드(`valid.err.required.joinForm.email`)에 `{0|은}` 을 쓰면 `th:errors` 화면이 500 오류가 나던 문제.
 - `s2.validator.js`:
   - 이름이 `elements`·`matches`·`dataset` 인 입력칸이 있는 폼에서 검증이 빠지거나 늘 막히던 문제.

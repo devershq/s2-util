@@ -580,6 +580,49 @@ public class FormPathParityTest {
         Assertions.assertEquals(serverInvalid, new TreeSet<>(errors.getMemberKeys()), "check() 판정 불일치");
     }
 
+    /** {"address":{}} 처럼 빈 객체로 온 값도 객체다. 이전에는 서버가 Map 으로 받으면 안쪽 규칙을 건너뛰어 필수 값이 빠져도 통과했다. */
+    @Test
+    @DisplayName("NESTED 는 빈 객체의 안쪽도 검증한다(서버 Map·DTO·check() 같음). 없거나 null·빈 글자·빈 목록이면 건너뛴다")
+    void nestedRulesRunInsideAnEmptyObject() {
+        S2Validator<Object> address = sub().field("zip", "우편번호").rule(S2RuleType.REQUIRED)
+                .field("city", "도시").rule(S2RuleType.MAX_LENGTH, 10).build();
+        S2Validator<Map<String, Object>> validator = b().field("address", "주소").rule(S2RuleType.NESTED, address)
+                .field("items[].address", "행 주소").rule(S2RuleType.NESTED, address)
+                .field("rows", "행").rule(S2RuleType.EACH, sub().field("address", "주소").rule(S2RuleType.NESTED, address).build())
+                .build();
+        assertInvalid(Set.of("address.zip", "items[0].address.zip", "rows[1].address.zip"), validator,
+                "{\"address\":{},\"items\":[{\"address\":{}},{\"address\":null}],\"rows\":[{\"n\":1},{\"address\":{}}]}");
+        assertInvalid(Set.of(), validator, "{}");
+        assertInvalid(Set.of(), validator, "{\"address\":null}");
+        for (Object none : List.of("", List.of())) {
+            Assertions.assertTrue(validator.validateAll(new HashMap<>(Map.of("address", none)), Locale.KOREAN).isValid(), "서버: " + none);
+        }
+
+        // 빈 객체라도 값이 없는 것이라 REQUIRED·람다는 지금과 같다
+        S2Validator<Map<String, Object>> required = b().field("address", "주소").rule(S2RuleType.REQUIRED).rule((Object v) -> v != null).build();
+        Map<String, Object> target = io.github.devers2.s2util.json.S2JsonUtil.parseObject("{\"address\":{}}");
+        Assertions.assertEquals(1, required.validateAll(target, Locale.KOREAN).getErrors().size());
+
+        // Optional 에 든 빈 객체, DTO 의 빈 객체
+        Assertions.assertEquals(Set.of("address.zip"),
+                validator.validateAll(new HashMap<>(Map.of("address", java.util.Optional.of(Map.of()))), Locale.KOREAN).toMap().keySet());
+        S2Validator<Object> forDto = sub().field("address", "주소").rule(S2RuleType.NESTED, address).build();
+        Assertions.assertEquals(Set.of("address.zip"),
+                forDto.validateAll(new Order(new Address(null, null)), Locale.KOREAN).toMap().keySet());
+    }
+
+    record Address(String zip, String city) {}
+
+    record Order(Address address) {}
+
+    private static void assertInvalid(Set<String> expected, S2Validator<Map<String, Object>> validator, String dataJson) {
+        Map<String, Object> target = io.github.devers2.s2util.json.S2JsonUtil.parseObject(dataJson);
+        Assertions.assertEquals(expected, validator.validateAll(target, Locale.KOREAN).toMap().keySet(), "서버: " + dataJson);
+        Value errors = jsContext.eval("js", "(r, d) => __S2Validator.check(r, JSON.parse(d))")
+                .execute(validator.getRulesJson(Locale.KOREAN), dataJson);
+        Assertions.assertEquals(expected, errors.getMemberKeys(), "check(): " + dataJson);
+    }
+
     private static Set<String> clientInvalidFields(String rulesJson, List<F> fields) {
         Value form = jsContext.getBindings("js").getMember("__makeForm").execute(toFieldsJson(fields));
         Value errors = jsContext.getBindings("js").getMember("__S2Validator").invokeMember("validate", form, rulesJson);
