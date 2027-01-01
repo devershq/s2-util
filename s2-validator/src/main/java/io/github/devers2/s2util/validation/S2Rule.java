@@ -343,7 +343,8 @@ public class S2Rule implements S2RuleMessageStep {
      */
     boolean isValidIn(Object value, Object target, List<Object> outerTargets) {
         // 앞뒤 공백을 뺀 값으로 판정하되, 상한 규칙(LENGTH·MAX_LENGTH·MAX_BYTE)은 실제로 저장될 원래 값으로 판정 (공백으로 상한 우회 방지)
-        Object rawValue = unwrapOptional(value);
+        // 올린 파일은 브라우저가 검사한 것과 같은 파일 이름으로 판정한다
+        Object rawValue = S2UploadedFile.nameOf(unwrapOptional(value));
         return evaluate(trimIfString(rawValue), rawValue, target, outerTargets);
     }
 
@@ -679,6 +680,10 @@ public class S2Rule implements S2RuleMessageStep {
             }
         }
 
+        // "items[].start" 는 그 행의 start 를 가리킨다
+        String name = String.valueOf(checkValue);
+        int wildcard = name.indexOf("[].");
+        S2PropertyCheck.warnIfNowhere(wildcard >= 0 ? name.substring(wildcard + 3) : name, target, null, outerTargets);
         return null;
     }
 

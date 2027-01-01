@@ -448,11 +448,7 @@ export const S2Validator = {
       };
     }
 
-    const formData = getFormData(form, submitter); // 전송되는 필드 값 맵 (cross-field용)
-    if (additionalData && typeof additionalData === 'object') {
-      Object.assign(formData, additionalData);
-    }
-    const errors = collectErrors(rules, formData, formFieldReader(formData));
+    const errors = judgeForm(form, rules, submitter, additionalData);
 
     // Native UI: attach the first message of each field, in validation order (anchors keep field order) | 기본 UI: 필드마다 첫 메시지를 검증 순서대로 설정 (앵커가 필드 순서를 유지)
     if (!activeRenderer) {
@@ -959,10 +955,74 @@ const pushTo = (map, key, value) => {
  *
  * @function formFieldReader
  * @param {Object} formData - Values from getFormData, with additional data merged | getFormData 의 값(추가 데이터 포함)
- * @returns {Function} name → {present, value} | 이름 → {present, value}
+ * @param {Map} unreadable - Inputs from unreadableInputs | unreadableInputs 의 입력칸
+ * @returns {Function} name → {present, value, unreadable} | 이름 → {present, value, unreadable}
  */
-const formFieldReader = (formData) => (name) =>
-  Object.prototype.hasOwnProperty.call(formData, name) ? { present: true, value: formData[name] } : { present: false };
+const formFieldReader = (formData, unreadable) => (name) => {
+  if (!Object.prototype.hasOwnProperty.call(formData, name)) return { present: false };
+  return { present: true, value: formData[name], unreadable: unreadable.has(name) ? unreadableMessage(unreadable.get(name)) : null };
+};
+
+/**
+ * Returns the inputs whose text the browser could not turn into a value ({@code 2026-02-30} in a date input, {@code 1-2}
+ * in a number input), by name. They are submitted empty, so without an error the input would be lost silently.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 입력한 글자를 브라우저가 값으로 읽지 못한 입력칸(날짜 칸의 {@code 2026-02-30}, 숫자 칸의 {@code 1-2})을 이름별로 반환합니다.
+ * 빈 값으로 전송되므로, 오류로 알리지 않으면 입력한 내용이 조용히 사라집니다(네이티브 검증은 막지만 {@code noValidate} 로 꺼져 있음).
+ *
+ * @function unreadableInputs
+ * @param {HTMLFormElement} form - Form element | 폼 요소
+ * @param {HTMLElement} [submitter] - The clicked submit button | 누른 제출 버튼
+ * @returns {Map} Field name → input | 필드 이름 → 입력칸
+ */
+const unreadableInputs = (form, submitter) => {
+  const inputs = new Map();
+  Array.from(form.elements).forEach((el) => {
+    if (el.name && el.validity && el.validity.badInput && !inputs.has(el.name) && isSubmitted(el, submitter)) inputs.set(el.name, el);
+  });
+  return inputs;
+};
+
+/** 읽지 못한 입력칸에 대한 브라우저의 문구. 직접 건 오류(setCustomValidity)가 있으면 그 문구가 대신 나오므로 잠시 지우고 읽는다 */
+const unreadableMessage = (el) => {
+  const custom = el.validity.customError ? el.validationMessage : '';
+  if (custom) el.setCustomValidity('');
+  const message = el.validationMessage;
+  if (custom) el.setCustomValidity(custom);
+  return message || systemMessage('올바른 값을 입력하십시오.', 'Please enter a valid value.');
+};
+
+/**
+ * Judges a form's submitted values, for <code>validate</code> and live validation.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 폼이 전송할 값을 판정합니다. <code>validate</code> 와 실시간 검증이 함께 씁니다.
+ *
+ * @function judgeForm
+ * @param {HTMLFormElement} form - Form element | 폼 요소
+ * @param {Array} rules - Field rules | 필드 규칙
+ * @param {HTMLElement} [submitter] - The clicked submit button | 누른 제출 버튼
+ * @param {Object} [additionalData] - Values that replace the form's | 폼 값 대신 쓸 값
+ * @param {string} [onlyField] - Judge only this field | 이 필드만 판정
+ * @returns {Object} Error object {fieldName: [messages]} | 에러 객체
+ */
+const judgeForm = (form, rules, submitter, additionalData, onlyField = null) => {
+  const formData = getFormData(form, submitter); // 전송되는 필드 값 맵 (cross-field용)
+  const unreadable = unreadableInputs(form, submitter);
+  if (additionalData && typeof additionalData === 'object') {
+    Object.assign(formData, additionalData);
+    Object.keys(additionalData).forEach((name) => unreadable.delete(name));
+  }
+  const errors = collectErrors(rules, formData, formFieldReader(formData, unreadable), onlyField);
+  // 규칙이 없거나 조건이 맞지 않아 판정하지 않은 칸도 알린다. 그중 보이지 않는 칸은 사용자가 고칠 수 없으므로 그냥 둔다
+  unreadable.forEach((el, name) => {
+    if (!errors[name] && (onlyField === null || name === onlyField) && !isNotRendered(el)) errors[name] = [unreadableMessage(el)];
+  });
+  return errors;
+};
 
 // 프로토타입이 없는 객체(Object.create(null), 쿼리 문자열 파서의 결과 등)도 일반 데이터로 본다
 const isPlainObject = (value) => {
@@ -1078,8 +1138,9 @@ const NO_ROWS = new Set();
  * @param {Array} rules - Field rules | 필드 규칙
  * @param {Object} formData - Field name → value (for cross-field rules, conditions and row discovery) | 필드 이름 → 값
  * @param {Function} readField - (name, owner path) → {present, value}; absent fields are skipped. The owner is the
- *   nested object or row whose rules are judged ('' at the top) | (이름, 소유 객체 경로) → {present, value}, 없는 필드는 건너뜀.
- *   소유 객체는 지금 규칙을 판정하는 중첩 객체·행(맨 위는 '')
+ *   nested object or row whose rules are judged ('' at the top). {@code unreadable} is the message for an input the
+ *   browser could not read | (이름, 소유 객체 경로) → {present, value}, 없는 필드는 건너뜀.
+ *   소유 객체는 지금 규칙을 판정하는 중첩 객체·행(맨 위는 ''). {@code unreadable} 은 브라우저가 값으로 읽지 못한 입력칸의 문구
  * @param {string} [onlyField] - Judge only this field, skipping rules that cannot lead to it (live validation) |
  *   이 필드만 판정하고 이 필드로 이어지지 않는 규칙은 건너뜀(실시간 검증)
  * @returns {Object} Error object {fieldName: [messages]} | 에러 객체
@@ -1141,6 +1202,12 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
         }
         if (!isTarget(name)) return;
         field = field || readField(name, owner);
+        if (field.unreadable) {
+          // 값은 비었지만 입력한 글자가 있으므로 "필수 입력" 대신 형식 규칙의 문구로, 그런 규칙이 없으면 브라우저의 문구로 알린다
+          if (check.type === 'DATE' || check.type === 'NUMBER') errors[name] = [check.message];
+          else if (!errors[name]) errors[name] = [field.unreadable];
+          return;
+        }
         if (field.present && !validateCheck(field.value, check, formData, prefix, name)) {
           (errors[name] = errors[name] || []).push(check.message);
         }
@@ -1215,8 +1282,7 @@ const validateLiveField = (form, name) => {
   const rules = readRules(form);
   if (!rules || rules.length === 0) return;
   const byName = elementsByName(form);
-  const formData = getFormData(form);
-  const messages = collectErrors(rules, formData, formFieldReader(formData), name)[name];
+  const messages = judgeForm(form, rules, null, null, name)[name];
 
   if (activeRenderer) {
     callRenderer('clearField', form, name);
@@ -1680,8 +1746,11 @@ const getControlValue = (el) => {
   }
   // 비활성 option 이 선택돼 있으면(안내 문구 등) 전송되는 값이 없다
   if (type === 'select-one' && el.options && el.selectedIndex >= 0 && !isSelectable(el.options[el.selectedIndex])) return null;
-  if (type === 'file' && el.multiple) {
-    return el.files && el.files.length > 0 ? Array.from(el.files, (file) => file.name) : null;
+  // 파일 칸은 서버와 같이 파일 이름으로 판정한다(한 개짜리 칸의 value 에는 "C:\fakepath\" 가 앞에 붙는다)
+  if (type === 'file' && el.files) {
+    const names = Array.from(el.files, (file) => file.name);
+    if (names.length === 0) return null;
+    return el.multiple ? names : names[0];
   }
   // text, password, email, number, tel, select-one 등 일반 입력 필드
   // 전송되는 원래 값을 유지 (상한 규칙이 공백 포함 길이로 판정하도록). 공백만인 값도 그대로 두고 validateCheck 가 빈 값으로 판정

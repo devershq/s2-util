@@ -157,11 +157,19 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      * @return {@code true} if satisfied | 조건이 만족된 경우 true
      */
     boolean isSatisfied(Object target, List<Object> outerTargets) {
+        Object actualValue = lookup(target, outerTargets);
+        if (actualValue == null) {
+            S2PropertyCheck.warnIfNowhere(fieldName, target, null, outerTargets);
+        }
+        return evaluate(actualValue);
+    }
+
+    private Object lookup(Object target, List<Object> outerTargets) {
         Object actualValue = presentValue(target);
         for (int i = 0; actualValue == null && i < outerTargets.size(); i++) {
             actualValue = presentValue(outerTargets.get(i));
         }
-        return evaluate(actualValue);
+        return actualValue;
     }
 
     /**
@@ -181,7 +189,11 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
             if (inRow != null) {
                 return evaluate(inRow);
             }
-            return resolveForWildcardIndex(index).isSatisfied(target, outerTargets);
+            Object outside = resolveForWildcardIndex(index).lookup(target, outerTargets);
+            if (outside == null) {
+                S2PropertyCheck.warnIfNowhere(path, item, target, outerTargets);
+            }
+            return evaluate(outside);
         }
         String property = path.substring(collection.length() + 2);
         if (property.startsWith(".")) {
@@ -193,6 +205,9 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
             for (int i = 0; actualValue == null && i < outerTargets.size(); i++) {
                 actualValue = presentValue(outerTargets.get(i), indexed);
             }
+        }
+        if (actualValue == null && outerTargets.isEmpty()) {
+            S2PropertyCheck.warnIfNowhere(property, item, null, outerTargets);
         }
         return evaluate(actualValue);
     }
@@ -295,7 +310,7 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
 
     /** 빈 값이면 null, {@code Optional} 이면 안의 값. */
     private static Object present(Object found) {
-        Object v = S2Rule.unwrapOptional(found);
+        Object v = S2UploadedFile.nameOf(S2Rule.unwrapOptional(found));
         // getValue 는 빈 값을 그대로 돌려주므로 빈 값(공백 문자열·빈 컬렉션·맵·배열)을 여기서 없음으로 본다
         if (S2Util.isEmpty(v))
             return null;

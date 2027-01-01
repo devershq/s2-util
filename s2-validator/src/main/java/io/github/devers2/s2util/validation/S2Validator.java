@@ -290,7 +290,7 @@ public class S2Validator<T> {
      * S2Validator<UserDTO> userValidator = S2Validator.<UserDTO>builder()
      *     .field("userId", "아이디").rule(S2RuleType.REQUIRED)
      *         .rule(S2RuleType.MIN_LENGTH, 4).ko("{0|은} 최소 {1}자 이상이어야 합니다.")
-     *     .field("userPw", "비밀번호").rule(S2RuleType.MIN_LENGTH, 8)
+     *     .field("userPw", "비밀번호").rule(S2RuleType.REQUIRED).rule(S2RuleType.MIN_LENGTH, 8)
      *     .field("email", "이메일").rule(S2RuleType.EMAIL)
      *     .build();
      *

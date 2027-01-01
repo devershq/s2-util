@@ -25,6 +25,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -48,12 +49,19 @@ final class S2PropertyCheck {
     private static final S2Logger logger = S2LogManager.getLogger(S2PropertyCheck.class);
 
     /** 클래스별로 이미 확인한 필드명 (ClassValue 라 클래스가 언로드되면 함께 정리됨) */
-    private static final ClassValue<Set<String>> CHECKED = new ClassValue<>() {
-        @Override
-        protected Set<String> computeValue(Class<?> type) {
-            return ConcurrentHashMap.newKeySet();
-        }
-    };
+    private static final ClassValue<Set<String>> CHECKED = namesByClass();
+
+    /** 클래스별로 이미 확인한, 조건·비교 대상으로 적은 필드명 */
+    private static final ClassValue<Set<String>> CHECKED_REFERENCES = namesByClass();
+
+    private static ClassValue<Set<String>> namesByClass() {
+        return new ClassValue<>() {
+            @Override
+            protected Set<String> computeValue(Class<?> type) {
+                return ConcurrentHashMap.newKeySet();
+            }
+        };
+    }
 
     private S2PropertyCheck() {
     }
@@ -72,8 +80,7 @@ final class S2PropertyCheck {
      * @param fieldName The declared field name | 선언한 필드명
      */
     static void warnIfMissing(Object target, String fieldName) {
-        if (target == null || target instanceof Map || target instanceof Collection || target instanceof Optional
-                || target.getClass().isArray()) {
+        if (target == null || isOpaque(target)) {
             return;
         }
         Class<?> type = target.getClass();
@@ -93,6 +100,53 @@ final class S2PropertyCheck {
             logger.warn("Validated field '{}' was not found on {}. It always reads as empty, so its non-required rules never "
                     + "run (check the field name).", fieldName, type.getName());
         }
+    }
+
+    /**
+     * Logs a warning (once per class and name) if a condition or a {@code DATE_AFTER}/{@code DATE_BEFORE}/
+     * {@code EQUALS_FIELD} criterion names a field that neither {@code owner} nor any outer object has.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 조건이나 비교 대상으로 적은 필드가 {@code owner} 에도 바깥 객체에도 없으면 경고를 남깁니다(클래스·이름당 한 번). 늘 빈 값으로 읽혀
+     * 조건부 규칙이나 날짜 비교가 조용히 빠지기 때문입니다.
+     *
+     * @param reference    The name as declared | 선언한 이름
+     * @param owner        The object holding the field being judged (a row, for a wildcard field) | 판정하는 필드를 가진 객체(와일드카드면 행)
+     * @param parent       The object holding the rows, or {@code null} | 행들을 가진 객체, 행이 아니면 null
+     * @param outerTargets Outer objects | 바깥 객체들
+     */
+    static void warnIfNowhere(Object reference, Object owner, Object parent, List<Object> outerTargets) {
+        if (owner == null) {
+            return;
+        }
+        String name = String.valueOf(reference);
+        Set<String> checked = CHECKED_REFERENCES.get(owner.getClass());
+        if (checked.contains(name) || !checked.add(name)) {
+            return;
+        }
+        String property = firstSegment(name);
+        if (property.isEmpty() || mayHave(owner, property) || mayHave(parent, property)
+                || outerTargets.stream().anyMatch(outer -> mayHave(outer, property))) {
+            return;
+        }
+        if (S2Util.isKorean()) {
+            logger.warn("조건이나 비교 대상으로 쓴 필드 '{}'를 {} 에서 찾을 수 없습니다. 항상 빈 값으로 처리되어 조건부 규칙이나 날짜 비교가 "
+                    + "실행되지 않을 수 있습니다(필드명 오타 확인).", name, owner.getClass().getName());
+        } else {
+            logger.warn("Field '{}' used in a condition or comparison was not found on {}. It always reads as empty, so the "
+                    + "conditional rules or the date comparison may never run (check the field name).", name, owner.getClass().getName());
+        }
+    }
+
+    /** 클래스만 보고는 어떤 속성이 있는지 알 수 없는 객체 */
+    private static boolean isOpaque(Object target) {
+        return target instanceof Map || target instanceof Collection || target instanceof Optional || target.getClass().isArray();
+    }
+
+    private static boolean mayHave(Object target, String property) {
+        return target != null && (isOpaque(target) || hasProperty(target.getClass(), property));
     }
 
     private static String firstSegment(String fieldName) {

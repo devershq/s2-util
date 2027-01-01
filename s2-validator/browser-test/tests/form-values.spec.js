@@ -23,6 +23,78 @@ const open = async (page) => {
   });
 };
 
+// 브라우저가 값으로 읽지 못한 글자는 빈 값으로 전송된다. 네이티브 검증은 이때 제출을 막는다
+test.describe('text the browser cannot read as a value', () => {
+  // mount 는 폼을 맨 앞에 넣는다(시험용 페이지에도 같은 이름의 입력칸이 있다)
+  const control = (page, name) => page.locator('form').first().locator(`input[name="${name}"]`);
+  const typeInvalid = async (page, name) => {
+    const input = control(page, name);
+    const isDate = (await input.getAttribute('type')) === 'date';
+    await input.focus();
+    // 날짜 칸은 연·월·일의 순서가 실행하는 컴퓨터의 지역 설정을 따르므로, 어느 순서든 덜 채운 날짜가 되는 한 글자만 친다
+    await page.keyboard.type(isDate ? '1' : '1-2');
+    expect(await input.evaluate((el) => [el.value, el.validity.badInput])).toEqual(['', true]);
+  };
+
+  test('blocks the submit with the message of the format rule, or of the browser', async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.form = window.mount(`<form>
+        <input type="date" name="birth"><input type="date" name="from"><input type="number" name="qty"><input type="number" name="free">
+        <button id="send">send</button></form>`, [
+        { name: 'birth', rules: [{ type: 'REQUIRED', message: 'birth:REQUIRED' }, { type: 'DATE', message: 'birth:DATE' }] },
+        window.rule('from', 'REQUIRED'), window.rule('qty', 'MIN_VALUE', 1)
+      ]);
+    });
+    for (const name of ['birth', 'from', 'qty', 'free']) await typeInvalid(page, name);
+    await page.click('#send');
+    expect(await page.evaluate(() => window.sent)).toBe(0);
+    const shown = await page.evaluate(() => ['birth', 'from', 'qty', 'free'].map((name) => window.form[name].validationMessage));
+    expect(shown[0]).toBe('birth:DATE');
+    // 형식 규칙이 없으면 "필수 입력"·"1 이상" 이 아니라 브라우저의 문구
+    expect(shown[1]).toMatch(/valid value/i);
+    expect(shown[2]).toMatch(/number/i);
+    expect(shown[3]).toMatch(/number/i);
+
+    // 고치면 제출된다
+    await control(page, 'birth').fill('2026-02-28');
+    await control(page, 'from').fill('2026-02-28');
+    await control(page, 'qty').fill('2');
+    await control(page, 'free').fill('');
+    await page.click('#send');
+    expect(await page.evaluate(() => window.sent)).toBe(1);
+  });
+
+  test('a hidden input whose rules do not apply does not hold the form', async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.form = window.mount(`<form>
+        <input name="kind" value="A"><div id="section"><input type="date" name="until"></div><button id="send">send</button></form>`, [
+        window.rule('until', 'DATE', null, [{ field: 'kind', op: 'EQ', value: 'B' }])
+      ]);
+    });
+    await typeInvalid(page, 'until');
+    await page.click('#send');
+    expect(await page.evaluate(() => window.sent)).toBe(0);
+    await page.evaluate(() => {
+      document.getElementById('section').style.display = 'none';
+    });
+    await page.click('#send');
+    expect(await page.evaluate(() => window.sent)).toBe(1);
+  });
+
+  test('live validation reports it on blur, and data given by the application replaces it', async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.form = window.mount('<form data-s2-live="blur"><input type="date" name="birth"><input name="next"></form>', [window.rule('birth', 'DATE')]);
+    });
+    await typeInvalid(page, 'birth');
+    await control(page, 'next').focus();
+    expect(await page.evaluate(() => window.form.birth.validationMessage)).toBe('birth:DATE');
+    expect(await page.evaluate(() => window.S2Validator.validate(window.form, undefined, { birth: '2026-02-28' }))).toEqual({});
+  });
+});
+
 test.describe('collected values are the submitted values', () => {
   test('controls that are not submitted are skipped, like fields that are not on the page', async ({ page }) => {
     await open(page);
@@ -56,6 +128,20 @@ test.describe('collected values are the submitted values', () => {
       ]);
     });
     expect(errors).toEqual({ ids: ['ids:MAX_SIZE'], files: ['files:MAX_SIZE'], guide: ['guide:REQUIRED'] });
+  });
+
+  test('a single file input is judged by the file name, without the fake path of its value', async ({ page }) => {
+    await open(page);
+    const errors = await page.evaluate(() => {
+      const form = window.mount('<form><input type="file" name="photo"><input type="file" name="none"></form>');
+      const files = new DataTransfer();
+      files.items.add(new File(['x'], 'a.png'));
+      form.photo.files = files.files;
+      return window.S2Validator.validate(form, [
+        window.rule('photo', 'REQUIRED'), window.rule('photo', 'MAX_LENGTH', 5), window.rule('photo', 'MIN_LENGTH', 6), window.rule('none', 'REQUIRED')
+      ]);
+    });
+    expect(errors).toEqual({ photo: ['photo:MIN_LENGTH'], none: ['none:REQUIRED'] });
   });
 
   test('controls linked with the form attribute belong to that form only', async ({ page }) => {

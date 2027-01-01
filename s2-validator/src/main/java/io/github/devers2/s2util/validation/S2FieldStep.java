@@ -247,6 +247,24 @@ public interface S2FieldStep<T> {
          */
         <V> S2RuleStep.ValidateRuleStep<T> rule(BiPredicate<V, T> logic, String errorMessageKey);
 
+        /**
+         * Starts a condition: the rules run only when the field equals {@code value}. It applies to <b>every rule of the
+         * {@code field}</b>, also those declared before it, not just to the previous rule. To make only some rules
+         * conditional, declare the field twice, e.g.
+         * {@code .field("memo").rule(MAX_LENGTH, 100).field("memo").when("type", "ETC").rule(REQUIRED)}. Another
+         * {@code when} starts an OR branch, and {@code and} adds to the current one.
+         *
+         * <p>
+         * <b>[한국어 설명]</b>
+         * </p>
+         * 조건을 시작합니다. 필드가 {@code value} 와 같을 때만 규칙을 실행합니다. 바로 앞 규칙이 아니라 <b>그 {@code field} 의 규칙 전체</b>(앞에
+         * 선언한 규칙 포함)에 걸리므로, 일부 규칙에만 걸려면 위 예처럼 같은 필드를 두 번 선언하십시오. {@code when} 을 또 쓰면 OR 분기이고,
+         * {@code and} 는 지금 조건에 더합니다.
+         *
+         * @param fieldName The field to check | 확인 대상 필드
+         * @param value     The value it must equal; {@code null} or {@code ""} means empty | 같아야 하는 값. {@code null}·{@code ""} 은 비었음
+         * @return The condition step | 조건 단계
+         */
         S2ConditionStep.ValidateConditionStep<T> when(Object fieldName, Object value);
 
         /**
@@ -451,6 +469,24 @@ public interface S2FieldStep<T> {
          */
         <V> S2RuleStep.BuilderRuleStep<T> rule(BiPredicate<V, T> logic, String errorMessageKey);
 
+        /**
+         * Starts a condition: the rules run only when the field equals {@code value}. It applies to <b>every rule of the
+         * {@code field}</b>, also those declared before it, not just to the previous rule. To make only some rules
+         * conditional, declare the field twice, e.g.
+         * {@code .field("memo").rule(MAX_LENGTH, 100).field("memo").when("type", "ETC").rule(REQUIRED)}. Another
+         * {@code when} starts an OR branch, and {@code and} adds to the current one.
+         *
+         * <p>
+         * <b>[한국어 설명]</b>
+         * </p>
+         * 조건을 시작합니다. 필드가 {@code value} 와 같을 때만 규칙을 실행합니다. 바로 앞 규칙이 아니라 <b>그 {@code field} 의 규칙 전체</b>(앞에
+         * 선언한 규칙 포함)에 걸리므로, 일부 규칙에만 걸려면 위 예처럼 같은 필드를 두 번 선언하십시오. {@code when} 을 또 쓰면 OR 분기이고,
+         * {@code and} 는 지금 조건에 더합니다.
+         *
+         * @param fieldName The field to check | 확인 대상 필드
+         * @param value     The value it must equal; {@code null} or {@code ""} means empty | 같아야 하는 값. {@code null}·{@code ""} 은 비었음
+         * @return The condition step | 조건 단계
+         */
         S2ConditionStep.BuilderConditionStep<T> when(Object fieldName, Object value);
 
         /**
