@@ -148,4 +148,15 @@ class S2TextAndDateFixesTest {
         assertEquals("[]", S2Template.of("[{{=v}}]").bind("v", null, " ", " ").render());
         assertEquals("[1]", S2Template.of("[{{=v}}]").bindIn("v ", List.of(1)).render());
     }
+
+    /** boolean 조건을 따로 받는 메서드가 있을 때는 내용이 기본형이면 어느 쪽인지 정할 수 없어 컴파일되지 않았다 */
+    @Test
+    void bindWhenTakesAPrimitiveContentWithABooleanCondition() {
+        assertEquals("LIMIT 10", S2Template.of("{{=n}}").bindWhen("n", true, 10, "LIMIT ").render());
+        assertEquals("", S2Template.of("{{=n}}").bindWhen("n", false, 10, "LIMIT ").render());
+        assertEquals("", S2Template.of("{{=n}}").bindWhen("n", false, () -> {
+            throw new AssertionError("조건이 거짓이면 부르지 않는다");
+        }).render());
+        assertEquals("(10)", S2Template.of("{{=n}}").bindWhen("n", 1 < 2, () -> 10, "(", ")").render());
+    }
 }
