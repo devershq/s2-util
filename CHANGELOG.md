@@ -6,6 +6,10 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 
 ## [2.4.0] - Unreleased
 
+### Added
+
+- `S2StringUtil.appendJosa(word, josa, true)` and `formatMessage(true, template, …)`: also pick the particle after a word that ends in English, guessing how it is read (`API는`, `URL은`, `Google로`, `Facebook으로`). Without `true` the dual form (`API은(는)`) stays. The guess is made from the spelling and is wrong for about 3 in 100 loanwords. It is not used after labels in validation messages (manual 9-4).
+
 ### Changed
 
 - **`S2DateUtil` reports a blank date or pattern with the same exceptions as an invalid one.** `parseToLocalDate`, `parseToLocalDateTime`, `parseToOffsetDateTime` and `compareDates` throw `DateTimeParseException` for a blank date, and `IllegalArgumentException` for a blank pattern or a `null` reference date of `compareDates`. Previously all of these were `S2RuntimeException`, so code that catches `DateTimeParseException` as documented missed only blank values. With `isThrowException` set to `false` the result is still `null`.

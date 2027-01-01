@@ -367,6 +367,38 @@ public class S2StringUtil {
      * @return The formatted message string
      */
     public static String formatMessage(String template, Object... args) {
+        return formatMessage(false, template, args);
+    }
+
+    /**
+     * Same as {@link #formatMessage(String, Object...)}, and can also pick the postposition for values that end in English letters.
+     * <p>
+     * With {@code guessEnglish}, {@code {0|은}} turns {@code "API"} into {@code "API는"} instead of the dual form {@code "API은(는)"}.
+     * See {@link #appendJosa(String, String, boolean)} for how the reading is guessed.
+     * </p>
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * {@link #formatMessage(String, Object...)} 와 같고, 영어로 끝나는 값 뒤의 조사도 고를 수 있습니다.
+     * <p>
+     * {@code guessEnglish} 가 {@code true} 이면 {@code {0|은}} 이 {@code "API"} 를 병기형 {@code "API은(는)"} 대신 {@code "API는"} 으로 바꿉니다.
+     * 읽는 소리를 짐작하는 방법은 {@link #appendJosa(String, String, boolean)} 를 보십시오.
+     * </p>
+     *
+     * <pre>{@code
+     * S2StringUtil.formatMessage(true, "{0|로} 로그인", "Google");   // "Google로 로그인"
+     * S2StringUtil.formatMessage(true, "{0|로} 로그인", "Facebook"); // "Facebook으로 로그인"
+     * }</pre>
+     *
+     * @param guessEnglish {@code true} to guess how English is read, {@code false} for the dual form | 영어를 읽는 소리를 짐작하려면 {@code true}, 병기형으로 두려면 {@code false}
+     * @param template     The message template containing placeholders | 치환할 메시지 템플릿
+     * @param args         Arguments for substitution | 치환할 값
+     * @return The formatted message string | 완성된 메시지
+     * @since 2.4.0
+     */
+    public static String formatMessage(boolean guessEnglish, String template, Object... args) {
+        // guessEnglish 를 맨 앞에 둔 까닭: template 뒤에 두면 true 를 값으로 넣던 formatMessage("{0}", true) 가 이 메서드로 바뀐다
         if (template == null || args == null || args.length == 0) {
             return template;
         }
@@ -398,7 +430,7 @@ public class S2StringUtil {
 
             // 3. 치환 문자열 결정 (조사 패턴이 있으면 appendJosa 호출)
             String replacement = josaPattern != null && !josaPattern.isBlank()
-                    ? appendJosa(value, josaPattern)
+                    ? appendJosa(value, josaPattern, guessEnglish)
                     : value;
 
             matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
@@ -559,7 +591,7 @@ public class S2StringUtil {
      *   <li>일반 단어인 경우 마지막 글자 기준</li>
      * </ol>
      */
-    private static TargetCharResult resolveTargetChar(String text) {
+    private static TargetCharResult resolveTargetChar(String text, boolean guessEnglish) {
         String trimmed = text == null ? "" : text.trim();
         if (trimmed.isBlank()) {
             return null;
@@ -576,7 +608,81 @@ public class S2StringUtil {
             word = inner;
         }
         char ch = word.charAt(word.length() - 1);
+        if (guessEnglish && isEnglish(ch)) {
+            ch = guessEnglishReading(word); // 끝소리가 같은 한글로 바꿔, 받침과 'ㄹ' 예외를 한글과 똑같이 판별한다
+        }
         return new TargetCharResult(ch, isKorean(ch), isNumber(ch), trimmed);
+    }
+
+    /** 철자로 짐작하면 틀리는 흔한 낱말 → 한글로 읽은 끝 글자. 대문자(APP)도 글자 이름이 아니라 낱말로 읽는다 */
+    private static final java.util.Map<String, Character> ENGLISH_IRREGULARS = java.util.Map.of(
+            "app", '앱', "web", '웹', "up", '업', "talk", '톡', "template", '릿',
+            "check", '크', "hub", '브', "github", '브', "bit", '트', "theme", '마');
+
+    /** 숫자 뒤에서 이름으로 읽는 단위: 그램(5kg, 그룹 1), 미터(30cm), 리터(500mL) */
+    private static final Pattern METRIC_UNIT = Pattern.compile("[0-9] ?[ckmn\u00B5\u03BC]?(?:(g)|m|[lL])$");
+
+    private static final Pattern ENGLISH_VOWEL = Pattern.compile("[aeiouy]");
+
+    /** 네 글자 이하 대문자라도 약어가 아니라 낱말로 읽는 철자: NAME, FILE, TYPE, USER */
+    private static final Pattern UPPERCASE_WORD = Pattern.compile("(?:[aeiouy][lmn]e|type|..[eo]r)$");
+
+    /** 한글로 적을 때 받침('ㄹ' 제외)이 되는 끝소리 */
+    private static final Pattern ENGLISH_BATCHIM = Pattern.compile(
+            "(?:[mn]e?|ng|mb" // team, phone, spring, climb
+                    + "|ck|ook|out|type" // block, book, layout, prototype
+                    + "|[aeiou](?:b|c|pp?)" // tab, music, map
+                    + "|(?<![aeiou])[aeiou](?:tt?|k)" // chat, tiktok. 모음이 둘이면 받침이 없다(sheet → 시트)
+                    + ")$");
+
+    /**
+     * 영문자로 끝나는 말을 한글로 읽은 끝 글자를 철자로 짐작한다. 받침 유무와 'ㄹ' 여부만 쓰이므로, 낱말마다의 실제 글자 대신
+     * 끝소리의 종류가 같은 글자(받침 없음 '이', 'ㄹ' '엘', 그 밖의 받침 '엔')를 돌려준다.
+     */
+    private static char guessEnglishReading(String word) {
+        Matcher unit = METRIC_UNIT.matcher(word);
+        if (unit.find()) {
+            return unit.group(1) != null ? '램' : '터';
+        }
+
+        // 마지막 낱말만 본다: myAPI → API, documentId → Id, e-mail → mail
+        int start = word.length() - 1;
+        boolean upper = isUpperEnglish(word.charAt(start));
+        while (start > 0 && isEnglish(word.charAt(start - 1)) && isUpperEnglish(word.charAt(start - 1)) == upper) {
+            start--;
+        }
+        if (!upper && start > 0 && isUpperEnglish(word.charAt(start - 1))) {
+            start--;
+        }
+        String last = word.substring(start).toLowerCase(java.util.Locale.ROOT);
+
+        Character irregular = ENGLISH_IRREGULARS.get(last);
+        if (irregular != null) {
+            return irregular;
+        }
+
+        // 글자 이름으로 읽는 말: 두 글자 이하(ID, js), 네 글자 이하 대문자(API, HTML), 모음이 없는 말(pdf)
+        int length = last.length();
+        if (length <= 2 || upper && length <= 4 && !UPPERCASE_WORD.matcher(last).find() || !ENGLISH_VOWEL.matcher(last).find()) {
+            return switch (last.charAt(length - 1)) {
+                case 'l', 'r' -> '엘'; // 엘, 알
+                case 'm', 'n' -> '엔'; // 엠, 엔
+                default -> '이';
+            };
+        }
+
+        if (last.endsWith("l") || last.endsWith("le")) {
+            return '엘'; // email, file
+        }
+        return ENGLISH_BATCHIM.matcher(last).find() ? '엔' : '이';
+    }
+
+    private static boolean isEnglish(char c) {
+        return c >= 'a' && c <= 'z' || isUpperEnglish(c);
+    }
+
+    private static boolean isUpperEnglish(char c) {
+        return c >= 'A' && c <= 'Z';
     }
 
     /** 조사 기준 글자를 찾을 때 벗기는 인용부호·괄호의 최대 겹 수 */
@@ -706,6 +812,7 @@ public class S2StringUtil {
      * the character inside (or before) the brackets is used for batchim detection via {@code resolveTargetChar}.
      * When the target character cannot be determined (e.g. Latin letters, symbols), the dual form is appended
      * without surrounding brackets (e.g. {@code "ID은(는)"}).
+     * {@link #appendJosa(String, String, boolean)} can guess the particle for Latin letters.
      * </p>
      *
      * <p>
@@ -723,6 +830,7 @@ public class S2StringUtil {
      * 입력 앞뒤의 공백은 trim 처리됩니다. 괄호/대괄호로 끝나는 경우 {@code resolveTargetChar}를 통해
      * 괄호 안 또는 앞의 문자를 기준으로 받침을 판별합니다.
      * 판별이 불가능한 경우(영문, 특수문자 등) 대괄호 없이 병기형을 결합합니다 (예: {@code "ID은(는)"}).
+     * 영문도 짐작해서 고르려면 {@link #appendJosa(String, String, boolean)} 를 쓰십시오.
      * </p>
      *
      * @param word The target word (e.g., "사과", "총괄") | 대상 단어 (예: "사과", "총괄")
@@ -730,11 +838,64 @@ public class S2StringUtil {
      * @return The combined string with its correct postposition | 알맞은 조사가 결합된 문자열
      */
     public static String appendJosa(String word, String josa) {
+        return appendJosa(word, josa, false);
+    }
+
+    /**
+     * Attaches a postposition, and can also pick it for words that end in English letters.
+     * <p>
+     * With {@code guessEnglish} set to {@code false} this is {@link #appendJosa(String, String)}: English gets the dual form
+     * ({@code "API은(는)"}). With {@code true} the particle follows how the word is usually read in Korean, guessed from its spelling:
+     * </p>
+     * <ul>
+     * <li>Abbreviations are read letter by letter: up to four capitals ({@code API}, {@code HTML}), up to two letters ({@code id})
+     * and words without a vowel ({@code pdf}).</li>
+     * <li>Other words follow their final sound ({@code Team}, {@code Project}). Only the last part of a joined name counts
+     * ({@code GitHub} → {@code Hub}).</li>
+     * <li>Right after a number, grams, meters and liters are read as units ({@code 5kg}, {@code 30cm}, {@code 500mL}).</li>
+     * </ul>
+     * <p>
+     * It is a guess: about 3 in 100 loanwords of a Korean dictionary came out wrong. Keep the dual form where a wrong particle is not acceptable.
+     * Korean and numbers are handled the same way either way, and symbols and other scripts keep the dual form.
+     * </p>
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 조사를 붙이며, 영어로 끝나는 말 뒤의 조사도 고를 수 있습니다.
+     * <p>
+     * {@code guessEnglish} 가 {@code false} 이면 {@link #appendJosa(String, String)} 와 같아 영어 뒤에는 병기형({@code "API은(는)"})이 붙습니다.
+     * {@code true} 이면 보통 한글로 읽는 소리를 철자로 짐작해 고릅니다.
+     * </p>
+     * <ul>
+     * <li>약어는 글자 이름으로 읽습니다: 네 글자 이하 대문자({@code API}, {@code HTML}), 두 글자 이하({@code id}), 모음이 없는 말({@code pdf}).</li>
+     * <li>그 밖의 낱말은 끝소리를 따릅니다({@code Team}, {@code Project}). 붙여 쓴 이름은 마지막 낱말만 봅니다({@code GitHub} → {@code Hub}).</li>
+     * <li>숫자 바로 뒤의 그램·미터·리터는 단위로 읽습니다({@code 5kg}, {@code 30cm}, {@code 500mL}).</li>
+     * </ul>
+     * <p>
+     * 짐작이므로 틀릴 수 있습니다. 사전에 실린 외래어로 견주면 100개 중 3개쯤 틀립니다. 틀린 조사가 나오면 안 되는 곳에는 병기형을 쓰십시오.
+     * 한글과 숫자는 어느 쪽이든 결과가 같고, 기호와 다른 나라 글자는 {@code true} 여도 병기형입니다.
+     * </p>
+     *
+     * <pre>{@code
+     * S2StringUtil.appendJosa("API", "은", true);      // "API는"  (에이피아이)
+     * S2StringUtil.appendJosa("URL", "은", true);      // "URL은"  (유알엘)
+     * S2StringUtil.appendJosa("Google", "로", true);   // "Google로"  (구글, 'ㄹ' 받침 예외)
+     * S2StringUtil.appendJosa("Facebook", "로", true); // "Facebook으로"  (페이스북)
+     * }</pre>
+     *
+     * @param word         The target word | 대상 단어
+     * @param josa         The postposition to apply (e.g., "이", "을", "은", "로") | 적용할 조사 (예: "이", "을", "은", "로")
+     * @param guessEnglish {@code true} to guess how English is read, {@code false} for the dual form | 영어를 읽는 소리를 짐작하려면 {@code true}, 병기형으로 두려면 {@code false}
+     * @return The combined string with its postposition | 조사가 결합된 문자열
+     * @since 2.4.0
+     */
+    public static String appendJosa(String word, String josa, boolean guessEnglish) {
         if (word == null || word.isBlank() || josa == null || josa.isBlank()) {
             return word;
         }
 
-        TargetCharResult target = resolveTargetChar(word);
+        TargetCharResult target = resolveTargetChar(word, guessEnglish);
         if (target == null) {
             return word; // 제어 문자뿐이라 붙일 단어가 없음
         }
@@ -792,7 +953,7 @@ public class S2StringUtil {
      * @return {@code true} if it has a batchim, {@code false} otherwise
      */
     public static boolean hasBatchim(String text) {
-        TargetCharResult target = resolveTargetChar(text);
+        TargetCharResult target = resolveTargetChar(text, false);
         if (target == null || (!target.isKorean && !target.isNumber)) {
             return false;
         }

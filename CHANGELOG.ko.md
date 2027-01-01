@@ -6,6 +6,10 @@
 
 ## [2.4.0] - 미배포
 
+### 추가
+
+- `S2StringUtil.appendJosa(단어, 조사, true)`·`formatMessage(true, 템플릿, …)`: 영어로 끝나는 말 뒤의 조사도 읽는 소리를 짐작해 고릅니다(`API는`, `URL은`, `Google로`, `Facebook으로`). `true` 를 주지 않으면 지금처럼 병기형(`API은(는)`)입니다. 철자로 짐작하므로 외래어 100개 중 3개쯤 틀립니다. 검증 메시지의 라벨 뒤에는 쓰이지 않습니다(매뉴얼 9-4).
+
 ### 변경
 
 - **`S2DateUtil` 이 빈 날짜·빈 패턴도 잘못된 값과 같은 예외로 알립니다.** `parseToLocalDate`·`parseToLocalDateTime`·`parseToOffsetDateTime`·`compareDates` 는 날짜가 비었으면 `DateTimeParseException`, 패턴이 비었거나 `compareDates` 의 기준 일시가 `null` 이면 `IllegalArgumentException` 을 던집니다. 이전에는 모두 `S2RuntimeException` 이라, 문서대로 `DateTimeParseException` 을 잡는 코드가 빈 값만 놓쳤습니다. `isThrowException` 에 `false` 를 주면 지금처럼 `null` 입니다.

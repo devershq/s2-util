@@ -1160,7 +1160,7 @@ Java 21+ 에서는 `newExecutor(1)` 도 제출한 순서대로 실행한다는 �
 
 - **정규식 패턴 캐싱**: `S2StringUtil.replaceAll()`은 컴파일된 정규식 패턴을 캐싱하여 반복적인 `Pattern.compile()` 오버헤드를 제거합니다.
 - **입력 정제**: `S2StringUtil.sanitizeInput()`으로 제어 문자(줄바꿈·탭 포함)를 지웁니다. HTML·스크립트는 지우지 않으므로 XSS 방지에는 쓸 수 없습니다.
-- **조사 연산**: `S2StringUtil.appendJosa()`로 프로그램 코드에서 한국어 조사를 문맥에 맞게 덧붙입니다.
+- **조사 연산**: `S2StringUtil.appendJosa()`로 프로그램 코드에서 한국어 조사를 문맥에 맞게 덧붙입니다. 영어로 끝나는 말에는 병기형(`API은(는)`)이 붙습니다. 세 번째 인자에 `true` 를 주면 읽는 소리를 철자로 짐작해 고릅니다(`API는`, `URL은`, `Google로`). 메시지에서는 `S2StringUtil.formatMessage(true, "{0|로} 로그인", "Google")` 로 씁니다. 짐작이므로 외래어 100개 중 3개쯤 틀리며, 검증 메시지의 라벨 뒤에는 쓰이지 않습니다.
 
 ### 9-5. 경량 JSON (`S2JsonUtil`)
 

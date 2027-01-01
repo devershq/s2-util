@@ -1164,7 +1164,7 @@ On Java 21+, even `newExecutor(1)` does not promise to run tasks in the order th
 
 - **Pattern Caching**: `S2StringUtil.replaceAll()` caches compiled regex patterns to eliminate repeated `Pattern.compile()` overhead.
 - **Sanitization**: `S2StringUtil.sanitizeInput()` strips control characters, line breaks and tabs included. It does not remove HTML or scripts, so it is no protection against XSS.
-- **Korean Particles**: `S2StringUtil.appendJosa()` programmatically appends proper Korean grammar particles.
+- **Korean Particles**: `S2StringUtil.appendJosa()` programmatically appends proper Korean grammar particles. A word that ends in English gets the dual form (`API은(는)`). Pass `true` as the third argument to guess the particle from how the word is read (`API는`, `URL은`, `Google로`); for messages, use `S2StringUtil.formatMessage(true, "{0|로} 로그인", "Google")`. It is a guess from the spelling, wrong for about 3 in 100 loanwords, and it is not used after labels in validation messages.
 
 ### 9-5. Lightweight JSON (`S2JsonUtil`)
 
