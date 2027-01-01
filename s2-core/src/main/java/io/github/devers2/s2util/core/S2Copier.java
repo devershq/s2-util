@@ -23,6 +23,10 @@ package io.github.devers2.s2util.core;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Proxy;
+import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -32,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
@@ -46,11 +51,11 @@ import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
 
 /**
- * High-performance object copy utility leveraging {@link S2Util}'s efficient data access mechanisms.
+ * Object copy utility built on {@link S2Util}'s data access.
  * <p>
  * This class provides a fluent builder pattern for copying data between objects (typically DTOs/VOs)
  * with support for field mapping, field exclusion, and null-aware copying strategies. It uses
- * {@link java.lang.invoke.MethodHandle}-based field access under the hood for optimal performance.
+ * {@link java.lang.invoke.MethodHandle}-based field access under the hood, looked up once per class.
  * </p>
  *
  * <p>
@@ -68,12 +73,12 @@ import io.github.devers2.s2util.log.S2Logger;
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * S2Util의 효율적인 데이터 접근 메커니즘을 활용한 고성능 객체 복사 유틸리티 클래스입니다.
+ * S2Util의 데이터 접근을 활용한 객체 복사 유틸리티 클래스입니다.
  * <p>
  * 유연한 빌더 패턴을 제공하여 객체 간(주로 DTO/VO) 데이터 복사를 수행하며,
  * 필드 매핑, 필드 제외, null 처리 전략 등을 지원합니다.
- * 내부적으로는 {@link java.lang.invoke.MethodHandle} 기반의 필드 접근을 사용하여
- * 최적의 성능을 보장합니다.
+ * 내부적으로는 {@link java.lang.invoke.MethodHandle} 기반의 필드 접근을 사용하며,
+ * 접근하는 방법은 클래스마다 한 번만 찾습니다.
  * </p>
  *
  * @author devers2
@@ -86,15 +91,15 @@ public class S2Copier<S> {
 
     private static final S2Logger logger = S2LogManager.getLogger(S2Copier.class);
 
-    private final S source;
+    private final Object source;
     private final Map<String, String> fieldMapping = new HashMap<>();
     private final Set<String> excludedFields = new HashSet<>();
     private final Set<String> deepCopyFields = new HashSet<>();
     private boolean ignoreNulls = false;
     private boolean deepCopyAll = false;
-    private static final int MAX_DEPTH = 100; // 순환참조 방지를 위한 깊이 제한
+    private static final int MAX_DEPTH = 500; // 스택이 넘치기 전에 멈추기 위한 깊이 제한(스택 512KB 인 스레드에서도 안전)
 
-    private S2Copier(S source) {
+    private S2Copier(Object source) {
         this.source = source;
     }
 
@@ -102,7 +107,8 @@ public class S2Copier<S> {
      * Creates and initializes an S2Copier instance with the source object.
      * <p>
      * This is the entry point for the fluent copying workflow. The source object serves as the
-     * data provider for the subsequent {@code to()} operations.
+     * data provider for the subsequent {@code to()} operations. The value of an {@link java.util.Optional} is used as the
+     * source. A list, an array or a string has no properties to copy, so copy its elements one by one.
      * </p>
      *
      * <p>
@@ -111,19 +117,32 @@ public class S2Copier<S> {
      * 복사할 원본 객체(Source)를 지정하여 S2Copier 인스턴스를 생성합니다.
      * <p>
      * 유연한 복사 워크플로우의 시작점이며, 원본 객체는 이후 {@code to()} 작업의
-     * 데이터 제공자 역할을 합니다.
+     * 데이터 제공자 역할을 합니다. {@link java.util.Optional} 이면 안의 값을 원본으로 씁니다. 목록·배열·문자열은 복사할 속성이 없으니
+     * 요소를 하나씩 복사하십시오.
      * </p>
      *
      * @param <S>    Source object type | 원본 객체의 타입
      * @param source The source object to copy from (must not be null) | 복사할 원본 객체 (null이 아니어야 함)
      * @return A new S2Copier instance initialized with the source object | 초기화된 S2Copier 인스턴스
-     * @throws IllegalArgumentException if source is null | source가 null인 경우
+     * @throws IllegalArgumentException if source is null, an empty {@code Optional}, or a collection, array or string |
+     *                                  source가 null 이거나 빈 {@code Optional}, 또는 컬렉션·배열·문자열인 경우
      */
     public static <S> S2Copier<S> from(S source) {
-        if (source == null) {
-            throw new IllegalArgumentException("Source object cannot be null.");
+        Object origin = source;
+        while (origin instanceof java.util.Optional<?> optional) {
+            origin = optional.orElse(null);
         }
-        return new S2Copier<>(source);
+        if (origin == null) {
+            throw new IllegalArgumentException("Source object cannot be null" + (source == null ? "." : ", but the Optional is empty."));
+        }
+        // 속성이 없는 값을 그대로 받으면 모든 칸이 빈 객체가 조용히 나온다
+        if (origin.getClass().isArray() || origin instanceof CharSequence
+                || origin instanceof java.util.Collection && isPlainCollection(origin.getClass())) {
+            throw new IllegalArgumentException("S2Copier copies the properties of one object, but the source is a "
+                    + origin.getClass().getTypeName()
+                    + ". Copy its elements one by one: list.stream().map(item -> S2Copier.from(item).to(ItemDto.class)).toList()");
+        }
+        return new S2Copier<>(origin);
     }
 
     /**
@@ -131,7 +150,8 @@ public class S2Copier<S> {
      * <p>
      * Use this method when the source object's field name differs from the target object's field name.
      * Multiple mappings can be chained together. If a target field is not explicitly mapped,
-     * the method will attempt to use a source field with the same name.
+     * the method will attempt to use a source field with the same name. Mapping a target field that was excluded before
+     * copies it again, so {@code exclude("id").map("userId", "id")} fills {@code id} from {@code userId}.
      * </p>
      *
      * <p>
@@ -140,7 +160,8 @@ public class S2Copier<S> {
      * 원본 객체의 필드명과 대상 객체의 필드명이 다를 때 매핑 규칙을 추가합니다.
      * <p>
      * 여러 매핑을 체이닝하여 추가할 수 있으며, 매핑되지 않은 대상 필드는
-     * 같은 이름의 원본 필드를 자동으로 탐색합니다.
+     * 같은 이름의 원본 필드를 자동으로 탐색합니다. 앞에서 제외한 대상 필드를 매핑하면 다시 복사합니다 —
+     * {@code exclude("id").map("userId", "id")} 는 {@code userId} 를 {@code id} 에 넣습니다.
      * </p>
      *
      * @param sourceFieldName The field name in the source object, a path ({@code address.city}) or the name of a no-arg method ({@code fullName}) | 원본 객체의 필드명, 경로({@code address.city}) 또는 인자 없는 메서드 이름({@code fullName})
@@ -149,6 +170,7 @@ public class S2Copier<S> {
      */
     public S2Copier<S> map(String sourceFieldName, String targetFieldName) {
         this.fieldMapping.put(targetFieldName, sourceFieldName);
+        this.excludedFields.remove(targetFieldName); // 나중에 적은 설정을 따른다
         return this;
     }
 
@@ -157,7 +179,8 @@ public class S2Copier<S> {
      * <p>
      * This method is useful when certain fields (e.g., sensitive data like passwords or internal IDs)
      * should not be copied to the target object. Multiple exclusions can be added by chaining
-     * multiple {@code exclude()} calls or by passing multiple field names as varargs.
+     * multiple {@code exclude()} calls or by passing multiple field names as varargs. For a Map target, both the source
+     * field names and the keys work. A name that looks like a typo of an existing field is logged as a warning.
      * </p>
      *
      * <p>
@@ -166,7 +189,8 @@ public class S2Copier<S> {
      * 복사 작업에서 제외할 대상 필드명을 지정합니다.
      * <p>
      * 암호나 내부 ID와 같이 민감한 데이터를 대상 객체로 복사하지 않아야 할 때 유용합니다.
-     * 여러 제외 필드를 추가할 수 있으며, 여러 번 체이닝하거나 가변 인자로 전달할 수 있습니다.
+     * 여러 제외 필드를 추가할 수 있으며, 여러 번 체이닝하거나 가변 인자로 전달할 수 있습니다. 대상이 Map 이면 원본 필드명과 키
+     * 둘 다 쓸 수 있습니다. 있는 필드의 이름을 잘못 적은 것으로 보이면 경고 로그를 남깁니다.
      * </p>
      *
      * @param fieldNames The target field names to exclude (varargs) | 제외할 필드명 목록 (가변 인자)
@@ -241,7 +265,7 @@ public class S2Copier<S> {
      * <p>
      * Only the specified fields will be deeply copied; all other fields are shallow copied.
      * This is useful when you want deep copies of collection fields while keeping reference copies
-     * of simple object fields for performance reasons.
+     * of simple object fields for performance reasons. An earlier {@link #deep()} no longer applies.
      * Circular references within specified fields are automatically detected and handled.
      * </p>
      *
@@ -252,13 +276,15 @@ public class S2Copier<S> {
      * <p>
      * 지정된 필드만 깊은 복사되며, 나머지는 얕은 복사됩니다.
      * 컬렉션 필드는 깊게 복사하면서 단순 객체 필드는 참조 복사로 유지하고 싶을 때 유용합니다.
+     * 앞에서 부른 {@link #deep()} 은 취소됩니다.
      * 지정된 필드 내의 순환참조는 자동으로 감지되고 처리됩니다.
      * </p>
      *
-     * @param fieldNames The field names to deep copy (varargs) | 깊은 복사할 필드명 목록 (가변 인자)
+     * @param fieldNames The field names to deep copy, in the source or in the target (varargs) | 깊은 복사할 필드명 목록, 원본과 대상 어느 쪽 이름이든 됨 (가변 인자)
      * @return This S2Copier instance for method chaining | 메서드 체이닝을 위한 이 인스턴스
      */
     public S2Copier<S> deepOnly(String... fieldNames) {
+        this.deepCopyAll = false;
         if (fieldNames != null) {
             for (var name : fieldNames) {
                 this.deepCopyFields.add(name);
@@ -317,8 +343,24 @@ public class S2Copier<S> {
      * @throws IllegalArgumentException if target is null or a record instance (use {@link #to(Class)}) | target이 null 이거나 레코드 인스턴스인 경우 ({@link #to(Class)} 사용)
      * @throws io.github.devers2.s2util.exception.S2PropertyAccessException if a source getter throws (exclude such fields with {@link #exclude(String...)}) | 원본 getter 가 예외를 던질 때 ({@link #exclude(String...)} 로 제외 가능)
      */
-    @SuppressWarnings("unchecked")
     public <T> T to(T target) {
+        return copyTo(target, false);
+    }
+
+    /**
+     * 필드마다 같이 쓰는, 복사 한 번의 조건.
+     *
+     * @param sameType 대상이 원본과 같은 타입(또는 그 하위 타입)인지
+     * @param created  대상을 이 복사기가 방금 만들었는지. 앱이 넣어 둔 값이 없어 final 컬렉션도 원본의 내용으로 채울 수 있다
+     * @param cloning  방금 만든 대상이 원본과 같은 클래스인지. getter·setter 를 거치지 않고 필드에 저장된 값을 그대로 옮긴다
+     * @param types    {@link #BOUND_TYPES}
+     */
+    private record Copying(Object target, boolean sameType, boolean created, boolean cloning, Map<String, Class<?>> types,
+            Map<Object, Object> visited) {
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> T copyTo(T target, boolean created) {
         if (target == null) {
             throw new IllegalArgumentException("Target object cannot be null.");
         }
@@ -333,12 +375,16 @@ public class S2Copier<S> {
         }
 
         // 일반 객체 타겟: target의 필드(상속 필드 포함)를 기준으로 복사
-        var fields = copyFields(S2Cache.getRealClass(target));
+        Class<?> targetClass = S2Cache.getRealClass(target);
+        Class<?> sourceClass = S2Cache.getRealClass(source);
+        var fields = copyFields(targetClass);
+        warnUnknownNames(targetClass);
         // Create a new visited map for deep copy tracking
         var visited = new IdentityHashMap<Object, Object>();
         // 원본을 되가리키는 참조(자식의 parent 등)는 또 하나의 복사본이 아니라 대상을 가리키게 한다. 대상이 다른 타입(DTO)이면 그 자리에
         // 넣을 수 없으므로 원본 타입으로 따로 복사한다
-        boolean sameType = S2Cache.getRealClass(source).isInstance(target);
+        boolean sameType = sourceClass.isInstance(target);
+        var copying = new Copying(target, sameType, created, created && sourceClass == targetClass, BOUND_TYPES.get(targetClass), visited);
         if (sameType) {
             visited.put(source, target);
         }
@@ -346,6 +392,11 @@ public class S2Copier<S> {
         // 깊은 복사할 객체·컬렉션은 나머지 값(id 등)을 다 채운 뒤에 넣는다. 먼저 넣으면 되가리키는 참조를 따라가다 아직 id 가 없는 대상이
         // Set 에 들어가 해시·정렬 위치가 어긋난다
         List<Runnable> nested = new ArrayList<>();
+        if (copying.cloning() && source instanceof java.util.Collection<?> elements) {
+            // 목록을 상속한 객체(쪽 정보를 담은 Page extends ArrayList)의 복제. 요소를 담는 JDK 쪽 필드 대신 요소를 옮긴다
+            fields = java.util.Arrays.stream(fields).filter(field -> !S2Util.isJdkClass(field.getDeclaringClass())).toArray(Field[]::new);
+            nested.add(() -> copyElements(elements, (java.util.Collection<Object>) target, visited));
+        }
         for (var field : fields) {
             var targetFieldName = field.getName();
 
@@ -358,27 +409,30 @@ public class S2Copier<S> {
             var sourceFieldName = fieldMapping.getOrDefault(targetFieldName, targetFieldName);
 
             // 2-1. 원본에 없는 속성은 대상 값을 그대로 둔다(일부 필드만 가진 DTO 로 엔티티를 갱신할 때 id 등이 null 로 지워지지 않도록)
-            if (!sourceHasProperty(sourceFieldName, fieldMapping.containsKey(targetFieldName))) {
+            boolean mapped = fieldMapping.containsKey(targetFieldName);
+            if (!sourceHasProperty(sourceFieldName, mapped)) {
                 continue;
             }
 
             try {
                 // 3. Source에서 값을 그대로 가져온다(빈 문자열·빈 컬렉션을 null 로 바꾸지 않음).
-                var value = unwrapOptional(S2Util.getValue(source, sourceFieldName), field.getType());
+                boolean stored = copying.cloning() && !mapped && field.canAccess(target);
+                var value = stored ? S2Util.getStoredValue(source, field)
+                        : unwrapOptional(S2Util.getValue(source, sourceFieldName), field.getType());
                 // 4. Null 무시 설정 체크
                 if (value == null && ignoreNulls) {
                     continue;
                 }
 
                 // 5. Deep copy 필요 여부 확인
-                if (value != null && (deepCopyAll || deepCopyFields.contains(sourceFieldName)) && !isSharedValue(value)) {
+                if (value != null && isDeep(sourceFieldName, targetFieldName) && !isSharedValue(value)) {
                     var original = value;
-                    nested.add(() -> writeField(target, field, original, true, sameType, visited));
+                    nested.add(() -> writeField(copying, field, original, true, stored));
                     continue;
                 }
 
                 // 6. Target에 값을 설정한다
-                writeField(target, field, value, false, sameType, visited);
+                writeField(copying, field, value, false, stored);
             } catch (S2PropertyAccessException | DepthExceededException e) {
                 // getter 의 실패·깊이 초과는 빠진 값으로 넘기지 않는다(읽지 못하는 필드는 exclude 로 제외)
                 throw e;
@@ -392,14 +446,49 @@ public class S2Copier<S> {
         return target;
     }
 
-    /** 대상 필드 하나에 값을 쓴다(필요하면 깊은 복사). 타입이 달라 쓰지 못하면 S2Util.cast 로 변환해 다시 시도한다("12" → int 등) */
-    private void writeField(Object target, Field field, Object value, boolean deep, boolean sameType, Map<Object, Object> visited) {
+    private void copyElements(java.util.Collection<?> elements, java.util.Collection<Object> target, Map<Object, Object> visited) {
+        for (Object element : elementsOf(elements)) {
+            try {
+                target.add(element != null && deepCopyAll ? deepCopyValue(element, Object.class, visited, 1) : element);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new S2RuntimeException("Failed to copy an element of " + source.getClass().getName(), e);
+            }
+        }
+    }
+
+    /** 이 필드를 깊은 복사하는지. {@link #deepOnly} 의 이름은 원본과 대상 어느 쪽이든 된다 */
+    private boolean isDeep(String sourceFieldName, String targetFieldName) {
+        return deepCopyAll || deepCopyFields.contains(sourceFieldName) || deepCopyFields.contains(targetFieldName);
+    }
+
+    /**
+     * 대상 필드 하나에 값을 쓴다(필요하면 깊은 복사). 타입이 달라 쓰지 못하면 S2Util.cast 로 변환해 다시 시도한다("12" → int 등)
+     *
+     * @param stored 필드에 저장된 값을 그대로 옮기는 복제인지({@link #writeStored})
+     */
+    private void writeField(Copying copying, Field field, Object value, boolean deep, boolean stored) {
         var name = field.getName();
+        var target = copying.target();
+        var visited = copying.visited();
         try {
             var written = deep ? deepCopyValue(value, field.getType(), visited, 0) : value;
-            if (!S2Util.setValue(target, name, null, written)
-                    && !setConverted(target, name, field.getType(), written)
-                    && !(deep && sameType && fillFinal(target, field, value, written, visited))) {
+            if (stored) {
+                if (!writeStored(target, field, value, written, visited)) {
+                    logSkipped(name, null);
+                }
+                return;
+            }
+            // 타입 변수로 선언한 필드(Base<T> 의 T id)는 아무 값이나 받으므로, 하위 클래스가 정한 타입(Long)과 다르면 바로 쓰지 않고 변환한다
+            Class<?> type = copying.types().getOrDefault(name, field.getType());
+            boolean fits = type == field.getType() || written == null || type.isInstance(written);
+            boolean done = fits && S2Util.setValue(target, name, null, written) || setConverted(target, name, type, written);
+            // 요소 타입이 다른 컬렉션(Entity 목록 → DTO 목록)은 final 필드에 넣지 않는다
+            if (!done && (copying.created() || deep && copying.sameType()) && (copying.sameType() || holdsElements(field, written))) {
+                done = fillFinal(target, field, value, written, visited);
+            }
+            if (!done) {
                 logSkipped(name, null);
             }
         } catch (S2PropertyAccessException | DepthExceededException e) {
@@ -407,6 +496,34 @@ public class S2Copier<S> {
         } catch (Exception e) {
             logSkipped(name, e);
         }
+    }
+
+    /** 같은 클래스로 만든 복사본의 필드에 값을 바로 쓴다. {@code final} 이면 이미 가진 컬렉션·Map 을 채운다 */
+    private static boolean writeStored(Object copy, Field field, Object original, Object value, Map<Object, Object> visited)
+            throws IllegalAccessException {
+        if (Modifier.isFinal(field.getModifiers())) {
+            return fillFinal(copy, field, original, value, visited);
+        }
+        field.set(copy, value);
+        return true;
+    }
+
+    /** 컬렉션·Map 의 내용이 이 필드에 선언한 요소 타입({@code List<ItemDto>})에 모두 맞는지. 요소 타입을 적지 않은 필드는 늘 true */
+    private static boolean holdsElements(Field field, Object value) {
+        if (!(field.getGenericType() instanceof ParameterizedType declared)) {
+            return true;
+        }
+        Type[] types = declared.getActualTypeArguments();
+        if (value instanceof java.util.Collection<?> elements && types.length == 1) {
+            return areInstances(elements, types[0]);
+        }
+        return !(value instanceof Map<?, ?> map) || types.length != 2
+                || areInstances(map.keySet(), types[0]) && areInstances(map.values(), types[1]);
+    }
+
+    private static boolean areInstances(java.util.Collection<?> elements, Type declared) {
+        Type raw = declared instanceof ParameterizedType parameterized ? parameterized.getRawType() : declared;
+        return !(raw instanceof Class<?> type) || elements.stream().allMatch(element -> element == null || type.isInstance(element));
     }
 
     /**
@@ -444,7 +561,7 @@ public class S2Copier<S> {
     /** 깊은 복사에서도 원본과 함께 쓰는 불변 값(문자열·숫자·날짜·enum·예외 등)인지 */
     private static boolean isSharedValue(Object value) {
         return value instanceof Enum || value instanceof Throwable
-                || (isJdkClass(value.getClass()) && !value.getClass().isArray()
+                || (S2Util.isJdkClass(value.getClass()) && !value.getClass().isArray()
                 && !(value instanceof java.util.Collection) && !(value instanceof Map) && !(value instanceof java.util.Date));
     }
 
@@ -488,11 +605,17 @@ public class S2Copier<S> {
                 }
             }
             sourceNames.addAll(entries.keySet());
+        } else if (Proxy.isProxyClass(source.getClass())) {
+            sourceNames.addAll(PROXY_PROPERTIES.get(source.getClass()));
         } else {
             for (var field : copyFields(S2Cache.getRealClass(source))) {
-                sourceNames.add(field.getName());
+                // 목록을 상속한 객체에서 JDK 가 요소를 담는 필드(elementData, size)는 앱의 속성이 아니다
+                if (!(source instanceof java.util.Collection) || !S2Util.isJdkClass(field.getDeclaringClass())) {
+                    sourceNames.add(field.getName());
+                }
             }
         }
+        warnUnknownNames(null);
 
         // fieldMapping: {targetKey -> sourceFieldName} 을 원본 이름으로 찾을 수 있게 뒤집는다(한 원본을 여러 키로 보낼 수 있음)
         Map<String, List<String>> targetKeys = new HashMap<>();
@@ -501,6 +624,9 @@ public class S2Copier<S> {
         for (var sourceFieldName : sourceNames) {
             // 매핑이 있으면 그 키들로, 없으면 원본 이름으로 넣는다
             List<String> mapped = targetKeys.remove(sourceFieldName);
+            if (mapped == null && fieldMapping.containsKey(sourceFieldName)) {
+                continue; // 이 이름의 키에는 map 으로 정한 다른 속성이 들어간다
+            }
             for (var mapKey : mapped != null ? mapped : List.of(sourceFieldName)) {
                 putToMap(targetMap, sourceFieldName, mapKey, entries, visited);
             }
@@ -533,7 +659,7 @@ public class S2Copier<S> {
             }
 
             // 4. Deep copy 필요 여부 확인
-            if (value != null && (deepCopyAll || deepCopyFields.contains(sourceFieldName))) {
+            if (value != null && isDeep(sourceFieldName, mapKey)) {
                 value = deepCopyValue(value, Object.class, visited, 0);
             }
 
@@ -588,7 +714,7 @@ public class S2Copier<S> {
                     e);
         }
         // 복사 중의 예외(getter 실패 등)는 인스턴스 생성 실패로 감싸지 않고 그대로 알린다
-        return to(instance);
+        return copyTo(instance, true);
     }
 
     /**
@@ -709,26 +835,39 @@ public class S2Copier<S> {
             return copiedSet;
         }
         if (source instanceof java.util.Collection<?> sourceCollection) {
+            Object[] elements = elementsOf(source);
             java.util.Collection<Object> copiedCollection = newCollectionLike(sourceCollection);
+            if (losesAddedFields(sourceClass, copiedCollection)) {
+                warnShared(sourceClass);
+                return source;
+            }
             visited.put(source, copiedCollection);
-            for (var element : sourceCollection) {
+            for (var element : elements) {
                 copiedCollection.add(element != null ? deepCopyValue(element, Object.class, visited, depth + 1) : null);
             }
+            copyState(source, copiedCollection, ADDED_FIELDS.get(sourceClass), visited, depth);
             return copiedCollection;
         }
         if (source instanceof Map<?, ?> sourceMap) {
+            Object[] entries = elementsOf(source);
             Map<Object, Object> copiedMap = newMapLike(sourceMap);
-            visited.put(source, copiedMap);
-            for (var entry : sourceMap.entrySet()) {
-                var value = entry.getValue();
-                copiedMap.put(entry.getKey(), value != null ? deepCopyValue(value, Object.class, visited, depth + 1) : null);
+            if (losesAddedFields(sourceClass, copiedMap)) {
+                warnShared(sourceClass);
+                return source;
             }
+            visited.put(source, copiedMap);
+            for (var entry : entries) {
+                var value = ((Map.Entry<?, ?>) entry).getValue();
+                copiedMap.put(((Map.Entry<?, ?>) entry).getKey(),
+                        value != null ? deepCopyValue(value, Object.class, visited, depth + 1) : null);
+            }
+            copyState(source, copiedMap, ADDED_FIELDS.get(sourceClass), visited, depth);
             return copiedMap;
         }
 
         // JDK 값 타입(LocalDate·BigDecimal·UUID·enum 등): 불변이므로 그대로 공유
         // (내부 필드에 접근할 수 없어 복사를 시도하면 값이 통째로 빠지던 문제 방지). 직접 만든 예외도 문구·원인이 JDK 의 Throwable 에 있어 같다
-        if (source instanceof Enum || source instanceof Throwable || isJdkClass(sourceClass)) {
+        if (source instanceof Enum || source instanceof Throwable || S2Util.isJdkClass(sourceClass)) {
             return source;
         }
         if (LOSES_JDK_STATE.get(sourceClass)) {
@@ -745,28 +884,7 @@ public class S2Copier<S> {
             // Try to create a new instance (protected·private 기본 생성자 포함, 예: JPA 엔티티)
             var copiedObject = newInstance(sourceClass);
             visited.put(source, copiedObject);
-
-            // 불변 값(id 등)을 먼저 채우고 객체·컬렉션은 그다음에 채운다(되가리키는 Set 의 해시·정렬이 어긋나지 않도록 — to(Object) 참고)
-            Map<Field, Object> nested = new LinkedHashMap<>();
-            for (var field : copyFields(sourceClass)) {
-                Object fieldValue;
-                try {
-                    fieldValue = unwrapOptional(S2Util.getValue(source, field.getName()), field.getType());
-                } catch (S2PropertyAccessException e) {
-                    throw e;
-                } catch (RuntimeException e) {
-                    logSkipped(field.getName(), e);
-                    continue;
-                }
-                if (fieldValue != null && !isSharedValue(fieldValue)) {
-                    nested.put(field, fieldValue);
-                } else {
-                    copyNestedField(copiedObject, field, fieldValue, visited, depth);
-                }
-            }
-            for (var entry : nested.entrySet()) {
-                copyNestedField(copiedObject, entry.getKey(), entry.getValue(), visited, depth);
-            }
+            copyState(source, copiedObject, copyFields(sourceClass), visited, depth);
             return copiedObject;
         } catch (S2PropertyAccessException | DepthExceededException e) {
             visited.remove(source);
@@ -779,11 +897,41 @@ public class S2Copier<S> {
         }
     }
 
+    /**
+     * 같은 클래스로 만든 복사본에 필드 값을 깊은 복사로 옮긴다. 불변 값(id 등)을 먼저 채우고 객체·컬렉션은 그다음에 채운다(되가리키는 Set 의
+     * 해시·정렬이 어긋나지 않도록 — to(Object) 참고).
+     */
+    private void copyState(Object source, Object copiedObject, Field[] fields, Map<Object, Object> visited, int depth) {
+        Map<Field, Object> nested = new LinkedHashMap<>();
+        for (var field : fields) {
+            Object fieldValue;
+            try {
+                fieldValue = field.canAccess(copiedObject) ? S2Util.getStoredValue(source, field)
+                        : unwrapOptional(S2Util.getValue(source, field.getName()), field.getType());
+            } catch (S2PropertyAccessException e) {
+                throw e;
+            } catch (IllegalAccessException | RuntimeException e) {
+                logSkipped(field.getName(), e);
+                continue;
+            }
+            if (fieldValue != null && !isSharedValue(fieldValue)) {
+                nested.put(field, fieldValue);
+            } else {
+                copyNestedField(copiedObject, field, fieldValue, visited, depth);
+            }
+        }
+        for (var entry : nested.entrySet()) {
+            copyNestedField(copiedObject, entry.getKey(), entry.getValue(), visited, depth);
+        }
+    }
+
     private void copyNestedField(Object copiedObject, Field field, Object fieldValue, Map<Object, Object> visited, int depth) {
         try {
             var copiedFieldValue = fieldValue != null ? deepCopyValue(fieldValue, field.getType(), visited, depth + 1) : null;
-            if (!S2Util.setValue(copiedObject, field.getName(), null, copiedFieldValue)
-                    && !fillFinal(copiedObject, field, fieldValue, copiedFieldValue, visited)) {
+            boolean written = field.canAccess(copiedObject)
+                    ? writeStored(copiedObject, field, fieldValue, copiedFieldValue, visited)
+                    : S2Util.setValue(copiedObject, field.getName(), null, copiedFieldValue);
+            if (!written) {
                 logSkipped(field.getName(), null);
             }
         } catch (S2PropertyAccessException | DepthExceededException e) {
@@ -825,9 +973,51 @@ public class S2Copier<S> {
         }
     }
 
-    private static boolean isJdkClass(Class<?> type) {
-        ClassLoader loader = type.getClassLoader();
-        return loader == null || loader == ClassLoader.getPlatformClassLoader();
+    /**
+     * 컬렉션의 요소나 Map 의 항목을 꺼낸다. 세션이 닫힌 Hibernate 지연 로딩 목록처럼 읽지 못하면 빠진 값으로 넘기지 않고 알린다 —
+     * getter 의 실패와 같다.
+     */
+    private static Object[] elementsOf(Object source) {
+        try {
+            return (source instanceof Map<?, ?> map ? map.entrySet() : (java.util.Collection<?>) source).toArray();
+        } catch (UnsupportedOperationException e) {
+            throw e; // 훑어보기를 지원하지 않는 컬렉션
+        } catch (RuntimeException e) {
+            throw new S2PropertyAccessException(source instanceof Map ? "entrySet()" : "toArray()", source.getClass(), e);
+        }
+    }
+
+    /** 지연 로딩용 컬렉션을 넣는 JPA 구현체. 그 컬렉션의 필드는 세션 등 내부 상태다 */
+    private static final List<String> PERSISTENCE_PACKAGES = List.of("org.hibernate.", "org.eclipse.persistence.",
+            "org.apache.openjpa.", "org.datanucleus.");
+
+    /** 요소만 담는 컬렉션인지(JDK 와 JPA 구현체의 것). 앱이 만든 컬렉션에는 쪽 번호 같은 속성이 있을 수 있다 */
+    private static boolean isPlainCollection(Class<?> type) {
+        return S2Util.isJdkClass(type) || PERSISTENCE_PACKAGES.stream().anyMatch(type.getName()::startsWith);
+    }
+
+    /**
+     * 앱이 JDK 의 컬렉션·Map 구현체를 상속하며 더한 필드({@code Page extends ArrayList} 의 {@code total}). 요소는 JDK 클래스가 담으므로
+     * 이 필드들만 따로 옮기면 된다. 추상 클래스({@code AbstractList})를 상속했으면 필드가 곧 요소를 담는 곳이라 옮기지 않는다.
+     */
+    private static final ClassValue<Field[]> ADDED_FIELDS = new ClassValue<>() {
+        @Override
+        protected Field[] computeValue(Class<?> type) {
+            Class<?> jdkClass = type;
+            while (!S2Util.isJdkClass(jdkClass)) {
+                jdkClass = jdkClass.getSuperclass();
+            }
+            if (isPlainCollection(type) || jdkClass == Object.class || Modifier.isAbstract(jdkClass.getModifiers())) {
+                return new Field[0];
+            }
+            return java.util.Arrays.stream(copyFields(type)).filter(field -> !S2Util.isJdkClass(field.getDeclaringClass()))
+                    .toArray(Field[]::new);
+        }
+    };
+
+    /** 더한 필드가 있는 컬렉션을 같은 클래스로 만들지 못했는지(기본 생성자가 없음 등) */
+    private static boolean losesAddedFields(Class<?> sourceClass, Object copy) {
+        return copy.getClass() != sourceClass && ADDED_FIELDS.get(sourceClass).length > 0;
     }
 
     /**
@@ -841,7 +1031,7 @@ public class S2Copier<S> {
                 return false; // 새로 만들지 못해 어차피 원본을 공유한다
             }
             Class<?> jdkClass = type.getSuperclass();
-            while (!isJdkClass(jdkClass)) {
+            while (!S2Util.isJdkClass(jdkClass)) {
                 jdkClass = jdkClass.getSuperclass();
             }
             return copyFields(jdkClass).length > 0;
@@ -878,13 +1068,15 @@ public class S2Copier<S> {
 
     /**
      * Fields to copy for a class: instance fields of the class and its superclasses (subclass first, a
-     * subclass field hides a superclass field of the same name), excluding static and synthetic fields.
+     * subclass field hides a superclass field of the same name), excluding static and synthetic fields and the ones
+     * Hibernate adds when it enhances an entity. The fields are accessible where the module allows it.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 복사할 필드 목록입니다. 클래스와 상위 클래스의 인스턴스 필드(하위 클래스 먼저, 같은 이름이면 하위 클래스 필드가
-     * 가림)이며 static·합성 필드는 제외합니다.
+     * 가림)이며 static·합성 필드와, Hibernate 가 엔티티를 강화하며 더한 필드(복제하면 원본의 영속 상태까지 옮겨져 복제본이
+     * 저장되지 않음)는 제외합니다. 모듈이 허용하면 접근할 수 있게 열어 둡니다.
      */
     private static final ClassValue<Field[]> COPY_FIELDS = new ClassValue<>() {
         @Override
@@ -892,8 +1084,9 @@ public class S2Copier<S> {
             Map<String, Field> fields = new LinkedHashMap<>();
             for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
                 for (Field f : c.getDeclaredFields()) {
-                    if (!Modifier.isStatic(f.getModifiers()) && !f.isSynthetic()) {
-                        fields.putIfAbsent(f.getName(), f);
+                    if (!Modifier.isStatic(f.getModifiers()) && !f.isSynthetic() && !f.getName().startsWith(S2Util.ENHANCED_PREFIX)
+                            && fields.putIfAbsent(f.getName(), f) == null) {
+                        f.trySetAccessible();
                     }
                 }
             }
@@ -905,11 +1098,65 @@ public class S2Copier<S> {
         return COPY_FIELDS.get(type);
     }
 
+    /** 타입 변수로 선언한 필드({@code Base<T>} 의 {@code T id})에 하위 클래스가 정한 타입({@code Member extends Base<Long>} 이면 Long). 정하지 않은 것은 없음 */
+    private static final ClassValue<Map<String, Class<?>>> BOUND_TYPES = new ClassValue<>() {
+        @Override
+        protected Map<String, Class<?>> computeValue(Class<?> type) {
+            Map<Type, Type> bindings = new HashMap<>();
+            for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+                if (c.getGenericSuperclass() instanceof ParameterizedType parent) {
+                    var variables = c.getSuperclass().getTypeParameters();
+                    for (int i = 0; i < variables.length; i++) {
+                        bindings.put(variables[i], parent.getActualTypeArguments()[i]);
+                    }
+                }
+            }
+            Map<String, Class<?>> types = new HashMap<>();
+            for (Field field : copyFields(type)) {
+                Type declared = field.getGenericType();
+                if (!(declared instanceof TypeVariable)) {
+                    continue;
+                }
+                while (declared instanceof TypeVariable) {
+                    declared = bindings.get(declared);
+                }
+                if ((declared instanceof ParameterizedType bound ? bound.getRawType() : declared) instanceof Class<?> actual) {
+                    types.put(field.getName(), actual);
+                }
+            }
+            return Map.copyOf(types);
+        }
+    };
+
+    /**
+     * JDK 프록시(Spring Data 의 인터페이스 프로젝션 등)의 속성 이름. 프록시에는 앱의 필드가 없어 인터페이스의 getter 로 찾는다. Spring 이 덧붙인
+     * 인터페이스({@code TargetAware}, {@code Advised})는 앱의 속성이 아니라 뺀다.
+     */
+    private static final ClassValue<Set<String>> PROXY_PROPERTIES = new ClassValue<>() {
+        @Override
+        protected Set<String> computeValue(Class<?> type) {
+            Set<String> names = new LinkedHashSet<>();
+            for (Class<?> contract : type.getInterfaces()) {
+                if (!contract.getName().startsWith("org.springframework.")) {
+                    names.addAll(List.of(S2Util.getterProperties(contract)));
+                }
+            }
+            return names;
+        }
+    };
+
     /**
      * 원본과 같은 종류의 빈 컬렉션. 정렬 기준(TreeSet·ConcurrentSkipListSet·PriorityQueue)은 유지하고, 그 밖은 원본 클래스의 기본 생성자,
      * 만들 수 없으면(List.of 같은 불변 컬렉션 등) List → ArrayList, Set → LinkedHashSet, 그 밖 → LinkedList.
      */
     private static java.util.Collection<Object> newCollectionLike(java.util.Collection<?> source) {
+        if (ADDED_FIELDS.get(source.getClass()).length > 0) {
+            java.util.Collection<Object> same = tryNewInstance(source.getClass(), java.util.Collection.class);
+            if (same != null && (!(source instanceof SortedSet<?> sorted)
+                    || java.util.Objects.equals(sorted.comparator(), ((SortedSet<?>) (Object) same).comparator()))) {
+                return same;
+            }
+        }
         if (source instanceof java.util.concurrent.ConcurrentSkipListSet<?> sorted) {
             return new java.util.concurrent.ConcurrentSkipListSet<>(castComparator(sorted.comparator()));
         }
@@ -941,6 +1188,13 @@ public class S2Copier<S> {
      */
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private static Map<Object, Object> newMapLike(Map<?, ?> source) {
+        if (ADDED_FIELDS.get(source.getClass()).length > 0) {
+            Map<Object, Object> same = tryNewInstance(source.getClass(), Map.class);
+            if (same != null && (!(source instanceof SortedMap<?, ?> sorted)
+                    || java.util.Objects.equals(sorted.comparator(), ((SortedMap<?, ?>) (Object) same).comparator()))) {
+                return same;
+            }
+        }
         if (source instanceof java.util.concurrent.ConcurrentNavigableMap<?, ?> sorted) {
             return new java.util.concurrent.ConcurrentSkipListMap<>(castComparator(sorted.comparator()));
         }
@@ -958,11 +1212,11 @@ public class S2Copier<S> {
 
     /**
      * 공개 기본 생성자가 있으면 새 인스턴스, 없거나 실패하면 null (JDK 내부 불변 컬렉션 등).
-     * Hibernate 컬렉션(PersistentBag 등)은 공개 기본 생성자가 있어도 세션·내용이 없는 껍데기라 쓰지 않는다(일반 컬렉션으로 복사).
+     * Hibernate 등 JPA 구현체의 컬렉션(PersistentBag 등)은 공개 기본 생성자가 있어도 세션·내용이 없는 껍데기라 쓰지 않는다(일반 컬렉션으로 복사).
      */
     @SuppressWarnings("unchecked")
     private static <T> T tryNewInstance(Class<?> type, Class<?> expected) {
-        if (type.getName().startsWith("org.hibernate.")) {
+        if (!S2Util.isJdkClass(type) && isPlainCollection(type)) {
             return null;
         }
         try {
@@ -984,19 +1238,22 @@ public class S2Copier<S> {
      * @param mapped {@link #map} 으로 이름을 적은 속성인지. 아니면 대상 필드의 이름에서 온 것
      */
     private boolean sourceHasProperty(String name, boolean mapped) {
-        if (name.indexOf('.') >= 0 || name.indexOf('[') >= 0) {
-            return true; // 경로는 getValue 가 판단
-        }
+        // 경로("address.city")의 나머지는 getValue 가 판단한다. 첫 마디부터 없는 이름이면 대상의 값을 null 로 지우지 않는다
+        int end = pathStart(name);
+        String first = end > 0 ? name.substring(0, end) : name;
         if (source instanceof Map<?, ?> map) {
-            return map.containsKey(name) || S2Util.getValue(map, name) != null;
+            return map.containsKey(name) || map.containsKey(first) || S2Util.getValue(map, name) != null;
         }
         Class<?> type = S2Cache.getRealClass(source);
         SourceNames names = SOURCE_NAMES.get(type);
-        if (names.properties().contains(name)) {
+        if (end == 0 || names.properties().contains(first)) {
             return true;
         }
-        AtomicBoolean warned = names.methods().get(name);
+        AtomicBoolean warned = names.methods().get(first);
         if (warned == null || mapped) {
+            if (warned == null && mapped && isFirstCheck(type, "map", name)) {
+                warnUnknownName(type, "map", name, similarName(first, names.properties()), false);
+            }
             return warned != null;
         }
         if (warned.compareAndSet(false, true)) {
@@ -1009,6 +1266,118 @@ public class S2Copier<S> {
             }
         }
         return false;
+    }
+
+    /** 경로에서 첫 마디가 끝나는 곳({@code .} 이나 {@code [}). 경로가 아니면 -1 */
+    private static int pathStart(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            if (name.charAt(i) == '.' || name.charAt(i) == '[') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 이름을 잘못 적어 아무 일도 하지 않는 설정을 알린다({@code exclude("passwrod")} 는 비밀번호를 그대로 복사한다). 여러 타입에 같이 쓰는
+     * 공용 제외 목록도 있으므로, {@code exclude}·{@code deepOnly} 는 비슷한 이름의 속성이 있을 때만 알린다.
+     *
+     * @param targetClass 대상 클래스. Map 이면 null
+     */
+    private void warnUnknownNames(Class<?> targetClass) {
+        if (excludedFields.isEmpty() && deepCopyFields.isEmpty() && (fieldMapping.isEmpty() || targetClass == null)) {
+            return;
+        }
+        Class<?> sourceClass = S2Cache.getRealClass(source);
+        Class<?> owner = targetClass == null ? sourceClass : targetClass;
+        Set<String> targetNames = targetClass == null ? fieldMapping.keySet() : SOURCE_NAMES.get(targetClass).properties();
+        Set<String> sourceNames = source instanceof Map ? Set.of() : SOURCE_NAMES.get(sourceClass).properties();
+        excludedFields.forEach(name -> warnIfMisspelled(owner, "exclude", name, targetNames, sourceNames));
+        deepCopyFields.forEach(name -> warnIfMisspelled(owner, "deepOnly", name, targetNames, sourceNames));
+        if (targetClass != null) {
+            fieldMapping.keySet().stream().filter(name -> !targetNames.contains(name) && isFirstCheck(targetClass, "map", name))
+                    .forEach(name -> warnUnknownName(targetClass, "map", name, similarName(name, targetNames), pathStart(name) > 0));
+        }
+    }
+
+    private void warnIfMisspelled(Class<?> owner, String setting, String name, Set<String> targetNames, Set<String> sourceNames) {
+        if (name == null || targetNames.contains(name) || sourceNames.contains(name) || source instanceof Map<?, ?> map && map.containsKey(name)
+                || !isFirstCheck(owner, setting, name)) {
+            return;
+        }
+        int end = pathStart(name);
+        String first = end > 0 ? name.substring(0, end) : name;
+        boolean path = end > 0 && (targetNames.contains(first) || sourceNames.contains(first));
+        String similar = similarName(name, targetNames);
+        similar = similar == null ? similarName(name, sourceNames) : similar;
+        if (path || similar != null) {
+            warnUnknownName(owner, setting, name, similar, path);
+        }
+    }
+
+    /**
+     * 클래스마다 이미 살펴본 설정. 복사할 때마다 이름을 다시 비교하지 않고, 같은 경고를 되풀이하지 않게 한다. 이름이 계속 바뀌는 앱에서 끝없이
+     * 쌓이지 않게 {@link #MAX_CHECKED_NAMES} 개까지만 살펴본다.
+     */
+    private static final ClassValue<Set<String>> CHECKED_NAMES = new ClassValue<>() {
+        @Override
+        protected Set<String> computeValue(Class<?> type) {
+            return java.util.concurrent.ConcurrentHashMap.newKeySet();
+        }
+    };
+    private static final int MAX_CHECKED_NAMES = 200;
+
+    private static boolean isFirstCheck(Class<?> owner, String setting, String name) {
+        Set<String> checked = CHECKED_NAMES.get(owner);
+        String key = setting + ' ' + name;
+        return !checked.contains(key) && checked.size() < MAX_CHECKED_NAMES && checked.add(key);
+    }
+
+    /**
+     * @param similar 적으려던 것으로 보이는 이름. 없으면 null
+     * @param path    필드 이름을 적을 자리에 경로({@code address.city})를 적었는지
+     */
+    private static void warnUnknownName(Class<?> owner, String setting, String name, String similar, boolean path) {
+        if (S2Util.isKorean()) {
+            logger.warn("[S2Copier] {} 에 적은 이름 \"{}\" 이(가) {} 에 없어 이 설정은 아무 일도 하지 않습니다.{}", setting, name, owner.getName(),
+                    path ? " 경로가 아니라 필드 이름을 적으십시오."
+                            : similar != null ? " \"" + similar + "\" 을(를) 잘못 적었는지 확인하십시오." : "");
+        } else {
+            logger.warn("[S2Copier] The name \"{}\" given to {} has no effect: {} has no such property.{}", name, setting, owner.getName(),
+                    path ? " Use a field name, not a path." : similar != null ? " Did you mean \"" + similar + "\"?" : "");
+        }
+    }
+
+    private static String similarName(String name, Set<String> names) {
+        return names.stream().filter(candidate -> isMisspelled(name, candidate)).findFirst().orElse(null);
+    }
+
+    /**
+     * 대소문자·밑줄만 다르거나, 한 글자를 빠뜨렸거나 더했거나 바꿨거나, 이웃한 두 글자의 순서를 바꾼 이름인지. 세 글자 이하({@code id},
+     * {@code ip})와 번호({@code phone1}, {@code phone2})가 다른 것은 원래 다른 이름으로 본다.
+     */
+    private static boolean isMisspelled(String name, String actual) {
+        String a = name.replace("_", "").toLowerCase(Locale.ROOT);
+        String b = actual.replace("_", "").toLowerCase(Locale.ROOT);
+        int shorter = Math.min(a.length(), b.length());
+        int start = 0;
+        while (start < shorter && a.charAt(start) == b.charAt(start)) {
+            start++;
+        }
+        int tail = 0;
+        while (tail < shorter - start && a.charAt(a.length() - 1 - tail) == b.charAt(b.length() - 1 - tail)) {
+            tail++;
+        }
+        String left = a.substring(start, a.length() - tail);
+        String right = b.substring(start, b.length() - tail);
+        if (left.isEmpty() && right.isEmpty()) {
+            return true;
+        }
+        if (shorter <= 3 || (left + right).chars().anyMatch(Character::isDigit)) {
+            return false;
+        }
+        return left.length() <= 1 && right.length() <= 1
+                || left.length() == 2 && right.length() == 2 && left.charAt(0) == right.charAt(1) && left.charAt(1) == right.charAt(0);
     }
 
     /**
@@ -1081,6 +1450,7 @@ public class S2Copier<S> {
         Class<?>[] types = new Class<?>[components.length];
         Object[] args = new Object[components.length];
         var visited = new IdentityHashMap<Object, Object>();
+        warnUnknownNames(recordClass);
         for (int i = 0; i < components.length; i++) {
             String name = components[i].getName();
             Class<?> type = components[i].getType();
@@ -1090,7 +1460,7 @@ public class S2Copier<S> {
             if (!excludedFields.contains(name) && sourceHasProperty(sourceName, fieldMapping.containsKey(name))) {
                 value = unwrapOptional(S2Util.getValue(source, sourceName), type);
                 try {
-                    if (value != null && (deepCopyAll || deepCopyFields.contains(sourceName))) {
+                    if (value != null && isDeep(sourceName, name)) {
                         value = deepCopyValue(value, type, visited, 0);
                     }
                 } catch (S2PropertyAccessException | DepthExceededException e) {

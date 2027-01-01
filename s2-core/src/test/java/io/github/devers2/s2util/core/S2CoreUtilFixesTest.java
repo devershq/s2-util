@@ -742,4 +742,33 @@ class S2CoreUtilFixesTest {
         assertTrue(e.getMessage().contains("null element"), e.getMessage());
         assertTrue(e.getMessage().contains("queue"), e.getMessage());
     }
+
+    public static class Tagged {
+        final java.util.List<String> tags = new java.util.ArrayList<>();
+
+        public Tagged(String... tags) {
+            setTags(tags);
+        }
+
+        public void setTags(String... tags) {
+            this.tags.clear();
+            this.tags.addAll(java.util.List.of(tags));
+        }
+    }
+
+    @Test
+    void anArrayForAVarargsParameterIsPassedAsItIs() {
+        Tagged tagged = S2Util.createInstance(Tagged.class, (Object) new String[] { "a", "b" });
+        assertEquals(java.util.List.of("a", "b"), tagged.tags);
+        assertTrue(S2Util.setValue(tagged, "tags", new String[] { "x", "y" }));
+        assertEquals(java.util.List.of("x", "y"), tagged.tags);
+    }
+
+    @Test
+    void theRealClassOfAProxyClassIsItsSuperclass() {
+        assertEquals(Tagged.class, S2Cache.getRealClass(Tagged.class));
+        assertEquals(Tagged.class, S2Cache.getRealClass(new Tagged()));
+        Object type = Tagged.class;
+        assertEquals(Class.class, S2Cache.getRealClass(type));
+    }
 }

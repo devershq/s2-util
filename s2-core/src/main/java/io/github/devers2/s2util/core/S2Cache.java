@@ -734,7 +734,9 @@ public class S2Cache {
     /**
      * Retrieves a value from the cache or loads it using the provided loader if not present.
      * <p>
-     * This method provides a default expiration of 0 (no expiration).
+     * This method provides a default expiration of 0 (no expiration). An empty result is stored as well, so a value that
+     * may appear later needs an expiration ({@link #resolve(String, Object, Class, Class, int, long, Function)}) or a call
+     * to {@link #invalidate(String, Object)}.
      * </p>
      *
      * <p>
@@ -742,7 +744,9 @@ public class S2Cache {
      * </p>
      * 캐시에서 값을 조회하거나, 없을 경우 생성 로직을 실행하여 결과를 캐싱하고 반환합니다.
      * <p>
-     * 별도의 만료 시간 설정 없이 영구 보관(메모리 부족 전까지)하는 기본 처리 방식입니다.
+     * 별도의 만료 시간 설정 없이 영구 보관(메모리 부족 전까지)하는 기본 처리 방식입니다. 빈 결과도 보관하므로, 나중에 생길 수 있는 값이면
+     * 만료 시간을 주거나({@link #resolve(String, Object, Class, Class, int, long, Function)}) 값이 생길 때
+     * {@link #invalidate(String, Object)} 를 부르십시오.
      * </p>
      *
      * @param <K>       The type of the cache key | 캐시 키의 타입
@@ -774,7 +778,7 @@ public class S2Cache {
      * Retrieves a value from the cache or loads it using the provided loader if not present.
      * <p>
      * This method combines cache instance management (Get-or-Create) and value retrieval
-     * into a single atomic operation point.
+     * into a single atomic operation point. An empty result is stored until it expires, just like a value.
      * </p>
      * <p>
      * When several threads miss the same key at once, one runs the loader and the others wait for its result, so an
@@ -789,7 +793,7 @@ public class S2Cache {
      * </p>
      * 캐시에서 값을 조회하거나, 없을 경우 생성 로직을 실행하여 캐싱 후 반환합니다.
      * <p>
-     * 캐시 인스턴스의 생성 관리와 값 조회를 하나의 진입점으로 통합한 핵심 메서드입니다.
+     * 캐시 인스턴스의 생성 관리와 값 조회를 하나의 진입점으로 통합한 핵심 메서드입니다. 빈 결과도 값처럼 만료될 때까지 보관합니다.
      * </p>
      * <p>
      * 여러 스레드가 같은 키를 동시에 찾았는데 값이 없으면 하나만 생성 함수를 실행하고 나머지는 그 결과를 기다려 같이 씁니다. 값이 만료된 순간
@@ -1109,14 +1113,14 @@ public class S2Cache {
      * @param clazz The class to inspect | 조사할 클래스
      * @return The underlying target class, or the original class if it's not a proxy | 실제 대상 클래스 (프록시가 아니면 원본 클래스)
      */
-    private static Class<?> getRealClass(Class<?> clazz) {
+    public static Class<?> getRealClass(Class<?> clazz) {
         if (clazz == null) {
             return null;
         }
         return REAL_CLASS.get(clazz);
     }
 
-    /** 실제 클래스가 따로 있는 프록시 클래스인지. {@link #getRealClass(Object)} 에 클래스를 넘기면 {@code Class} 가 나와 따로 둔다 */
+    /** 실제 클래스가 따로 있는 프록시 클래스인지 */
     static boolean isProxyClass(Class<?> clazz) {
         return getRealClass(clazz) != clazz;
     }

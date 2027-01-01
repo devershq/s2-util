@@ -21,6 +21,7 @@
 package io.github.devers2.s2util.core;
 
 import java.lang.invoke.MethodHandle;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
@@ -42,11 +43,11 @@ import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
 
 /**
- * Core utility class for the S2Util library, providing high-performance object manipulation.
+ * Core utility class for the S2Util library, providing object manipulation.
  * <p>
  * This class serves as the central hub for dynamic data access, intelligent type conversion,
- * and object graph traversal. It is engineered with a "Zero-Reflection" philosophy to
- * overcome the performance bottlenecks of standard Java Reflection.
+ * and object graph traversal. How to reach a property is looked up once per class and reused,
+ * so repeated access does not search for the method again.
  * </p>
  *
  * <p>
@@ -55,13 +56,13 @@ import io.github.devers2.s2util.log.S2Logger;
  * S2Util 라이브러리의 핵심 유틸리티 클래스입니다.
  * <p>
  * 동적 데이터 접근, 지능형 타입 변환, 객체 그래프 탐색 등 프레임워크 전반의 핵심 기능을 제공합니다.
- * 표준 Java 리플렉션({@code java.lang.reflect})의 성능한계를 극복하기 위해 '리플렉션 제로' 철학을 기반으로 설계되었습니다.
+ * 속성에 접근하는 방법은 클래스마다 한 번 찾아 다시 쓰므로, 반복해서 접근해도 메서드를 다시 찾지 않습니다.
  * </p>
  *
  * <h3>Technical Excellence (기술적 장점)</h3>
  * <ul>
- * <li><b>MethodHandle-Based Execution:</b> Internally utilizes {@link java.lang.invoke.MethodHandle}
- * which is optimized by the JVM's JIT compiler to perform near native calls.</li>
+ * <li><b>MethodHandle-Based Execution:</b> Internally utilizes a cached {@link java.lang.invoke.MethodHandle}.
+ * One access takes tens of nanoseconds; in a loop that runs millions of times, call the getter itself.</li>
  * <li><b>Intelligent Traversal:</b> Supports both Dot Notation (e.g., {@code user.addr.zip}) and
  * Bracket Notation (e.g., {@code users[0].id}) for complex object graph navigation.</li>
  * <li><b>JPA/Hibernate Compatibility:</b> Automatically detects proxy objects to ensure that
@@ -358,7 +359,12 @@ public class S2Util {
                         value = list.size();
                     } else {
                         int index = toIndex(fieldName);
-                        value = index >= 0 && index < list.size() ? list.get(index) : null;
+                        if (index >= 0) {
+                            value = index < list.size() ? list.get(index) : null;
+                        } else if (!isJdkClass(list.getClass())) {
+                            // 목록을 상속한 객체(쪽 정보를 담은 Page extends ArrayList)의 속성
+                            value = readProperty(list, fieldNameStr);
+                        }
                     }
                 }
                 // 4. Collection Size 처리
@@ -378,18 +384,7 @@ public class S2Util {
                 }
                 // 6. Record 및 일반 VO 처리
                 else {
-                    Object source = finalTarget;
-                    var reader = S2Cache.getReader(source.getClass(), fieldNameStr, S2Util::findReader);
-                    if (reader.isEmpty() && isHibernateProxy(source.getClass())) {
-                        source = entityBehind(source, fieldNameStr, false);
-                        reader = source == null ? reader : S2Cache.getReader(source.getClass(), fieldNameStr, S2Util::findReader);
-                    }
-                    value = reader.isPresent() && !isRuntimeInternal(source)
-                            ? invokeGetter(reader.get(), source, fieldNameStr)
-                            : null;
-                    if (isRuntimeInternal(value)) {
-                        value = null;
-                    }
+                    value = readProperty(finalTarget, fieldNameStr);
                 }
             }
         } catch (S2PropertyAccessException | VirtualMachineError e) {
@@ -415,6 +410,18 @@ public class S2Util {
         }
 
         return S2TypeConverter.convert(value, castClass, defaultValue, emptyAsDefault);
+    }
+
+    /** 객체의 속성 하나를 읽는다. 없는 속성이면 null */
+    private static Object readProperty(Object target, String fieldName) {
+        Object source = target;
+        var reader = S2Cache.getReader(source.getClass(), fieldName, S2Util::findReader);
+        if (reader.isEmpty() && isHibernateProxy(source.getClass())) {
+            source = entityBehind(source, fieldName, false);
+            reader = source == null ? reader : S2Cache.getReader(source.getClass(), fieldName, S2Util::findReader);
+        }
+        Object value = reader.isPresent() && !isRuntimeInternal(source) ? invokeGetter(reader.get(), source, fieldName) : null;
+        return isRuntimeInternal(value) ? null : value;
     }
 
     /** Record·일반 VO 에서 필드 값을 읽을 핸들을 찾는다(결과는 {@link S2Cache#getReader} 가 클래스·필드명마다 보관) */
@@ -451,6 +458,9 @@ public class S2Util {
         // 공개가 아닌 메서드는 필드가 없을 때만 부른다(필드와 이름이 같은 비공개 메서드는 접근자가 아니라 내부에서 쓰는 도우미)
         if (methodHandle.isEmpty()) {
             methodHandle = valueMethod(clazz, fieldName).filter(method -> !isChaining(method, clazz, fieldName));
+            if (methodHandle.isEmpty() && ENHANCED.get(clazz)) {
+                methodHandle = valueMethod(clazz, ENHANCED_READ + fieldName);
+            }
             if (methodHandle.isEmpty() && !isHibernateProxy(clazz)) { // 프록시의 필드는 비어 있다 — 부르는 쪽이 실제 엔티티에서 읽는다
                 var key = new MethodKey(clazz, fieldName);
                 methodHandle = S2Cache.getMethodHandle(key, LookupType.FIELD)
@@ -500,7 +510,11 @@ public class S2Util {
         if (setter.isPresent()) {
             return setter;
         }
-        var field = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD_SETTER);
+        var rawField = S2Cache.getMethodHandle(new MethodKey(clazz, fieldName), LookupType.FIELD_SETTER);
+        var field = rawField.isPresent() && ENHANCED.get(clazz)
+                ? S2Cache.getMethodHandle(new MethodKey(clazz, ENHANCED_WRITE + fieldName, rawField.get().type().parameterType(1)),
+                        LookupType.METHOD).filter(S2Util::takesValue).or(() -> rawField)
+                : rawField;
         Class<?> fieldType = field.isPresent() ? S2Cache.toWrapper(field.get().type().parameterType(1))
                 : fieldType(clazz, fieldName);
         if (fieldType == null) {
@@ -523,6 +537,73 @@ public class S2Util {
     /** 대상과 값 하나를 받는지. 정적 메서드와 필드를 읽는 핸들은 아니다 */
     private static boolean takesValue(MethodHandle handle) {
         return handle.type().parameterCount() == 2;
+    }
+
+    /** Hibernate 가 바이트코드를 강화한 엔티티에 더하는 필드·메서드의 이름 앞부분 */
+    static final String ENHANCED_PREFIX = "$$_hibernate_";
+    private static final String ENHANCED_READ = ENHANCED_PREFIX + "read_";
+    private static final String ENHANCED_WRITE = ENHANCED_PREFIX + "write_";
+
+    /**
+     * Hibernate 가 바이트코드를 강화한 엔티티인지(Quarkus 의 기본값, Hibernate 의 Gradle·Maven 플러그인). 이런 엔티티의 필드를 바로 읽으면 아직
+     * 읽지 않은 지연 로딩 값이 null 이고, 바로 쓰면 변경 감지에 잡히지 않아 저장되지 않는다 — Hibernate 가 더한 메서드로 읽고 쓴다.
+     */
+    private static final ClassValue<Boolean> ENHANCED = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return Arrays.stream(type.getMethods()).anyMatch(method -> method.getName().startsWith(ENHANCED_PREFIX));
+        }
+    };
+
+    /**
+     * 필드에 저장된 값을 getter 를 거치지 않고 읽는다({@link S2Copier} 의 복제용). getter 는 가린 번호나 꾸민 글자를 돌려줄 수 있다.
+     *
+     * @param target 필드를 가진 객체. Hibernate 프록시면 실제 엔티티에서 읽는다
+     * @param field  {@code target} 의 클래스에 선언된, 접근할 수 있는 필드
+     */
+    static Object getStoredValue(Object target, Field field) throws IllegalAccessException {
+        String name = field.getName();
+        Object owner = target;
+        if (S2Cache.isProxyClass(target.getClass())) {
+            owner = initializedEntity(target);
+            if (owner == null) {
+                // getter 로 읽으며 초기화한다. 초기화하지 않고 읽히는 id 와, 자기 필드가 비어 있는 다른 프록시는 읽은 값을 그대로 쓴다
+                Object value = getValue(target, name, null, null, false);
+                owner = initializedEntity(target);
+                if (owner == null) {
+                    return value;
+                }
+            }
+        }
+        if (ENHANCED.get(owner.getClass())) {
+            var reader = valueMethod(owner.getClass(), ENHANCED_READ + name);
+            if (reader.isPresent()) {
+                return invokeGetter(reader.get(), owner, name);
+            }
+        }
+        return field.get(owner);
+    }
+
+    /** Hibernate 프록시가 이미 읽어 둔 실제 엔티티. 아직 읽지 않았거나 Hibernate 프록시가 아니면 null */
+    private static Object initializedEntity(Object proxy) {
+        if (!isHibernateProxy(proxy.getClass())) {
+            return null;
+        }
+        try {
+            Method accessor = proxy.getClass().getMethod("getHibernateLazyInitializer");
+            Object initializer = accessor.invoke(proxy);
+            Class<?> type = accessor.getReturnType();
+            return (boolean) type.getMethod("isUninitialized").invoke(initializer) ? null
+                    : type.getMethod("getImplementation").invoke(initializer);
+        } catch (ReflectiveOperationException e) {
+            return null;
+        }
+    }
+
+    /** JDK 가 제공하는 클래스인지(부트스트랩·플랫폼 로더) */
+    static boolean isJdkClass(Class<?> type) {
+        ClassLoader loader = type.getClassLoader();
+        return loader == null || loader == ClassLoader.getPlatformClassLoader();
     }
 
     /** Hibernate 지연 로딩 프록시인지(Hibernate 에 의존하지 않도록 이름으로 본다). @Configuration 클래스 등 다른 프록시는 자기 필드에 값이 있다 */
@@ -833,7 +914,8 @@ public class S2Util {
             }
 
             if (methodHandle.isPresent()) {
-                var setter = methodHandle.get();
+                // 가변 인자 setter(setTags(String...))에 준 배열을 요소 하나로 다시 감싸지 않게 한다
+                var setter = methodHandle.get().asFixedArity();
                 // 값 타입이 맞지 않으면(변환하지 않음) 쓸 수 없는 것으로 false. 맞는데 실패하면 setter 자체의 실패라 알린다
                 if (!acceptsValue(setter.type().parameterType(1), value)) {
                     return false;
@@ -1099,6 +1181,11 @@ public class S2Util {
         }
 
         return result;
+    }
+
+    /** getter 로 읽는 속성 이름. 배열을 함께 쓰므로 바꾸지 말 것 */
+    static String[] getterProperties(Class<?> type) {
+        return GETTER_PROPERTIES.get(type);
     }
 
     /** 클래스마다 getter 로 읽는 속성 이름({@link #getValueAll}). 값이 문자열뿐이라 클래스 로더를 붙잡지 않는다. */
@@ -1528,6 +1615,7 @@ public class S2Util {
         var key = new MethodKey(clazz, "<init>", null, paramTypes);
 
         return (T) S2Cache.getMethodHandle(key, LookupType.METHOD)
+                .map(MethodHandle::asFixedArity) // setValue 와 같이, 가변 인자 생성자에 준 배열을 그대로 넘긴다
                 .map(handle -> {
                     // 인자 타입이 생성자와 맞지 않으면(변환하지 않음) 맞는 생성자가 없는 것으로 null
                     Object[] actual = args == null ? new Object[0] : args;

@@ -25,6 +25,7 @@ import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.devers2.s2util.exception.S2PropertyAccessException;
 import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
@@ -338,7 +339,16 @@ class S2CopierTest {
         // 깊이 초과는 필드를 건너뛰지 않고 알린다(가이드 3-5)
         Node head = new Node();
         Node cur = head;
-        for (int i = 0; i < 150; i++) {
+        for (int i = 0; i < 400; i++) {
+            cur.next = new Node();
+            cur = cur.next;
+        }
+        int copied = 0;
+        for (Node node = S2Copier.from(head).deep().to(Node.class); node != null; node = node.next) {
+            copied++;
+        }
+        assertEquals(401, copied);
+        for (int i = 0; i < 200; i++) {
             cur.next = new Node();
             cur = cur.next;
         }
@@ -460,6 +470,17 @@ class S2CopierTest {
 
     @Test
     void aMethodThatWasNotCalledIsReportedOnce() throws Exception {
+        List<String> warnings = warningsOf(() -> {
+            for (int i = 0; i < 3; i++) {
+                S2Copier.from(new Post()).exclude("archive").to(PostView.class);
+            }
+        });
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("publish") && warnings.get(0).contains("map("), warnings.toString());
+    }
+
+    /** 실행하는 동안 남은 WARN 로그 */
+    private static List<String> warningsOf(Runnable action) throws Exception {
         List<String> warnings = new ArrayList<>();
         var field = S2LogManager.class.getDeclaredField("factory");
         field.setAccessible(true);
@@ -493,14 +514,11 @@ class S2CopierTest {
             }
         });
         try {
-            for (int i = 0; i < 3; i++) {
-                S2Copier.from(new Post()).exclude("archive").to(PostView.class);
-            }
+            action.run();
         } finally {
             S2LogManager.setLoggerFactory(original);
         }
-        assertEquals(1, warnings.size(), warnings.toString());
-        assertTrue(warnings.get(0).contains("publish") && warnings.get(0).contains("map("), warnings.toString());
+        return warnings;
     }
 
     public record FullName(String first, String last) {
@@ -635,5 +653,262 @@ class S2CopierTest {
         assertEquals("이전", S2Copier.from(Map.of("nickname", List.of("neo"))).to(new ProfileDto()).nickname);
         assertEquals("이전", S2Copier.from(Map.of("nickname", new Child())).to(new ProfileDto()).nickname);
         assertEquals("2027-01-01", S2Copier.from(Map.of("nickname", LocalDate.of(2027, 1, 1))).to(new ProfileDto()).nickname);
+    }
+
+    @Test
+    void onlyAnObjectWithPropertiesIsASource() {
+        // 목록·배열·문자열을 그대로 넣으면 모든 칸이 빈 객체가 조용히 나온다
+        for (Object source : new Object[] { List.of(new PersonSource()), new PersonSource[] { new PersonSource() }, "kim", new int[0] }) {
+            var e = assertThrows(IllegalArgumentException.class, () -> S2Copier.from(source));
+            assertTrue(e.getMessage().contains("one by one"), e.getMessage());
+        }
+        // 조회 결과(Optional)는 안의 값을 복사하고, 비었으면 null 과 같이 거부한다
+        assertEquals(30, S2Copier.from(java.util.Optional.of(new PersonSource())).to(Typed.class).age);
+        assertThrows(IllegalArgumentException.class, () -> S2Copier.from(java.util.Optional.empty()));
+    }
+
+    public static class Identified<T> {
+        public T id;
+    }
+
+    public static class Numbered<K> extends Identified<K> {
+        public String name;
+    }
+
+    public static class Member extends Numbered<Long> {
+    }
+
+    public static class MemberForm {
+        public String id = "12";
+        public String name = "kim";
+    }
+
+    @Test
+    void aTypeVariableFieldTakesTheTypeTheSubclassChose() {
+        MemberForm form = new MemberForm();
+        Long id = S2Copier.from(form).to(Member.class).id; // 문자열이 그대로 들어가면 여기서 ClassCastException
+        assertEquals(12L, id);
+        assertEquals("12", S2Copier.from(form).to(new Identified<Object>()).id);
+        form.id = "abc";
+        Member kept = new Member();
+        kept.id = 7L;
+        assertEquals(7L, S2Copier.from(form).to(kept).id);
+    }
+
+    public static class Cart {
+        private final List<Object> items = new ArrayList<>();
+        private final Map<String, Integer> counts = new HashMap<>();
+
+        public List<Object> getItems() {
+            return java.util.Collections.unmodifiableList(items);
+        }
+
+        public Map<String, Integer> getCounts() {
+            return counts;
+        }
+    }
+
+    public static class CartDto {
+        public final List<String> items = new ArrayList<>();
+        public final Map<String, Integer> counts = new HashMap<>();
+    }
+
+    @Test
+    void finalCollectionsOfANewObjectAreFilled() {
+        Cart cart = new Cart();
+        cart.items.add("사과");
+        cart.counts.put("사과", 2);
+        for (var copier : List.of(S2Copier.from(cart), S2Copier.from(cart).deep())) {
+            assertEquals(List.of("사과"), copier.to(Cart.class).getItems());
+            CartDto dto = copier.to(CartDto.class);
+            assertEquals(List.of("사과"), dto.items);
+            assertEquals(Map.of("사과", 2), dto.counts);
+        }
+        // 이미 있는 대상의 목록은 바꾸지 않는다(관리 중인 엔티티의 목록을 비우면 행이 지워질 수 있다)
+        CartDto existing = new CartDto();
+        existing.items.add("배");
+        assertEquals(List.of("배"), S2Copier.from(cart).to(existing).items);
+        // 선언한 요소 타입과 다른 값은 넣지 않는다
+        cart.items.add(3);
+        CartDto mixed = S2Copier.from(cart).to(CartDto.class);
+        assertEquals(List.of(), mixed.items);
+        assertEquals(Map.of("사과", 2), mixed.counts);
+    }
+
+    public static class Login {
+        public String userId = "neo";
+        public String password = "secret";
+        public String createdBy = "admin";
+        public Child child = new Child();
+    }
+
+    public static class LoginRow {
+        public String id;
+        public String password;
+        public String city = "대전";
+        public Child child;
+    }
+
+    @Test
+    void aMisspelledNameIsReported() throws Exception {
+        List<String> warnings = warningsOf(() -> {
+            for (int i = 0; i < 2; i++) {
+                assertEquals("secret", S2Copier.from(new Login()).exclude("passwrod").to(LoginRow.class).password);
+                // 없는 원본 경로는 대상의 값을 null 로 지우지 않는다
+                assertEquals("대전", S2Copier.from(new Login()).map("adress.city", "city").to(LoginRow.class).city);
+                S2Copier.from(new Login()).map("userId", "idd").to(LoginRow.class);
+                S2Copier.from(new Login()).deepOnly("child.name").to(LoginRow.class);
+                // 여러 타입에 같이 쓰는 제외 목록에는 이 타입에 없는 이름도 있다
+                S2Copier.from(new Login()).exclude("createdAt", "phone").to(LoginRow.class);
+            }
+        });
+        assertEquals(4, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("passwrod") && warnings.get(0).contains("password\""), warnings.toString());
+        assertTrue(warnings.get(1).contains("adress.city"), warnings.toString());
+        assertTrue(warnings.get(2).contains("idd") && warnings.get(2).contains("\"id\"") == false, warnings.toString());
+        assertTrue(warnings.get(3).contains("child.name"), warnings.toString());
+    }
+
+    @Test
+    void theLaterSettingWins() {
+        Login login = new Login();
+        // deepOnly 는 앞의 deep 을, map 은 앞의 exclude 를 대신한다
+        LoginRow row = S2Copier.from(login).deep().deepOnly("password").exclude("id").map("userId", "id").to(LoginRow.class);
+        assertSame(login.child, row.child);
+        assertEquals("neo", row.id);
+        assertNull(S2Copier.from(login).map("userId", "id").exclude("id").to(LoginRow.class).id);
+        // deepOnly 의 이름은 원본과 대상 어느 쪽이든 된다
+        assertNotSame(login.child, S2Copier.from(login).map("child", "first").deepOnly("first").to(new HashMap<String, Object>()).get("first"));
+        // Map 에는 매핑한 값이 같은 이름의 원본 속성보다 우선한다(속성 순서와 상관없이)
+        assertEquals("neo", S2Copier.from(login).map("userId", "password").to(new HashMap<String, Object>()).get("password"));
+        assertEquals("secret", S2Copier.from(login).map("password", "userId").to(new HashMap<String, Object>()).get("userId"));
+    }
+
+    public interface UserSummary {
+        String getName();
+
+        boolean isActive();
+    }
+
+    @Test
+    void propertiesOfAnInterfaceProxyAreCopiedToAMap() {
+        // Spring Data 의 인터페이스 프로젝션은 JDK 프록시라 필드가 없다
+        UserSummary summary = (UserSummary) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { UserSummary.class },
+                (proxy, method, args) -> method.getName().equals("getName") ? "neo" : true);
+        assertEquals(Map.of("name", "neo", "active", true), S2Copier.from(summary).to(new HashMap<String, Object>()));
+    }
+
+    public static class Card {
+        private String number = "1234-5678";
+        private Card backup;
+
+        public String getNumber() {
+            return "****-" + number.substring(number.length() - 4);
+        }
+
+        public void setNumber(String number) {
+            this.number = number.replace("-", "");
+        }
+    }
+
+    public static class CardDto {
+        public String number;
+    }
+
+    @Test
+    void aCloneKeepsTheStoredValues() {
+        Card card = new Card();
+        card.backup = new Card();
+        // 같은 클래스의 새 객체는 getter 가 가린 값이 아니라 저장된 값을 받는다
+        Card copy = S2Copier.from(card).deep().to(Card.class);
+        assertEquals("1234-5678", copy.number);
+        assertEquals("1234-5678", copy.backup.number);
+        // 다른 타입이나 이미 있는 객체에는 getter·setter 를 거쳐 복사한다
+        assertEquals("****-5678", S2Copier.from(card).to(CardDto.class).number);
+        assertEquals("****5678", S2Copier.from(card).to(new Card()).number);
+    }
+
+    public static class Page extends ArrayList<Object> {
+        private static final long serialVersionUID = 1L;
+        private int total;
+
+        public int getTotal() {
+            return total;
+        }
+    }
+
+    public static class FixedPage extends ArrayList<Object> {
+        private static final long serialVersionUID = 1L;
+        public int total;
+
+        public FixedPage(int total) {
+            this.total = total;
+        }
+    }
+
+    public static class ByLength extends TreeMap<String, Object> {
+        private static final long serialVersionUID = 1L;
+        public String label;
+
+        public ByLength() {
+            super(java.util.Comparator.comparingInt(String::length));
+        }
+    }
+
+    public static class Result {
+        public List<Object> page;
+        public Map<String, Object> map;
+    }
+
+    @Test
+    void propertiesAddedToACollectionAreCopied() {
+        Page page = new Page();
+        page.add(new Child());
+        page.total = 42;
+        assertEquals(42, S2Util.getValue(page, "total", Integer.class));
+        assertSame(page.get(0), S2Util.getValue(page, "0"));
+        assertNull(S2Util.getValue(new ArrayList<>(List.of(1)), "modCount"));
+
+        Page copy = S2Copier.from(page).to(Page.class);
+        assertEquals(42, copy.total);
+        assertEquals(page, copy);
+        assertEquals(Map.of("total", 42), S2Copier.from(page).to(new HashMap<String, Object>()));
+
+        Result result = new Result();
+        result.page = page;
+        ByLength map = new ByLength();
+        map.label = "길이";
+        map.put("a", 1);
+        result.map = map;
+        Result deep = S2Copier.from(result).deep().to(Result.class);
+        assertEquals(42, assertInstanceOf(Page.class, deep.page).total);
+        assertNotSame(page.get(0), deep.page.get(0));
+        assertEquals(1, deep.page.size());
+        // 클래스 객체가 든 목록
+        result.page = new ArrayList<>(List.of(String.class, int[].class, Child.class));
+        assertEquals(result.page, S2Copier.from(result).deep().to(Result.class).page);
+        // 비교자를 생성자에서 새로 만들면 같은 정렬인지 알 수 없어 원본을 함께 쓴다
+        assertSame(map, deep.map);
+        result.page = new FixedPage(3);
+        assertSame(result.page, S2Copier.from(result).deep().to(Result.class).page);
+    }
+
+    @Test
+    void aCollectionThatCannotBeReadIsReported() {
+        Result result = new Result();
+        // 세션이 닫힌 뒤의 지연 로딩 목록
+        result.page = new java.util.AbstractList<>() {
+            @Override
+            public Object get(int index) {
+                throw new IllegalStateException("no session");
+            }
+
+            @Override
+            public int size() {
+                throw new IllegalStateException("no session");
+            }
+        };
+        var e = assertThrows(S2PropertyAccessException.class, () -> S2Copier.from(result).deep().to(Result.class));
+        assertEquals("no session", e.getCause().getMessage());
     }
 }
