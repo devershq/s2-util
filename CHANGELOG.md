@@ -16,15 +16,19 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - **`S2Copier` and `S2Util.cast` no longer turn arrays, collections, maps and objects without a `toString()` of their own into text.** This counts as a failed conversion and leaves the target field as it is (`cast` returns the default value). Previously the field received text such as `[I@1b2c3d` or `[a, b]`. An `Optional` is copied as the value inside, or `null` when empty. Previously a text field received `Optional[kim]`.
 - A field used in a condition (`when`, `and`) or as a comparison target (`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`) that the validated object does not have is reported once in a WARN log. Previously a mistyped name was read as an empty value, and nothing showed that the conditional rules never ran.
 - s2-validator-plugin: warns about `.rule(…).when(…).rule(…)` on one field. The condition applies to every rule of the field, so the earlier rule runs only when the condition holds too (manual 3-2). Comparison fields given as a path (`period.from`) or used in row rules (`items[].end`) are checked as well.
+- **`S2DateUtil.isValidDate(value, pattern)` returns `false` for an invalid value instead of throwing.** Previously it threw, so it could not be used in an `if` as its name suggests. Code that relied on the exception and ignored the result now continues silently; pass `true` as the third argument there. An invalid pattern still throws `IllegalArgumentException`.
+- `S2DateUtil.parseToZonedDateTime` throws `DateTimeException` for an unknown zone name (`"Asia/Soul"`). Previously it returned `null`, which looked the same as an invalid date-time. A date-time that cannot be parsed still gives `null`.
 - **`s2.validator.js` changed in this version.** To keep browsers from using the old file they have stored, turn on content-hash addresses or change `?v=` in the address (manual 6-2). Load it from the same address everywhere on a page.
 
 ### Removed
 
 - **The checked exception `S2Exception`**: the library never threw it. Use `S2RuntimeException`, or, when you need a checked exception, extend `IOException` or similar and implement `S2Localizable`. For `S2Exception.getStackTrace(e, bytes)`, cut the text written by `e.printStackTrace(new PrintWriter(stringWriter))` with `S2StringUtil.substringByBytes(text, 0, bytes)`.
+- The six `S2Template.bindWhen` methods that took the condition as `boolean`. With a primitive content (`bindWhen("n", true, 10)`) the compiler could not choose between two methods. The remaining methods accept a `boolean` condition with the same result, so recompiling is enough; no source change is needed.
 
 ### Fixed
 
 - **Error Prone no longer reports `CheckReturnValue` for `S2Validator.of(target)…validate()`** when the result is not used. This call throws on failure (or passes the errors to the handler), so ignoring the result is correct. The same applies to `check(value, label)…validate()`. A chain that never calls `validate()` and `check(value)…validate()`, which only returns `false`, are still reported. With `of(target, false)` nothing is thrown, so always check the result. Runtime behavior is unchanged.
+- `S2DateUtil.isValidDate`: a nonexistent month or day passed when the pattern did not have year, month and day (`2024-13` with `yyyy-MM`, `02-30` with `MM-dd`).
 - s2-validator-plugin: the `when`/`and` condition of a row rule (`items[].price`) may name a field of the row without failing the build. Previously condition fields were looked up only in the DTO, so a validator that works at runtime was reported as an error.
 - **Corrected examples in the docs. If you copied any of them, check your code.** The build now compiles and runs the examples in the docs.
   - `GUIDE_COPIER` 6-3 and 6-4 (update APIs): the `id` of the request body was copied into the loaded entity. Saving usually fails with an error, but with `spring.jpa.open-in-view=false` and outside a transaction **it overwrites the other row that the `id` in the body points to**. Add `.exclude("id")`.
@@ -32,6 +36,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
   - Page examples: the form drawn again after an error had no rules JSON, which turned off browser validation, or the script was not found under a context path.
   - Paging examples: without a unique key in the sort, rows could be skipped or repeated between pages.
 - The dependency section of the docs is now a table of "libraries for optional features". The previous `implementation` code looked as if all of them were required, and copying it could mix Spring versions and keep the app from starting.
+- Docs (manual 3-1): added that a list with nothing chosen passes `MIN_SIZE` (the behavior is unchanged).
 - Docs (manual 4-3): the example handler for user-facing exception messages now has a separate handler for `S2ValidationException`. With the previous example alone, users got the generic message instead of the validation message.
 
 ## [2.3.0] - 2026-12-31

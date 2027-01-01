@@ -18,7 +18,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
     implementation("org.springframework.boot:spring-boot-starter-validation") // Bean Validation (S2BeanValidation 예시)
-    implementation("io.github.devers2:s2-validator:2.3.0") // 저장소 안에서는 includeBuild 로 현재 소스가 대신 쓰임
+    implementation("io.github.devers2:s2-validator:2.4.0") // 저장소 안에서는 includeBuild 로 현재 소스가 대신 쓰임
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

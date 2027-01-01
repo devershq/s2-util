@@ -133,7 +133,7 @@ pluginManagement {
 
 ```groovy
 plugins {
-    id 'io.github.devers2.validator' version '2.3.0'
+    id 'io.github.devers2.validator' version '2.4.0'
 }
 ```
 
@@ -393,7 +393,7 @@ S2Validator.check(order.isPayable(), "주문")
 - **여러 값 (컬렉션·배열·체크박스 그룹·다중 선택)**:
   - 길이·바이트·숫자·형식·날짜 규칙은 요소마다 판정하며 모든 요소가 통과해야 합니다(빈 요소는 건너뜀). `String[]` 파라미터 맵도 그대로 검증됩니다.
   - `REQUIRED` 는 빈 값이 아닌 요소가 하나 이상 있어야 통과합니다(`["", " "]` 은 빈 값).
-  - 개수는 `MIN_SIZE`·`MAX_SIZE` 로 검사합니다(예: 관심사 2~5개 선택). 단일 값은 1개로 셉니다.
+  - 개수는 `MIN_SIZE`·`MAX_SIZE` 로 검사합니다(예: 관심사 2~5개 선택). 단일 값은 1개로 셉니다. 하나도 고르지 않은 것은 빈 값이라 `MIN_SIZE` 를 통과하므로, 꼭 골라야 하면 `REQUIRED` 를 함께 쓰십시오.
 - **`DATE_AFTER` / `DATE_BEFORE` (날짜 비교)**:
   - `LocalDate`·`LocalDateTime`·`ZonedDateTime`·`OffsetDateTime`·`Instant`·`java.util.Date`·`java.sql.Date`·`Timestamp`와 문자열을 서로 섞어 비교할 수 있습니다. 시간이 없는 날짜는 그날 0시, 시간대가 있는 값은 시스템 시간대 기준입니다.
   - 문자열은 `yyyyMMdd`(`-`·`.` 구분자 선택)와 선택적 시간(`T` 또는 공백 뒤 `HH:mm[:ss]`)을 받으므로 `<input type="datetime-local">` 값도 비교됩니다.
@@ -748,7 +748,7 @@ S2Validator<JoinForm> withExtra = S2BeanValidation.of(JoinForm.class)
 | :--- | :--- | :--- |
 | `@NotBlank` | `REQUIRED` | |
 | `@Size` (문자열) | `MIN_LENGTH` / `MAX_LENGTH` | |
-| `@Size` (컬렉션·배열·Map) | `MIN_SIZE` / `MAX_SIZE` | |
+| `@Size` (컬렉션·배열·Map) | `MIN_SIZE` / `MAX_SIZE` | 빈 목록은 브라우저에서 통과하고, 서버의 `@Size(min = 1)` 이 거부 |
 | `@Min` `@Max`, `@DecimalMin` `@DecimalMax`(경계 포함) | `MIN_VALUE` / `MAX_VALUE` | 경계 미포함(`inclusive = false`)은 서버 전용 |
 | `@PositiveOrZero` / `@NegativeOrZero` | `MIN_VALUE 0` / `MAX_VALUE 0` | `@Positive`·`@Negative`는 서버 전용 |
 | `@Pattern` | `REGEX` | `flags`가 있거나 브라우저에서 같은 의미가 아닌 Java 전용 문법이면 서버 전용 |

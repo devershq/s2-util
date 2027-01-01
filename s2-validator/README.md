@@ -174,7 +174,7 @@ pluginManagement {
 
 ```groovy
 plugins {
-    id 'io.github.devers2.validator' version '2.3.0'
+    id 'io.github.devers2.validator' version '2.4.0'
 }
 ```
 
@@ -649,7 +649,7 @@ When you add the optional **`s2-validator-plugin`** (see [Installation](#1-insta
 - Supports class inheritance: checks fields declared in parent classes as well
 - Chaining completeness check: prevents dead validation code from reaching production
 - Works in multi-project builds
-- Built against s2-validator 2.3.0 (every check on 2.0.0 or later, the field name check on 1.1.0 or later, rules added later are skipped); requires Java 17+, Gradle 8.0+
+- Built against s2-validator 2.4.0 (every check on 2.0.0 or later, the field name check on 1.1.0 or later, rules added later are skipped); requires Java 17+, Gradle 8.0+
 
 For full plugin documentation, see the [`s2-validator-plugin` README](../s2-validator-plugin/README.md).
 

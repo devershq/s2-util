@@ -133,7 +133,7 @@ pluginManagement {
 
 ```groovy
 plugins {
-    id 'io.github.devers2.validator' version '2.3.0'
+    id 'io.github.devers2.validator' version '2.4.0'
 }
 ```
 
@@ -393,7 +393,7 @@ S2Validator.check(order.isPayable(), "Order")
 - **Multiple values (collections, arrays, checkbox groups, multi-selects)**:
   - Length, byte, numeric, format and date rules are judged per element and every element must pass (empty elements are skipped). `String[]` parameter maps are validated as is.
   - `REQUIRED` passes only if at least one element is not empty (`["", " "]` is empty).
-  - Check the count with `MIN_SIZE`/`MAX_SIZE` (e.g. pick 2 to 5 interests). A single value counts as one.
+  - Check the count with `MIN_SIZE`/`MAX_SIZE` (e.g. pick 2 to 5 interests). A single value counts as one. Choosing nothing is an empty value and passes `MIN_SIZE`, so add `REQUIRED` when a choice is mandatory.
 - **`DATE_AFTER` / `DATE_BEFORE` (date comparison)**:
   - `LocalDate`, `LocalDateTime`, `ZonedDateTime`, `OffsetDateTime`, `Instant`, `java.util.Date`, `java.sql.Date`, `Timestamp` and strings can be compared with each other. A date without time is midnight; zoned values use the system time zone.
   - Strings accept `yyyyMMdd` (optional `-`/`.` separators) with an optional time (`T` or a space, then `HH:mm[:ss]`), so `<input type="datetime-local">` values are compared too.
@@ -749,7 +749,7 @@ S2Validator<JoinForm> withExtra = S2BeanValidation.of(JoinForm.class)
 | :--- | :--- | :--- |
 | `@NotBlank` | `REQUIRED` | |
 | `@Size` (text) | `MIN_LENGTH` / `MAX_LENGTH` | |
-| `@Size` (collection, array, map) | `MIN_SIZE` / `MAX_SIZE` | |
+| `@Size` (collection, array, map) | `MIN_SIZE` / `MAX_SIZE` | An empty list passes in the browser; `@Size(min = 1)` rejects it on the server |
 | `@Min` `@Max`, `@DecimalMin` `@DecimalMax` (inclusive) | `MIN_VALUE` / `MAX_VALUE` | Exclusive bounds (`inclusive = false`) stay server-only |
 | `@PositiveOrZero` / `@NegativeOrZero` | `MIN_VALUE 0` / `MAX_VALUE 0` | `@Positive`/`@Negative` stay server-only |
 | `@Pattern` | `REGEX` | Server-only with `flags` or Java-only syntax the browser cannot evaluate the same way |
