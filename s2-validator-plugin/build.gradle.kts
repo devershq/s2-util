@@ -31,6 +31,7 @@
  * ▶ 직접 실행 시 (루트 s2-util 기준) — 되돌릴 수 없는 Central 배포가 섞이지 않도록 그냥 `publish` 는 막는다:
  *     $ ./gradlew -p s2-validator-plugin publishToGitHubPackages    GitHub Packages(devershq/packages, 비공개 — 지울 수 있음)
  *     $ ./gradlew -p s2-validator-plugin publishToMavenCentral      Maven Central
+ *   스냅샷(-SNAPSHOT)은 develop 에서만, 정식 번호는 main 에서만 올라간다(루트와 같음).
  *   (태스크 이름에 "Central" 이 있어야 S2BuildUtils 가 Maven Central 배포로 보고 소스 JAR 을 만든다)
  *   GitHub Packages 에서 받으려면 쓰는 쪽 pluginManagement.repositories 에 https://maven.pkg.github.com/devershq/packages(인증)를 더한다.
  *
@@ -66,6 +67,10 @@ configure<GradlePluginDevelopmentExtension> {
 
 group = "io.github.devers2"
 version = "2.3.0"
+
+// 원격 저장소에 스냅샷(-SNAPSHOT)은 develop 에서만, 정식 번호는 커밋을 마친 main 에서만 올린다 — 어긋나면 S2BuildUtils 가 배포를 막는다
+extra["snapshotBranch"] = "develop"
+extra["releaseBranch"] = "main"
 
 // 빌드 시 루트 gradle/libs.versions.toml의 s2-validator-plugin 버전 자동 동기화
 S2BuildUtils.syncVersionToCatalog(project, "s2-validator-plugin", version.toString())
@@ -113,6 +118,13 @@ base {
  */
 fun RepositoryHandler.s2DependencyRepositories() {
     mavenCentral()
+    // 스냅샷(-SNAPSHOT)은 Central 의 따로 있는 저장소에서 받는다 (토큰 없음, 90일 뒤 지워짐)
+    maven("https://central.sonatype.com/repository/maven-snapshots/") {
+        mavenContent {
+            snapshotsOnly()
+            includeGroupByRegex("io\\.github\\.devers2(\\..+)?")
+        }
+    }
     maven("https://maven.pkg.github.com/devershq/packages") {
         name = "s2Packages"
         credentials {

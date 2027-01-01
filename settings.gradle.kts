@@ -12,6 +12,13 @@ pluginManagement {
         mavenCentral() // Maven Central
         gradlePluginPortal() // 기본 Gradle 플러그인 저장소
         mavenLocal()
+        // 스냅샷(-SNAPSHOT)은 Central 의 따로 있는 저장소에서 받는다 (토큰 없음, 90일 뒤 지워짐)
+        maven("https://central.sonatype.com/repository/maven-snapshots/") {
+            mavenContent {
+                snapshotsOnly()
+                includeGroupByRegex("io\\.github\\.devers2(\\..+)?")
+            }
+        }
         // Maven Central·Plugin Portal 에 없는 devers2 플러그인 버전(예: GitHub Packages 에만 올린 s2-build-support)을 받는다 — 맨 뒤에 두고
         // devers2 묶음만 찾는다(인증 실패는 다음 저장소로 넘어가지 않고 빌드를 멈추므로). 인증: gpr.user / gpr.key(read:packages)
         // 또는 환경 변수 GITHUB_ACTOR / GITHUB_TOKEN(CI 는 PACKAGES_READ_TOKEN) — build.gradle.kts 의 s2Packages 와 같다
