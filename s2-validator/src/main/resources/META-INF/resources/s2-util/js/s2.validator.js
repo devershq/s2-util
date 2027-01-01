@@ -2060,8 +2060,12 @@ const lookupTargetFieldValue = (targetKey, formData, prefix = '', currentFieldNa
   // 자기 객체에서 바깥으로: "items[0].period." → "items[0]." → …
   for (let scope = prefix; scope; scope = parentPrefix(scope)) addScope(scope);
   addScope(itemPrefix);
+  // 짧게 적은 이름이 검증 중인 필드 자신이면 건너뛴다(행의 start 를 바깥의 start 와 비교).
+  // 번호까지 적은 경로(items[0].start)와 바깥 객체에서부터 적은 경로(sub.start)는 자신을 가리킬 수 있다
+  const isSelf = (scope) =>
+    scope !== '' && scope.length >= prefix.length && !keyStr.includes('[') && scope + keyStr === currentFieldName;
   for (const scope of scopes) {
-    if (has(scope + keyStr)) {
+    if (!isSelf(scope) && has(scope + keyStr)) {
       return formData[scope + keyStr];
     }
   }
@@ -2074,7 +2078,7 @@ const lookupTargetFieldValue = (targetKey, formData, prefix = '', currentFieldNa
   // 6. 폴백
   // 폴백: 일반 객체가 아닌 데이터(hasOwnProperty 가 통하지 않는 호스트 객체 등)는 직접 읽는다.
   // 모든 후보가 비어 있으면 대상 값이 없는 것(서버와 같이 null)
-  const fallback = formData[prefix + keyStr] ?? formData[keyStr];
+  const fallback = (isSelf(prefix) ? null : formData[prefix + keyStr]) ?? formData[keyStr];
   return isEmptyTargetValue(fallback) ? null : fallback;
 };
 

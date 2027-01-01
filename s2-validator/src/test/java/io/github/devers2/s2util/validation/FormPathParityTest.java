@@ -679,6 +679,117 @@ public class FormPathParityTest {
                 "{\"order\":{" + rows + "},\"items\":[{\"start\":\"2026-01-01\"},{\"start\":\"2026-02-01\"}]}");
     }
 
+    /** 이전에는 행에서 먼저 찾은 것이 자기 자신이라 서버·브라우저 모두 늘 통과했다(번호를 적은 이름은 브라우저만). */
+    @Test
+    @DisplayName("이름이 같은 바깥 필드와 비교하면 자기 자신은 건너뛴다")
+    void comparisonSkipsTheFieldItself() {
+        String late = "{\"start\":\"2026-02-01\",\"items\":[{\"start\":\"2026-01-15\"},{\"start\":\"2026-02-01\"}]}";
+        String none = "{\"items\":[{\"start\":\"2026-01-15\"}]}";
+        for (S2RuleType type : List.of(S2RuleType.DATE_AFTER, S2RuleType.EQUALS_FIELD)) {
+            S2Validator<Object> row = sub().field("start", "행 시작").rule(type, "start").build();
+            S2Validator<Map<String, Object>> each = b().field("items", "행").rule(S2RuleType.EACH, row)
+                    .field("start", "전체 시작").rule(S2RuleType.DATE).build();
+            S2Validator<Map<String, Object>> nested = b().field("items[]", "행").rule(S2RuleType.NESTED, row)
+                    .field("start", "전체 시작").rule(S2RuleType.DATE).build();
+            for (S2Validator<Map<String, Object>> validator : List.of(each, nested, sameName("items[].start", type), sameName("items[0].start", type))) {
+                assertInvalid(Set.of("items[0].start"), validator, late);
+                // 바깥에 값이 없으면 다른 비교 대상이 없을 때와 같다
+                assertInvalid(type == S2RuleType.DATE_AFTER ? Set.of() : Set.of("items[0].start"), validator, none);
+                String message = validator.validateAll(io.github.devers2.s2util.json.S2JsonUtil.parseObject(late), Locale.KOREAN)
+                        .getErrors().get(0).defaultMessage();
+                Assertions.assertTrue(message.contains("전체 시작"), message);
+                Assertions.assertTrue(validator.getRulesJson(Locale.KOREAN).contains(message), message);
+            }
+        }
+        // 경로를 다 적어 자기 자신을 가리키면 그대로 둔다: 모든 행이 첫 행과 같은지 볼 때 첫 행은 자신과 비교한다
+        String rows = "{\"items\":[{\"start\":\"a\",\"sub\":{\"start\":\"a\"}},{\"start\":\"a\"},{\"start\":\"b\"}]}";
+        for (String field : List.of("items[].start", "items[0].start")) {
+            assertInvalid(field.contains("[]") ? Set.of("items[2].start") : Set.of(),
+                    b().field(field, "행 시작").rule(S2RuleType.EQUALS_FIELD, "items[0].start").build(), rows);
+        }
+        S2Validator<Object> inner = sub().field("start", "시작").rule(S2RuleType.EQUALS_FIELD, "sub.start").build();
+        assertInvalid(Set.of(), b().field("order", "주문").rule(S2RuleType.NESTED, sub().field("sub", "하위").rule(S2RuleType.NESTED, inner).build()).build(),
+                "{\"order\":{\"sub\":{\"start\":\"a\"}}}");
+        assertInvalid(Set.of(), b().field("start", "시작").rule(S2RuleType.EQUALS_FIELD, "start").build(), "{\"start\":\"a\"}");
+        // 안팎의 목록 이름이 같아도 rows[].start 는 바깥 행의 것이다
+        assertInvalid(Set.of("rows[0].rows[0].end"), b().field("rows[].rows[0].end", "종료").rule(S2RuleType.DATE_AFTER, "rows[].start").build(),
+                "{\"rows\":[{\"start\":\"2026-02-01\",\"rows\":[{\"start\":\"2026-01-01\",\"end\":\"2026-01-15\"}]},"
+                        + "{\"start\":\"2026-01-01\",\"rows\":[{\"start\":\"2026-02-01\",\"end\":\"2026-01-15\"}]}]}");
+        // 안쪽 행의 같은 이름은 바깥 행의 것과 비교한다
+        assertInvalid(Set.of("items[0].subs[0].start"), sameName("items[].subs[0].start", S2RuleType.DATE_AFTER),
+                "{\"start\":\"2026-01-01\",\"items\":[{\"start\":\"2026-02-01\",\"subs\":[{\"start\":\"2026-01-15\"}]}]}");
+    }
+
+    /** 이전에는 이름의 중간 객체(order.items 의 order)를 브라우저만 바깥 객체로 보아, 서버는 조건부 규칙을 건너뛰거나 비교하지 않았다. */
+    @Test
+    @DisplayName("하위 검증기는 이름의 중간 객체도 바깥 객체로 본다: order.items, items[0].period")
+    void subValidatorSeesTheObjectsInsideItsName() {
+        S2Validator<Object> row = sub().field("end", "종료").rule(S2RuleType.DATE_AFTER, "start")
+                .field("memo", "메모").when("type", "A").rule(S2RuleType.REQUIRED).build();
+        S2Validator<Map<String, Object>> each = b().field("order.items", "품목").rule(S2RuleType.EACH, row).build();
+        String order = "{\"type\":\"%s\",\"start\":\"%s\",\"items\":[{\"end\":\"2026-01-15\"},{\"end\":\"2026-01-15\",\"start\":\"2026-01-01\",\"type\":\"B\"}]}";
+        assertInvalid(Set.of("order.items[0].end", "order.items[0].memo"), each, "{\"order\":" + order.formatted("A", "2026-02-01") + "}");
+        assertInvalid(Set.of(), each, "{\"type\":\"A\",\"start\":\"2026-02-01\",\"order\":" + order.formatted("B", "2026-01-01") + "}");
+        assertInvalid(Set.of("order.items[0].end", "order.items[0].memo"), each,
+                "{\"type\":\"A\",\"start\":\"2026-02-01\",\"order\":{\"items\":[{\"end\":\"2026-01-15\"}]}}");
+        assertInvalid(Set.of("order.items[0].end", "order.items[0].memo"), each,
+                "{\"order.type\":\"A\",\"order.start\":\"2026-02-01\",\"order.items[0].end\":\"2026-01-15\"}");
+
+        for (String name : List.of("items[0].period", "items[].period")) {
+            S2Validator<Map<String, Object>> nested = b().field(name, "기간").rule(S2RuleType.NESTED, row).build();
+            assertInvalid(Set.of("items[0].period.end", "items[0].period.memo"), nested,
+                    "{\"items\":[{\"type\":\"A\",\"start\":\"2026-02-01\",\"period\":{\"end\":\"2026-01-15\"}}]}");
+        }
+        // 와일드카드 행이면 그 앞의 객체·행까지: order.items[].period 의 order, orders[0].items[] 의 orders[0]
+        String rows = "{\"%s\":%s{\"type\":\"A\",\"start\":\"2026-02-01\",\"items\":[{\"end\":\"2026-01-15\",\"period\":{\"end\":\"2026-01-15\"}}]}%s}";
+        for (String owner : List.of("order", "orders[0]")) {
+            String data = owner.equals("order") ? rows.formatted("order", "", "") : rows.formatted("orders", "[", "]");
+            for (String name : List.of(".items[]", ".items[].period")) {
+                String at = owner + name.replace("[]", "[0]");
+                assertInvalid(Set.of(at + ".end", at + ".memo"), b().field(owner + name, "행").rule(S2RuleType.NESTED, row).build(), data);
+            }
+        }
+    }
+
+    /** 이전에는 이름 앞부분에 번호로 적은 행(items[0])을 서버가 건너뛰고, items[].start 를 안쪽 행의 start 로 읽었다. */
+    @Test
+    @DisplayName("번호를 적은 행 안의 와일드카드(items[0].subs[].end)도 안쪽 행부터 바깥 행으로 찾는다")
+    void wildcardInsideANumberedRowSeesThatRow() {
+        String data = "{\"start\":\"2026-01-01\",\"items\":[{\"start\":\"2026-02-01\",\"subs\":[{\"end\":\"2026-01-15\"%s}]}]}";
+        for (String target : List.of("start", "items[].start", "items[0].start")) {
+            assertInvalid(Set.of("items[0].subs[0].end"), wildcardEnd(target), data.formatted(""));
+        }
+        // 안쪽 행에도 start 가 있으면 짧은 이름만 안쪽 행의 것이다
+        String inner = data.formatted(",\"start\":\"2026-01-10\"");
+        assertInvalid(Set.of(), wildcardEnd("start"), inner);
+        assertInvalid(Set.of(), wildcardEnd("items[0].subs[].start"), inner);
+        assertInvalid(Set.of("items[0].subs[0].end"), wildcardEnd("items[].start"), inner);
+        // 이름이 같으면 자기 자신이 아니라 바깥 행의 것이다
+        assertInvalid(Set.of("items[0].subs[0].start"), sameName("items[0].subs[].start", S2RuleType.DATE_AFTER), inner);
+        // 바깥 행의 값이 비면 최상위의 것이다
+        assertInvalid(Set.of("items[0].subs[0].end"), wildcardEnd("start"),
+                "{\"start\":\"2026-02-01\",\"items\":[{\"start\":\"\",\"subs\":[{\"end\":\"2026-01-15\"}]}]}");
+
+        // 행이 값 하나인 목록도 같다
+        assertInvalid(Set.of("items[0].days[0]"), b().field("items[0].days[]", "날짜").rule(S2RuleType.DATE_AFTER, "start").build(),
+                "{\"items\":[{\"start\":\"2026-02-01\",\"days\":[\"2026-01-15\",\"2026-02-03\"]}]}");
+
+        S2Validator<Map<String, Object>> labeled = b().field("items[0].start", "품목 시작").rule(S2RuleType.DATE)
+                .field("items[0].subs[].end", "종료").rule(S2RuleType.DATE_AFTER, "start").field("start", "전체 시작").rule(S2RuleType.DATE).build();
+        String message = labeled.validateAll(io.github.devers2.s2util.json.S2JsonUtil.parseObject(data.formatted("")), Locale.KOREAN)
+                .getErrors().get(0).defaultMessage();
+        Assertions.assertTrue(message.contains("품목 시작"), message);
+        Assertions.assertTrue(labeled.getRulesJson(Locale.KOREAN).contains(message), message);
+    }
+
+    private static S2Validator<Map<String, Object>> wildcardEnd(String target) {
+        return b().field("items[0].subs[].end", "종료").rule(S2RuleType.DATE_AFTER, target).build();
+    }
+
+    private static S2Validator<Map<String, Object>> sameName(String field, S2RuleType type) {
+        return b().field(field, "행 시작").rule(type, "start").field("start", "전체 시작").rule(S2RuleType.DATE).build();
+    }
+
     @Test
     @DisplayName("번호를 적은 이름의 메시지는 그 행의 라벨을 쓰고, 하위 검증기 안에서도 가까운 행부터 찾는다")
     void numberedNameUsesTheLabelOfItsRow() {
@@ -693,7 +804,8 @@ public class FormPathParityTest {
 
         S2Validator<Map<String, Object>> nested = b().field("order", "주문").rule(S2RuleType.NESTED,
                 sub().field("items[0].code", "코드").rule(S2RuleType.EQUALS_FIELD, "code").build()).build();
-        assertInvalid(Set.of(), nested, "{\"code\":\"z\",\"order\":{\"code\":\"y\",\"items\":[{\"code\":\"x\"}]}}");
+        assertInvalid(Set.of("order.items[0].code"), nested, "{\"code\":\"z\",\"order\":{\"code\":\"y\",\"items\":[{\"code\":\"x\"}]}}");
+        assertInvalid(Set.of(), nested, "{\"code\":\"z\",\"order\":{\"code\":\"y\",\"items\":[{\"code\":\"y\"}]}}");
         S2Validator<Map<String, Object>> confirm = b().field("order", "주문").rule(S2RuleType.NESTED,
                 sub().field("items[0].confirm", "확인").rule(S2RuleType.EQUALS_FIELD, "code").build()).build();
         assertInvalid(Set.of(), confirm, "{\"code\":\"z\",\"order\":{\"code\":\"y\",\"items\":[{\"code\":\"x\",\"confirm\":\"x\"}]}}");

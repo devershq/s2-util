@@ -629,7 +629,8 @@ public class S2Rule implements S2RuleMessageStep {
      * If {@code checkValue} contains a wildcard marker (e.g. {@code "items[].start"}),
      * it extracts the relative field name ({@code "start"}) and resolves it against {@code target}.
      * If not found on {@code target}, searches {@code outerTargets} in order (nearest parent first, root last) to allow
-     * referencing outer or global fields.
+     * referencing outer or global fields. A short name ({@code "start"}) that turns out to be the field itself is skipped, so
+     * the {@code start} of a row can be compared with the outer {@code start}.
      * </p>
      *
      * <p>
@@ -642,6 +643,7 @@ public class S2Rule implements S2RuleMessageStep {
      * 만약 {@code checkValue}에 와일드카드 표기(예: {@code "items[].start"})가 포함되어 있다면,
      * 상대 경로({@code "start"})를 추출하여 {@code target}에서 재조회합니다.
      * {@code target}에서 찾지 못한 경우 {@code outerTargets}를 순서대로(가까운 부모 먼저, 루트 마지막) 조회하여 상위/전역 필드 참조를 지원합니다.
+     * 짧게 적은 이름({@code "start"})이 검증 중인 필드 자신이면 건너뛰므로, 행의 {@code start} 를 바깥의 {@code start} 와 비교할 수 있습니다.
      * </p>
      *
      * @param target     The current target object | 현재 대상 객체
@@ -666,19 +668,34 @@ public class S2Rule implements S2RuleMessageStep {
         // 빈 값(공백 문자열·빈 컬렉션)이면 없는 것으로 보고 다음 후보를 찾는다(getValue 는 빈 값을 그대로 돌려줌)
         // 0. 번호를 적은 이름(items[0].end)이면 와일드카드 행(items[].end)과 같이 가까운 행부터 조회
         List<String> rows = field != null ? field.numberedRows : List.of();
-        for (String row : rows) {
-            if (wildcard < 0) {
-                Object value = S2Util.getValue(target, row + "." + inRow);
+        List<String> outerRows = field != null && !outerTargets.isEmpty() ? field.outerRows : List.of();
+        // 짧게 적은 이름이 자기 자신이면 건너뛴다. 번호까지 적은 경로(items[0].start)는 첫 행과 비교하려고 자신을 가리킬 수 있다
+        String self = field != null && !name.contains("[") ? field.nameInOwner : null;
+        if (wildcard < 0) {
+            for (String row : rows) {
+                String candidate = row + "." + name;
+                Object value = candidate.equals(self) ? null : S2Util.getValue(target, candidate);
                 if (!S2Util.isEmpty(value)) {
                     return value;
                 }
-            } else if (row.substring(0, row.lastIndexOf('[')).equals(name.substring(0, wildcard))) {
-                return S2Util.getValue(target, row + "." + inRow);
+            }
+        } else if (field != null && !name.substring(0, wildcard + 3).equals(field.rowPrefix())) {
+            // "items[].start" 는 그 컬렉션의 행에서만 조회(읽고 있는 행 자신이면 2번에서 찾는다)
+            String collection = name.substring(0, wildcard);
+            for (String row : outerRows) {
+                if (row.substring(0, row.lastIndexOf('[')).equals(collection)) {
+                    return S2Util.getValue(outerTargets.get(0), row + "." + inRow);
+                }
+            }
+            for (String row : rows) {
+                if (row.substring(0, row.lastIndexOf('[')).equals(collection)) {
+                    return S2Util.getValue(target, row + "." + inRow);
+                }
             }
         }
 
         // 1. 직접 target에서 조회 (상대 필드명: "start" 또는 단일 객체 프로퍼티)
-        Object value = S2Util.getValue(target, checkValue);
+        Object value = name.equals(self) && !outerTargets.isEmpty() ? null : S2Util.getValue(target, checkValue);
         if (!S2Util.isEmpty(value)) {
             return value;
         }
@@ -699,6 +716,13 @@ public class S2Rule implements S2RuleMessageStep {
         }
 
         // 3. target에서 찾지 못하면 바깥 객체들(가까운 순서: 부모 객체 → ... → 루트)에서 조회
+        // 와일드카드 앞에 번호로 적은 행(items[0].subs[].end 의 items[0])은 그보다 가깝다
+        for (String row : outerRows) {
+            value = S2Util.getValue(outerTargets.get(0), row + "." + name);
+            if (!S2Util.isEmpty(value)) {
+                return value;
+            }
+        }
         for (Object outer : outerTargets) {
             if (outer == null) {
                 continue;
@@ -709,13 +733,9 @@ public class S2Rule implements S2RuleMessageStep {
             }
         }
 
-        List<Object> holders = outerTargets;
-        if (!rows.isEmpty()) {
-            holders = new ArrayList<>(outerTargets);
-            for (String row : rows) {
-                holders.add(S2Util.getValue(target, row));
-            }
-        }
+        List<Object> holders = new ArrayList<>(outerTargets);
+        rows.forEach(row -> holders.add(S2Util.getValue(target, row)));
+        outerRows.forEach(row -> holders.add(S2Util.getValue(outerTargets.get(0), row)));
         S2PropertyCheck.warnIfNowhere(inRow, target, null, holders);
         return null;
     }

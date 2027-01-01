@@ -654,7 +654,7 @@ S2Validator.<OrderDTO>builder()
     .build();
 ```
 
-**Referring to outer fields.** Inside a NESTED/EACH sub-validator (and in wildcard rows), a cross-field target (`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`) and a `when` condition are looked up in the current object first, then in each outer object up to the root. The browser uses the same order, and the message shows the label declared in the validator that owns the field. The target of a field with a row number (`items[0].end`) is also looked up in that row first.
+**Referring to outer fields.** Inside a NESTED/EACH sub-validator (and in wildcard rows), a cross-field target (`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`) and a `when` condition are looked up in the current object first, then in each outer object up to the root. The browser uses the same order, and the message shows the label declared in the validator that owns the field. The target of a field with a row number (`items[0].end`) is also looked up in that row first. A target with the same name as the field itself (the `start` of a row compared with `start`) skips the field and means the outer `start`. For a sub-validator on a dotted name such as `field("order.items")`, the object in between (`order`) is an outer object too. For a field written without a sub-validator (`order.items[].end`), write the target in full: `order.start`.
 
 ```java
 S2Validator.<OrderDTO>builder()

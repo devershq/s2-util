@@ -100,6 +100,12 @@ public class S2Field<T> {
      */
     final List<String> numberedRows;
 
+    /** 와일드카드 앞에 번호로 적은 행들(가까운 순서): {@code items[0].subs[].end} 는 {@code [items[0]]}. 행 객체가 아니라 그 바깥 객체에 있다 */
+    final List<String> outerRows;
+
+    /** 값을 읽는 객체 안에서의 이름: {@code items[].end} 는 행에서 읽으므로 {@code end}, 그 밖에는 이름 그대로 */
+    final String nameInOwner;
+
     /**
      * Internal constructor for field initialization.
      * <p>
@@ -125,16 +131,24 @@ public class S2Field<T> {
         this.validator = validator;
         this.name = name;
         this.label = label != null && !label.isBlank() ? label : String.valueOf(name);
+        String text = String.valueOf(name);
+        int wildcard = text.indexOf("[]");
+        // 이름이 [] 로 끝나면(tags[]) 읽는 것이 행 자신이다
+        this.nameInOwner = wildcard < 0 ? text : text.substring(Math.min(wildcard + 3, text.length()));
+        this.numberedRows = numberedRowsOf(nameInOwner);
+        this.outerRows = wildcard < 0 ? List.of() : numberedRowsOf(text.substring(0, wildcard));
+    }
+
+    private static List<String> numberedRowsOf(String path) {
         List<String> rows = new ArrayList<>();
-        String inOwner = String.valueOf(name).substring(rowPrefix().length());
-        for (Matcher row = NUMBERED_ROW.matcher(inOwner); row.find();) {
-            rows.add(0, inOwner.substring(0, row.end()));
+        for (Matcher row = NUMBERED_ROW.matcher(path); row.find();) {
+            rows.add(0, path.substring(0, row.end()));
         }
-        this.numberedRows = List.copyOf(rows);
+        return List.copyOf(rows);
     }
 
     /** 와일드카드 이름이 가리키는 행({@code items[].end} 의 {@code "items[]."}), 아니면 빈 글자 */
-    private String rowPrefix() {
+    String rowPrefix() {
         String text = String.valueOf(name);
         int wildcard = text.indexOf("[].");
         return wildcard < 0 ? "" : text.substring(0, wildcard + 3);
@@ -768,19 +782,18 @@ public class S2Field<T> {
             return criterion;
         }
         String key = String.valueOf(criterion);
-        String label = null;
         // Same order as the value lookup (S2Rule.lookupTargetValue): the row first, then the declared name. | 값 조회(S2Rule.lookupTargetValue)와 같은 순서: 행 먼저, 그다음 선언된 이름
-        String rowPrefix = rowPrefix();
+        List<String> names = new ArrayList<>();
         if (!key.contains("[]")) {
-            for (int i = 0; label == null && i < numberedRows.size(); i++) {
-                label = findDeclaredLabel(validator, rowPrefix + numberedRows.get(i) + "." + key);
-            }
-            if (label == null && !rowPrefix.isEmpty()) {
-                label = findDeclaredLabel(validator, rowPrefix + key);
-            }
+            numberedRows.forEach(row -> names.add(rowPrefix() + row + "." + key));
+            names.add(rowPrefix() + key);
+            outerRows.forEach(row -> names.add(row + "." + key));
         }
-        if (label == null) {
-            label = findDeclaredLabel(validator, key);
+        names.add(key);
+        names.removeIf(String.valueOf(name)::equals); // 자기 자신은 비교 대상이 아니다
+        String label = null;
+        for (int i = 0; label == null && i < names.size(); i++) {
+            label = findDeclaredLabel(validator, names.get(i));
         }
         for (int i = 0; label == null && i < outerValidators.size(); i++) {
             label = findDeclaredLabel(outerValidators.get(i), key);

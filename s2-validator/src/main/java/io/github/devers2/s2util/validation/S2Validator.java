@@ -1101,6 +1101,28 @@ public class S2Validator<T> {
             return prepend(first, outerTargets);
         }
 
+        /**
+         * 하위 검증기의 바깥 객체들(가까운 순서). 이름의 중간 객체({@code order.items[].period} 의 행과 order)도 든다 — 브라우저는 경로를 한
+         * 단계씩 거슬러 찾는다.
+         */
+        private List<Object> subOuter(S2Field<T> field, String name, Object owner, T target) {
+            String declared = String.valueOf(field.getName());
+            int wildcard = declared.indexOf("[]");
+            List<Object> outer = wildcard < 0 ? outerTargets : withParents(declared.substring(0, wildcard), target, outerTargets);
+            return name.isEmpty() ? outer : withParents(name, owner, outer); // 이름이 비면(items[]) 하위 검증기의 대상이 행 자신이다
+        }
+
+        /** path 의 중간 객체들(안쪽부터), owner, rest 순서 */
+        private static List<Object> withParents(String path, Object owner, List<Object> rest) {
+            List<Object> chain = prepend(owner, rest);
+            for (int dot = path.indexOf('.'); dot >= 0; dot = path.indexOf('.', dot + 1)) {
+                String parent = path.substring(0, dot);
+                Object value = S2Rule.unwrapOptional(S2Util.getValue(owner, parent));
+                chain.add(0, value != null ? value : S2FlatKeys.find(owner, parent));
+            }
+            return chain;
+        }
+
         private static List<Object> prepend(Object first, List<Object> rest) {
             List<Object> chain = new ArrayList<>(rest.size() + 1);
             chain.add(first);
@@ -1291,13 +1313,12 @@ public class S2Validator<T> {
                 if (stopRequested)
                     return false;
                 if (rule.getRuleType() == S2RuleType.NESTED || rule.getRuleType() == S2RuleType.EACH) {
-                    // 하위 검증기가 보는 바깥 객체는 값을 가진 객체(행) → 그 바깥 순서
                     if (rule.getCheckValue() instanceof S2Validator<?> sub) {
                         @SuppressWarnings("unchecked")
                         S2Validator<Object> subObj = (S2Validator<Object>) sub;
                         Object nested = flattened != null ? flattened
                                 : S2Rule.unwrapOptional(rawValue) instanceof Map ? rawValue : value;
-                        isAllValid &= runSubValidator(rule, subObj, nested, path, field, prepend(owner, ownerOuter), pass);
+                        isAllValid &= runSubValidator(rule, subObj, nested, path, field, subOuter(field, name, owner, target), pass);
                     }
                 } else if (!rule.isValidIn(flattened != null && rule.judgesPresenceOrSize() ? flattened : rawValue, owner, ownerOuter)) {
                     isAllValid = false;

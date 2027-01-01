@@ -653,7 +653,7 @@ S2Validator.<OrderDTO>builder()
     .build();
 ```
 
-**바깥 필드 참조.** NESTED/EACH 하위 검증기(와 와일드카드 행) 안의 필드 간 비교 대상(`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`)과 `when` 조건은 현재 객체에서 먼저 찾고, 없으면 바깥 객체들을 거쳐 루트까지 찾습니다. 브라우저도 같은 순서이며, 메시지에는 그 필드를 가진 검증기에 선언된 라벨이 표시됩니다. 번호를 적은 필드(`items[0].end`)의 비교 대상도 그 행에서 먼저 찾습니다.
+**바깥 필드 참조.** NESTED/EACH 하위 검증기(와 와일드카드 행) 안의 필드 간 비교 대상(`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`)과 `when` 조건은 현재 객체에서 먼저 찾고, 없으면 바깥 객체들을 거쳐 루트까지 찾습니다. 브라우저도 같은 순서이며, 메시지에는 그 필드를 가진 검증기에 선언된 라벨이 표시됩니다. 번호를 적은 필드(`items[0].end`)의 비교 대상도 그 행에서 먼저 찾습니다. 비교 대상의 이름이 그 필드 자신과 같으면(행의 `start` 를 `start` 와 비교) 자신은 건너뛰고 바깥의 `start` 와 비교합니다. 하위 검증기를 `field("order.items")` 처럼 점이 든 이름에 걸면 중간 객체(`order`)도 바깥 객체입니다. 하위 검증기 없이 적은 `order.items[].end` 에서는 비교 대상을 `order.start` 처럼 전체 이름으로 적으십시오.
 
 ```java
 S2Validator.<OrderDTO>builder()
