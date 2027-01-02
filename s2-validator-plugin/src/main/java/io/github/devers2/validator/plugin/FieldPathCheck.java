@@ -25,6 +25,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.expr.Expression;
@@ -126,14 +128,16 @@ final class FieldPathCheck {
     /**
      * Checks a field path ({@code name}, {@code address.city}, {@code items[0].name}, {@code products[].price},
      * {@code matrix[1][2]}) part by part, following each field's declared type and, for {@code [..]}, the element type
-     * of arrays, collections and maps. Checking stops quietly where a type cannot be read from the sources (JDK types,
-     * type variables, classes without source), so it never reports a path it cannot see.
+     * of arrays, collections and maps. A part that is never readable, such as {@code items[0]name} or {@code items[x]}, counts
+     * as missing. Checking stops quietly where a type cannot be read from the sources (JDK types, type variables, classes
+     * without source), so it never reports a path it cannot see.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 필드 경로를 부분마다 검사합니다. 각 필드의 선언 타입을 따라가고, {@code [..]}이면 배열·컬렉션·맵의 요소 타입으로 들어갑니다. 소스에서 타입을
-     * 알 수 없는 지점(JDK 타입, 타입 변수, 소스 없는 클래스)에서는 조용히 멈춰, 볼 수 없는 경로를 오류로 보고하지 않습니다.
+     * 필드 경로를 부분마다 검사합니다. 각 필드의 선언 타입을 따라가고, {@code [..]}이면 배열·컬렉션·맵의 요소 타입으로 들어갑니다.
+     * {@code items[0]name}·{@code items[x]} 처럼 실행할 때 읽을 수 없는 부분은 없는 것으로 봅니다. 소스에서 타입을 알 수 없는 지점(JDK 타입,
+     * 타입 변수, 소스 없는 클래스)에서는 조용히 멈춰, 볼 수 없는 경로를 오류로 보고하지 않습니다.
      *
      * @return The error for the first missing part, or null | 처음 없는 부분의 오류, 없으면 null
      */
@@ -199,6 +203,10 @@ final class FieldPathCheck {
     record PathEnd(String missing, String owner, String type) {
     }
 
+    /** 이름 뒤에 이어지는 {@code [0]}·{@code []}·{@code [키]}. 그 뒤에 다른 글자가 있으면({@code items[0]name}) 점이 빠진 것이다 */
+    private static final Pattern INDEXES = Pattern.compile("(?:\\[[^\\[\\]]*\\])*");
+    private static final Pattern INDEX = Pattern.compile("\\[([^\\[\\]]*)\\]");
+
     static PathEnd follow(SourceModel model, String path, String targetClass) {
         String currentClass = targetClass;
         for (String part : path.split("\\.", -1)) {
@@ -212,11 +220,16 @@ final class FieldPathCheck {
             if (field == null) {
                 return new PathEnd(name, currentClass, null);
             }
+            String indexes = part.substring(name.length());
+            if (!INDEXES.matcher(indexes).matches()) {
+                return new PathEnd(part, currentClass, null);
+            }
             Type type = field.type();
-            for (int i = 0; type != null && bracket >= 0 && i < part.length(); i++) {
-                if (part.charAt(i) == '[') {
-                    type = SourceModel.elementType(type);
+            for (Matcher index = INDEX.matcher(indexes); type != null && index.find();) {
+                if (SourceModel.isSequence(type) && !index.group(1).matches("\\d*")) {
+                    return new PathEnd(part, currentClass, null); // 목록은 번호로만 읽는다
                 }
+                type = SourceModel.elementType(type);
             }
             currentClass = type == null ? null : model.toCheckableClassName(type);
             if (currentClass == null) {

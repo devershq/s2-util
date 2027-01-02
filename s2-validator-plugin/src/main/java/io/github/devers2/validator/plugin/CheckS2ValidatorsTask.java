@@ -413,7 +413,7 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
         addCount(messages, "%d개의 잘못된 규칙 기준값", criterionErrorsByFile);
         if (!messages.isEmpty()) {
             throw new IllegalStateException(
-                    String.format("S2Validator 정적 분석 실패: %s 발견되었습니다.", String.join(", ", messages)));
+                    String.format("S2Validator 정적 분석 실패: %s이 발견되었습니다.", String.join(", ", messages)));
         }
     }
 

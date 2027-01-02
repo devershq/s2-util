@@ -1372,6 +1372,12 @@ final class SourceModel {
     private static final Set<String> MAP_TYPES = Set.of("Map", "HashMap", "LinkedHashMap", "SortedMap", "NavigableMap",
             "TreeMap", "ConcurrentMap", "ConcurrentHashMap");
 
+    /** 번호로만 요소를 꺼내는 타입(배열·컬렉션)인지 */
+    static boolean isSequence(Type type) {
+        return type instanceof ArrayType
+                || type instanceof ClassOrInterfaceType classType && COLLECTION_TYPES.contains(classType.getNameAsString());
+    }
+
     /** The element type of an array, collection or map type, or null | 배열·컬렉션·맵 타입의 요소 타입 (모르면 null) */
     static Type elementType(Type type) {
         if (type instanceof ArrayType array) {

@@ -80,6 +80,10 @@ public class FieldPathTest {
                                 .field("byCode[A1].nam")
                                 .field("lines[].skuu")
                                 .when("bounded[].wrong", "x")
+                                .field("items[0]name")
+                                .field("items[]qty")
+                                .field("array[0.name")
+                                .field("items[x].name")
                                 .build();
                     }
                 }
@@ -88,7 +92,7 @@ public class FieldPathTest {
         BuildResult result = GradleRunner.create().withProjectDir(projectDir.toFile()).withPluginClasspath()
                 .withArguments("checkS2Validators").buildAndFail();
         String output = result.getOutput();
-        assertTrue(output.contains("7개의 잘못된 필드명"), output);
+        assertTrue(output.contains("11개의 잘못된 필드명이 발견되었습니다."), output);
         // A path names the missing part and the class it was looked up in | 경로는 없는 부분과 찾은 클래스를 표시
         assertTrue(output.contains("'adress.city' (메서드: field)의 'adress' 필드가 "), output);
         assertTrue(output.contains("'address.ctiy' (메서드: field)의 'ctiy' 필드가 "), output);
@@ -97,6 +101,12 @@ public class FieldPathTest {
             assertTrue(output.contains(missing), missing + " not reported:\n" + output);
         }
         assertTrue(output.contains("com.example.Order.Line"), output);
+        // 점이 빠지거나 괄호가 닫히지 않은 이름, 목록에 번호가 아닌 것을 적은 이름은 실행할 때 늘 빈 값이다
+        for (String unreadable : new String[] { "'items[0]name' (메서드: field)", "'items[]qty' (메서드: field)" }) {
+            assertTrue(output.contains(unreadable + " 필드가 "), unreadable + " not reported:\n" + output);
+        }
+        assertTrue(output.contains("'array[0.name' (메서드: field)의 'array[0' 필드가 "), output);
+        assertTrue(output.contains("'items[x].name' (메서드: field)의 'items[x]' 필드가 "), output);
         assertEquals(-1, output.indexOf("'address.city'"), output);
         // Each error points at its own line of the chain | 오류마다 체인 안의 자기 줄을 가리킴
         assertTrue(output.contains("Line 13:") && output.contains("Line 19:"), output);

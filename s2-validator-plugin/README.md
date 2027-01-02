@@ -34,7 +34,8 @@ The **s2-validator-plugin** is a Gradle build plugin that performs static source
      be parsed (e.g. an `enum` declared inside a method) is not checked, and every build warns until it can be
    - Paths: `address.city`, `items[0].name` and `products[].price` are checked part by part, following the declared
      types into nested objects and the elements of arrays, collections (`List`, `Set`, ...) and map values (stops where
-     the sources cannot tell the type: `Map`, type variables, JDK types)
+     the sources cannot tell the type: `Map`, type variables, JDK types). A name with a missing dot or an unclosed bracket
+     (`items[0]name`, `items[0.name`), or with something other than a number on a list (`items[x].name`), is an error too
    - Nested DTOs: a `record` or static class declared inside another class (`Join.Form`) is checked too
    - A name with more than one `[]` (`orders[].items[].qty`) is an error, as it is rejected at runtime; validate the inner
      list with `EACH`

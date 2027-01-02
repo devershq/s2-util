@@ -191,6 +191,27 @@ public class ReferenceTypoWarningTest {
         assertEquals(List.of("qtty"), warnings);
     }
 
+    public record Parcel(List<Row> items, List<Row> others, Map<String, Object> meta, Map<String, Object> none) {
+    }
+
+    @Test
+    @DisplayName("점이 빠지거나 괄호가 닫히지 않거나 목록에 번호가 아닌 것을 적은 이름은 늘 빈 값이므로 알린다")
+    void unreadableShape() {
+        Row row = new Row(null, 9, null, null);
+        validateTwice(S2Validator.<Parcel>builder()
+                .field("items[0]qty", "수량").rule(S2RuleType.MAX_VALUE, 5)
+                .field("items[0.qty", "수량").rule(S2RuleType.MAX_VALUE, 5)
+                .field("items[x].qty", "수량").rule(S2RuleType.MAX_VALUE, 5)
+                .field("items[1].qty", "수량").rule(S2RuleType.MAX_VALUE, 5).when("items[0]type", "BOX")
+                // 없는 행과 다른 목록의 같은 번호 행은 모양이 맞고, Map 은 어떤 글자든 키가 될 수 있다
+                .field("items[7].qty", "수량").rule(S2RuleType.MAX_VALUE, 5)
+                .field("items[].qty", "수량").rule(S2RuleType.MAX_VALUE, 9).when("others[].type", "BOX")
+                .field("meta.a[b]", "이름").rule(S2RuleType.MAX_LENGTH, 5)
+                .field("none.a[b]", "이름").rule(S2RuleType.MAX_LENGTH, 5)
+                .build(), new Parcel(List.of(row, row), List.of(row), Map.of(), null));
+        assertEquals(List.of("items[0]qty", "items[0.qty", "items[x].qty", "items[0]type"), warnings);
+    }
+
     @Test
     @DisplayName("Map 은 없는 키가 정상이라 경고하지 않는다")
     void notForMaps() {

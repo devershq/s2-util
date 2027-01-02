@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 import io.github.devers2.s2util.core.S2Util;
 import io.github.devers2.s2util.log.S2LogManager;
@@ -71,13 +72,14 @@ final class S2PropertyCheck {
 
     /**
      * Logs a warning (once per class and field) if the first segment of {@code fieldName} is not a readable property
-     * of {@code target}. Maps, collections, arrays and {@code Optional} are not checked.
+     * of {@code target}, or a segment has a shape that is never readable, such as {@code items[0]name} or
+     * {@code items[x]}. Maps, collections, arrays and {@code Optional} are not checked.
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * {@code fieldName}의 첫 마디가 {@code target}의 읽을 수 있는 속성이 아니면 경고를 남깁니다(클래스·필드당 한 번). Map·컬렉션·배열·
-     * {@code Optional}은 확인하지 않습니다.
+     * {@code fieldName}의 첫 마디가 {@code target}의 읽을 수 있는 속성이 아니거나 {@code items[0]name}·{@code items[x]} 처럼 읽을 수 없는
+     * 모양의 마디가 있으면 경고를 남깁니다(클래스·필드당 한 번). Map·컬렉션·배열·{@code Optional}은 확인하지 않습니다.
      *
      * @param target    The validated object | 검증 대상
      * @param fieldName The declared field name | 선언한 필드명
@@ -92,8 +94,7 @@ final class S2PropertyCheck {
         if (checked.contains(fieldName) || !checked.add(fieldName)) {
             return;
         }
-        String property = firstSegment(fieldName);
-        if (property.isEmpty() || hasProperty(type, property)) {
+        if (firstSegment(fieldName).isEmpty() || mayHave(target, fieldName)) {
             return;
         }
         if (S2Util.isKorean()) {
@@ -129,9 +130,8 @@ final class S2PropertyCheck {
         if (checked.contains(name) || !checked.add(name)) {
             return;
         }
-        String property = firstSegment(name);
-        if (property.isEmpty() || mayHave(owner, property) || mayHave(parent, property)
-                || outerTargets.stream().anyMatch(outer -> mayHave(outer, property))) {
+        if (firstSegment(name).isEmpty() || mayHave(owner, name) || mayHave(parent, name)
+                || outerTargets.stream().anyMatch(outer -> mayHave(outer, name))) {
             return;
         }
         if (S2Util.isKorean()) {
@@ -179,8 +179,29 @@ final class S2PropertyCheck {
         return target instanceof Map || target instanceof Collection || target instanceof Optional || target.getClass().isArray();
     }
 
-    private static boolean mayHave(Object target, String property) {
-        return target != null && (isOpaque(target) || hasProperty(target.getClass(), property));
+    /** 이 객체에서 이름을 읽을 수 있을지. 첫 마디의 속성이 있는지와 마디의 모양만 본다 */
+    private static boolean mayHave(Object target, String name) {
+        return target != null
+                && (isOpaque(target) || hasProperty(target.getClass(), firstSegment(name)) && !hasUnreadablePart(target, name));
+    }
+
+    /** 점으로 나눈 마디: 이름 뒤에 번호({@code [0]}, 비교 대상이면 {@code []})만 올 수 있다 */
+    private static final Pattern READABLE_PART = Pattern.compile("[^\\[\\]]*(?:\\[\\d*\\])*");
+
+    /**
+     * 점이 빠지거나({@code items[0]name}) 괄호가 닫히지 않거나({@code items[0.name}) 번호가 아닌 것을 적어({@code items[x].name}) 늘 빈
+     * 값으로 읽히는 마디가 있는지. Map 은 어떤 글자든 키가 될 수 있으므로, 그 마디를 가진 객체가 Map 이거나 아직 없으면 false.
+     */
+    private static boolean hasUnreadablePart(Object target, String name) {
+        int start = 0;
+        for (String part : name.split("\\.", -1)) {
+            if (!READABLE_PART.matcher(part).matches()) {
+                Object holder = start == 0 ? target : S2Util.getValue(target, name.substring(0, start - 1));
+                return holder != null && !isOpaque(holder);
+            }
+            start += part.length() + 1;
+        }
+        return false;
     }
 
     private static String firstSegment(String fieldName) {

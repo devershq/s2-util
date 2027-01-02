@@ -32,7 +32,8 @@
    - 플러그인에 든 JavaParser 가 지원하는 최신 Java 문법까지 읽음(2.4.0 은 Java 26). S2Validator 를 쓰는 파일을 읽지 못하면(예: 메서드 안에
      선언한 `enum`) 그 파일은 검사하지 못하며, 고칠 때까지 빌드할 때마다 경고
    - 경로 검사: `address.city`, `items[0].name`, `products[].price`는 선언 타입을 따라 중첩 객체와 배열·컬렉션(`List`,
-     `Set` 등)·맵 값의 요소 타입까지 부분마다 확인 (`Map`, 타입 변수, JDK 타입처럼 소스로 알 수 없는 지점에서는 멈춤)
+     `Set` 등)·맵 값의 요소 타입까지 부분마다 확인 (`Map`, 타입 변수, JDK 타입처럼 소스로 알 수 없는 지점에서는 멈춤).
+     점이 빠지거나 괄호가 닫히지 않은 이름(`items[0]name`, `items[0.name`)과 목록에 번호가 아닌 것을 적은 이름(`items[x].name`)도 오류
    - 중첩 DTO: 다른 클래스 안에 선언한 `record`·static 클래스(`Join.Form`)도 검사
    - `[]` 가 둘 이상인 이름(`orders[].items[].qty`)은 오류: 실행할 때도 거부되므로 안쪽 목록은 `EACH` 로 검증
    - 상수로 준 이름도 검사: `field(UserFields.NAME)`, `field(ADDRESS + ".city")`. 실행해야 알 수 있는 이름(파라미터, 메서드 결과,
