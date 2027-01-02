@@ -56,11 +56,12 @@
 - `messages.properties` 의 필드별 코드(`valid.err.required.joinForm.email`)에 `{0|은}` 을 쓰면 `th:errors` 화면이 500 오류가 나던 문제.
 - `s2.validator.js`:
   - 이름이 `elements`·`matches`·`dataset` 인 입력칸이 있는 폼에서 검증이 빠지거나 늘 막히던 문제.
-  - 폼의 `submit` 처리기가 직접 보내고 `form.reset()` 하면 "필수 입력" 오류가 뜨고, 막힌 뒤의 `reset()` 은 오류를 지우지 않던 문제.
+  - 폼의 `submit` 처리기가 직접 보내고 `form.reset()` 하면 "필수 입력" 오류가 뜨고(`data-s2-live` 를 켠 폼도 같음), 막힌 뒤의 `reset()` 은 오류를 지우지 않던 문제.
   - 비밀번호를 고쳐 같아져도 확인 칸의 오류가 남던 문제. 종료일·조건부 규칙처럼 다른 칸을 보는 규칙이 모두 같습니다.
   - `data-s2-live="blur"` 에서 나타난 오류 문구에 제출 버튼이 밀려 첫 클릭이 사라지던 문제.
   - 폼의 `submit` 처리기에서 `validate()` 를 부르면 `setRenderer` 의 렌더러가 두 번 실행되던 문제.
   - 규칙 JSON 이 깨지면 화면에 아무 표시 없이 제출만 막히던 문제. 이제 누른 버튼에 안내를 띄웁니다.
+  - 틀린 칸이 `inert`·`hidden="until-found"`·`content-visibility: hidden` 안에 있거나 `{필드명}_error` 대리 입력칸이 보이지 않으면 아무 안내 없이 제출만 막히던 문제(브라우저 기본 말풍선을 쓸 때).
   - 행을 가진 폼(`items[0].qty`)에서 목록의 개수 규칙이 실행되지 않던 문제.
   - `validate(form, rules, data)` 로 폼에 없는 값을 넘겨도 실시간 검증(`data-s2-live`)이 그 값을 몰라, 맞는 입력에 오류를 띄우거나 남아야 할 오류를 지우던 문제. 넘긴 뒤에 사용자가 고친 칸을 옛 값으로 보아, 그 칸과 비교하는 칸의 오류가 남던 것도 고쳤습니다.
   - 이름이 `constructor`·`toString` 처럼 자바스크립트 객체에 원래 있는 것과 같은 필드: 값이 틀리면 아무 안내 없이 제출만 막히고, 값이 없어도 `when` 조건에서는 있는 것으로 보던 문제.

@@ -41,7 +41,12 @@ test('label and output proxies show the text', async ({ page }) => {
 for (const [name, html] of [
   ['read-only proxy', '<input name="x"><input name="x_error" readonly>'],
   ['hidden proxy', '<input type="hidden" name="x"><input type="hidden" name="x_error">'],
-  ['hidden proxy without a field', '<input type="hidden" name="x_error">']
+  ['hidden proxy without a field', '<input type="hidden" name="x_error">'],
+  ['proxy in a closed tab', '<input name="x"><div style="display:none"><input name="x_error"></div>'],
+  // 보이지 않거나 초점을 받지 못하는 곳의 칸. 안에 상자가 하나 더 있어도 가장 바깥까지 나와야 한다
+  ['inert step', '<div inert><p><input name="x"></p></div>'],
+  ['hidden="until-found"', '<div hidden="until-found"><p><input name="x"></p></div>'],
+  ['content-visibility:hidden', '<div style="content-visibility:hidden"><p><input name="x"></p></div>']
 ]) {
   test(`${name}: something focusable carries the message`, async ({ page }) => {
     await open(page);

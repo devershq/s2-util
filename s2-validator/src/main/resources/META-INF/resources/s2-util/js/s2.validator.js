@@ -197,6 +197,10 @@ export const initS2Validator = () => {
     if (e.defaultPrevented || !(form instanceof HTMLFormElement)) return;
     resetWhileSubmitting.add(form);
     lastRuns.delete(form); // 새로 쓰는 폼을 지난 추가 데이터로 판정하지 않게
+    // 초기화 버튼을 누르느라 벗어난 칸의 검사는 버린다. 버튼을 뗀 뒤에 하면 막 비운 칸에 "필수 입력" 이 뜬다
+    heldChecks.forEach((el) => {
+      if (el.form === form) heldChecks.delete(el);
+    });
     if (liveInvalid(form).size === 0) return;
     clearErrors(form);
     liveInvalid(form).clear();
@@ -789,7 +793,8 @@ export const S2Validator = {
    * that the server validates as a real (empty) row. This renames the <code>name</code> of inputs (including sub-paths
    * such as <code>items[2].addr.zip</code> and <code>{fieldName}_error</code> proxies) and
    * <code>data-s2-error-for</code> attributes. Other collections, <code>id</code> attributes and elements outside
-   * the form are not changed. For a nested collection pass its full path, e.g. <code>'items[0].options'</code>.
+   * the form are not changed. An error shown on the list itself (too many rows) is removed once the rows left satisfy it.
+   * For a nested collection pass its full path, e.g. <code>'items[0].options'</code>.
    * It is never applied automatically: indices may be meaningful (e.g. map keys or IDs such as <code>items[1234]</code>).
    * </p>
    *
@@ -801,8 +806,9 @@ export const S2Validator = {
    * 행을 삭제한 뒤 호출합니다. 행을 삭제하면 <code>items[0]</code>, <code>items[2]</code> 같은 이름이 남을 수 있고, Spring 의 DTO 목록 바인딩은
    * 목록을 자동 확장하며 빈칸을 빈 객체로 채워 서버가 이를 실제(빈) 행으로 검증합니다. 입력칸의 <code>name</code>(<code>items[2].addr.zip</code>
    * 같은 하위 경로와 <code>{필드명}_error</code> 대리 요소 포함)과 <code>data-s2-error-for</code> 속성을 바꿉니다. 다른 컬렉션, <code>id</code>
-   * 속성, 폼 밖의 요소는 바꾸지 않습니다. 중첩 컬렉션은 전체 경로를 넘깁니다(예: <code>'items[0].options'</code>). 인덱스가 의미를 가질 수 있으므로
-   * (예: Map 키나 <code>items[1234]</code> 같은 ID) 자동으로 적용하지 않습니다.
+   * 속성, 폼 밖의 요소는 바꾸지 않습니다. 목록 자체에 떠 있던 오류(행이 너무 많음)는 남은 행으로 풀렸으면 지웁니다. 중첩 컬렉션은 전체 경로를
+   * 넘깁니다(예: <code>'items[0].options'</code>). 인덱스가 의미를 가질 수 있으므로(예: Map 키나 <code>items[1234]</code> 같은 ID) 자동으로
+   * 적용하지 않습니다.
    * </p>
    *
    * @param {HTMLFormElement|string} formSource - Form element or selector | 폼 요소 또는 선택자
@@ -853,6 +859,7 @@ export const S2Validator = {
         return !match || mapping.has(match[2]);
       });
       form.__s2_live_invalid__ = new Set(kept.map(renamed));
+      recheckShownErrors(form, `${collection}[]`);
     }
     return mapping.size;
   }
@@ -1008,7 +1015,8 @@ const showFieldErrors = (form, name, messages) => {
  *
  * @function recheckShownErrors
  * @param {HTMLFormElement} form - Form | 폼
- * @param {string} edited - Name of the edited field | 고친 필드의 이름
+ * @param {string} edited - Name of the edited field, or <code>items[]</code> when the rows of a list changed | 고친 필드의 이름. 목록의 행이
+ *   바뀌었으면 <code>items[]</code>
  */
 const recheckShownErrors = (form, edited) => {
   const shown = Array.from(liveInvalid(form)).filter((name) => name !== edited);
@@ -1042,7 +1050,7 @@ const refersTo = (rules, name) =>
 /** 검증하지 못해 제출을 막았음을 누른 버튼(없으면 첫 칸)의 말풍선으로 알린다. 콘솔에만 남기면 사용자는 버튼이 고장 난 줄 안다 */
 const reportSystemError = (form, submitter) => {
   const el = [submitter, ...controlsOf(form)].find(
-    (control) => control && typeof control.reportValidity === 'function' && control.willValidate !== false && !isNotRendered(control)
+    (control) => control && typeof control.reportValidity === 'function' && canShowBubble(control)
   );
   if (!el) return;
   setNativeError(
@@ -1530,15 +1538,15 @@ const onLiveEvent = (e) => {
   const committed = e.type === 'focusout' || e.type === 'change';
   if (mode === 'input' || committed || liveInvalid(form).has(el.name)) {
     // 다른 곳을 누르는 중에 메시지가 나타나면 누르던 버튼이 밀려 click 이 나지 않는다
-    if (committed && pressed && pressed !== el) heldChecks.push([form, el.name]);
+    if (committed && pressed && pressed !== el) heldChecks.add(el);
     else validateLiveField(form, el.name);
   }
 };
 
-// 마우스로 누르고 있는 요소와, 뗄 때까지 미룬 검사들
+// 마우스로 누르고 있는 요소와, 뗄 때까지 검사를 미룬 칸들. 누른 버튼이 행을 지우고 번호를 다시 매기면 이름이 바뀌므로 이름이 아니라 칸을 기억한다
 let pressed = null;
 let releaseTimer = 0;
-const heldChecks = [];
+const heldChecks = new Set();
 const holdLiveChecks = (e) => {
   pressed = e.target;
   clearTimeout(releaseTimer);
@@ -1549,7 +1557,15 @@ const releaseLiveChecks = () => {
   pressed = null;
   clearTimeout(releaseTimer);
   // click 은 mouseup 바로 뒤에 온다
-  if (heldChecks.length > 0) setTimeout(() => heldChecks.splice(0).forEach(([form, name]) => validateLiveField(form, name)), 0);
+  if (heldChecks.size > 0) setTimeout(runHeldChecks, 0);
+};
+const runHeldChecks = () => {
+  const held = Array.from(heldChecks);
+  heldChecks.clear();
+  held.forEach((el) => {
+    // 그 사이 화면에서 지운 칸은 폼이 없다
+    if (isRulesForm(el.form)) validateLiveField(el.form, el.name);
+  });
 };
 
 // 칸 → 마지막 input 때의 값
@@ -2684,7 +2700,8 @@ const warnNotCompared = (rule, fieldName) => {
  * <p>
  * Priority: the <code>{fieldName}_error</code> proxy element, then the field elements that can show a bubble, then a single
  * 1px anchor input when no element of the field can (hidden input, inside a <code>display:none</code> container or a closed
- * <code>details</code>, <code>visibility:hidden</code>, or <code>readonly</code>). The anchor is placed after the outermost non-rendered ancestor inside the form so that it is rendered
+ * <code>details</code>, <code>visibility:hidden</code>, <code>readonly</code>, or inside an <code>inert</code> or
+ * <code>hidden="until-found"</code> container). The anchor is placed after the outermost ancestor inside the form that is not rendered or is inert, so that it is rendered
  * and the browser can focus it. It carries the message as <code>aria-label</code> instead of being hidden from
  * assistive technology, and has no <code>name</code> so it is never submitted.
  * </p>
@@ -2695,7 +2712,8 @@ const warnNotCompared = (rule, fieldName) => {
  * 브라우저 기본 제약 검증 UI 로 필드마다 첫 오류 메시지를 표시합니다.
  * <p>
  * 우선순위: <code>{필드명}_error</code> 대리 요소 → 말풍선을 띄울 수 있는 필드 요소 → 그런 요소가 없을 때(히든 입력칸,
- * <code>display:none</code> 컨테이너나 닫힌 <code>details</code> 안, <code>visibility:hidden</code>, <code>readonly</code>) 1px 앵커 입력칸 하나. 앵커는 폼 안에서 렌더링되지 않는 가장 바깥 조상 바로 뒤에 두어 실제로 그려지고
+ * <code>display:none</code> 컨테이너나 닫힌 <code>details</code> 안, <code>visibility:hidden</code>, <code>readonly</code>, <code>inert</code> 나
+ * <code>hidden="until-found"</code> 컨테이너 안) 1px 앵커 입력칸 하나. 앵커는 폼 안에서 렌더링되지 않거나 <code>inert</code> 인 가장 바깥 조상 바로 뒤에 두어 실제로 그려지고
  * 브라우저가 초점을 줄 수 있게 합니다. 보조기술에서 숨기지 않고 메시지를 <code>aria-label</code>로 제공하며, <code>name</code>이 없어
  * 전송되지 않습니다.
  * </p>
@@ -2733,20 +2751,19 @@ const isTextProxy = (proxy) => typeof proxy.setCustomValidity !== 'function' || 
 const errorPlace = (form, fieldName, byName) => {
   const proxy = (byName.get(fieldName + '_error') || [])[0];
   if (proxy && isTextProxy(proxy)) return { text: proxy };
-  // hidden·readonly 인 대리 입력칸에는 브라우저가 말풍선을 띄우지 않으므로 필드 자신이나 앵커에 표시한다
-  if (proxy && proxy.willValidate !== false) return { targets: [proxy] };
+  // hidden·readonly 이거나 보이지 않는 대리 입력칸에는 브라우저가 말풍선을 띄우지 않으므로 필드 자신이나 앵커에 표시한다
+  if (proxy && canShowBubble(proxy)) return { targets: [proxy] };
 
   const elements = (byName.get(fieldName) || []).filter((el) => typeof el.setCustomValidity === 'function');
   if (elements.length === 0 && proxy) elements.push(proxy);
   if (elements.length === 0) elements.push(...standInControls(form, fieldName));
   if (elements.length === 0) return {};
-  // readonly·disabled 요소(willValidate 가 false)는 그려져 있어도 브라우저가 말풍선을 띄우지 않는다
-  const targets = elements.filter((el) => el.willValidate !== false && !isNotRendered(el));
+  const targets = elements.filter(canShowBubble);
   if (targets.length > 0) return { targets };
 
   // Climb out of non-rendered containers (closed tab, accordion) so the anchor itself is rendered | 렌더링되지 않는 컨테이너(닫힌 탭·아코디언) 밖으로 올라가 앵커가 그려지도록 함
   let host = elements[0];
-  while (host.parentElement && host.parentElement !== form && (isNotRendered(host.parentElement) || blocksChildren(host.parentElement))) {
+  while (host.parentElement && host.parentElement !== form && blocksChildren(host.parentElement)) {
     host = host.parentElement;
   }
   // 폼 밖의 입력칸 뒤에 두는 앵커는 form 속성으로 연결해야 폼이 말풍선을 띄운다. 이름이 id 인 입력칸이 있으면 form.id 가 그 요소라 속성으로 읽는다
@@ -2762,12 +2779,22 @@ const standInControls = (form, name) => {
       typeof el.setCustomValidity === 'function' &&
       (el.name ? el.name.startsWith(`${name}[`) : errorKey(el) === name && applicationError(el) !== '')
   );
-  const visible = controls.find((el) => el.willValidate !== false && !isNotRendered(el));
+  const visible = controls.find(canShowBubble);
   return visible ? [visible] : controls.slice(0, 1);
 };
 
-/** 자신은 보이지만 안에 둔 앵커는 보이지 않거나 비활성이 되는 컨테이너 */
-const blocksChildren = (el) => typeof el.matches === 'function' && el.matches('details:not([open]), fieldset:disabled');
+/** 브라우저가 말풍선을 띄울 수 있는 칸인지. readonly·disabled 요소(willValidate 가 false)와 inert 안의 칸은 그려져 있어도 띄우지 않는다 */
+const canShowBubble = (el) => el.willValidate !== false && !isNotRendered(el) && !isInert(el);
+
+/** 초점을 받지 못하는 inert 안의 요소인지 */
+const isInert = (el) => typeof el.closest === 'function' && Boolean(el.closest('[inert]'));
+
+/** 안에 둔 앵커에 말풍선이 뜨지 않는 컨테이너: 보이지 않거나 inert 인 것, 자신은 보이지만 안에 둔 앵커는 보이지 않거나 비활성이 되는 것 */
+const blocksChildren = (el) =>
+  isNotRendered(el) ||
+  isInert(el) ||
+  (typeof el.matches === 'function' && el.matches('details:not([open]), fieldset:disabled')) ||
+  (typeof getComputedStyle === 'function' && getComputedStyle(el).contentVisibility === 'hidden');
 
 /** 1px 앵커 입력칸을 만든다: 필드당 하나(라디오/체크박스도) */
 const createAnchor = (message, linkTo) => {
@@ -2847,7 +2874,8 @@ const reportNativeError = (form, name, messages, fields) => {
 
 /**
  * Returns whether an element is not visible: it produces no box (hidden input or <code>display:none</code> itself or in an
- * ancestor), is <code>visibility:hidden</code>, or is inside a closed <code>details</code>.
+ * ancestor), is <code>visibility:hidden</code>, or is inside a closed <code>details</code> or an element with
+ * <code>content-visibility:hidden</code> (<code>hidden="until-found"</code>).
  * <p>
  * Uses <code>getClientRects()</code> rather than <code>offsetParent</code>, which is also null for rendered
  * <code>position:fixed</code> elements.
@@ -2857,7 +2885,8 @@ const reportNativeError = (form, name, messages, fields) => {
  * <b>[한국어 설명]</b>
  * </p>
  * 요소가 보이지 않는지 반환합니다: 박스를 만들지 않거나(히든 입력칸, 또는 자신·조상이 <code>display:none</code>),
- * <code>visibility:hidden</code> 이거나, 닫힌 <code>details</code> 안에 있는 경우.
+ * <code>visibility:hidden</code> 이거나, 닫힌 <code>details</code> 나 <code>content-visibility:hidden</code>(<code>hidden="until-found"</code>)
+ * 안에 있는 경우.
  * <p>
  * 렌더링된 <code>position:fixed</code> 요소에서도 null 인 <code>offsetParent</code> 대신 <code>getClientRects()</code>를 씁니다.
  * </p>
@@ -2871,6 +2900,8 @@ const isNotRendered = (el) => {
   if (typeof el.getClientRects === 'function') {
     if (el.getClientRects().length === 0) return true;
     if (typeof getComputedStyle === 'function' && getComputedStyle(el).visibility !== 'visible') return true;
+    // content-visibility:hidden(hidden="until-found" 도 이것으로 숨긴다) 안의 요소는 박스가 있는 것으로 나온다
+    if (typeof el.checkVisibility === 'function' && !el.checkVisibility()) return true;
     return isInClosedDetails(el);
   }
   return !el.offsetParent;

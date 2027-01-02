@@ -680,7 +680,7 @@ deleteButton.addEventListener('click', () => {
 // Nested collection: pass its full path, e.g. S2Validator.reindex(form, 'items[0].options')
 ```
 
-It renames, in document order, the `name` of inputs (including sub-paths such as `items[2].addr.zip` and `{fieldName}_error` proxies) and `data-s2-error-for` attributes; other collections and `id` attributes are left as they are. It is never applied automatically, because indices can be meaningful (e.g. map keys or IDs such as `items[1234]`). If other scripts look inputs up by `name`, let them do so after renumbering.
+It renames, in document order, the `name` of inputs (including sub-paths such as `items[2].addr.zip` and `{fieldName}_error` proxies) and `data-s2-error-for` attributes; other collections and `id` attributes are left as they are. An error shown on the list itself (such as `MAX_SIZE`) is removed once the rows left satisfy it. It is never applied automatically, because indices can be meaningful (e.g. map keys or IDs such as `items[1234]`). If other scripts look inputs up by `name`, let them do so after renumbering.
 
 ### 5-3. Custom Logic: Predicate & BiPredicate (Server-Only)
 
@@ -952,7 +952,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   ```
   Give a button in the form that does something other than saving (loading a list, for example) `formnovalidate`.
 - **Auto-Fallback for Hidden Fields**:
-  If no `{fieldName}_error` proxy is found and no element of the field can show a tooltip (`type="hidden"`, `readonly`, `visibility:hidden`, or inside a `display:none` container or a closed `<details>`, such as a closed tab or accordion), S2Validator creates one temporary 1px transparent anchor so the browser can display a native tooltip instead of failing silently. The anchor is placed right after the hidden field, or after the outermost non-rendered container so that it is itself rendered. Radio/checkbox groups get one anchor per field. The anchor carries the message as `aria-label`, has no `name` (never submitted), and is removed on the next validation or user interaction. This applies to wildcard row fields (`items[].x`) as well.
+  If neither a `{fieldName}_error` proxy nor any element of the field can show a tooltip (`type="hidden"`, `readonly`, `visibility:hidden`, or inside a `display:none` container such as a closed tab or accordion, a closed `<details>`, `hidden="until-found"` or `inert`), S2Validator creates one temporary 1px transparent anchor so the browser can display a native tooltip instead of failing silently. The anchor is placed right after the hidden field, or after the outermost non-rendered container so that it is itself rendered. Radio/checkbox groups get one anchor per field. The anchor carries the message as `aria-label`, has no `name` (never submitted), and is removed on the next validation or user interaction. This applies to wildcard row fields (`items[].x`) as well.
 
 - **Custom Error Rendering (`setRenderer`)**:
   Instead of the browser's native bubbles, errors can be drawn the application's way (inline messages, toasts, a tab badge). While a renderer is set, native bubbles, `{fieldName}_error` proxies, and hidden-field anchors are not used, so messages for hidden fields appear wherever the renderer puts them. Renderer exceptions are logged and do not change the result: a form with errors is still not submitted. The renderer is global; `setRenderer(null)` restores the native UI.

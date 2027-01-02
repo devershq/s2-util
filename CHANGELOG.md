@@ -56,11 +56,12 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - `{0|은}` in a per-field code of `messages.properties` (`valid.err.required.joinForm.email`) made a `th:errors` page fail with a 500 error.
 - `s2.validator.js`:
   - In a form with an input named `elements`, `matches` or `dataset`, validation was skipped or the form was never submitted.
-  - When a form's `submit` handler sent the data itself and called `form.reset()`, "required" errors appeared, and `reset()` after a stopped submission did not clear the errors.
+  - When a form's `submit` handler sent the data itself and called `form.reset()`, "required" errors appeared (also with `data-s2-live`), and `reset()` after a stopped submission did not clear the errors.
   - The error on a password confirmation stayed after the password was changed to match. The same goes for every rule that looks at another field, such as end dates and conditional rules.
   - With `data-s2-live="blur"`, an error message that appeared pushed the submit button away and the first click was lost.
   - Calling `validate()` in a form's `submit` handler ran the renderer of `setRenderer` twice.
   - With broken rules JSON the form was stopped without any sign on the page. The clicked button now shows a message.
+  - With the browser's own bubbles, the form was stopped without any message when the wrong field was inside an `inert`, `hidden="until-found"` or `content-visibility: hidden` element, or when its `{fieldName}_error` proxy was not visible.
   - The count rules of a list did not run in a form with rows (`items[0].qty`).
   - Live validation (`data-s2-live`) did not know the values passed with `validate(form, rules, data)`, so it showed an error on a right input or removed an error that should stay. A field the user edited afterwards was also still judged by the passed value, which left the error on a field compared with it.
   - A field named like something every JavaScript object has (`constructor`, `toString`): a wrong value stopped the form without any message, and a `when` condition took the field as filled in even when it was empty.

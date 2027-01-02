@@ -260,6 +260,36 @@ test.describe('live validation and the mouse', () => {
     await expect(page.locator('p')).toHaveText('');
     await expect(page.locator('p')).toHaveText('REQUIRED', { timeout: 3000 });
   });
+
+  for (const [name, setup] of [
+    ['a reset button', `form.querySelector('button').type = 'reset';`],
+    ['a submit handler that empties the form', `form.addEventListener('submit', (e) => { e.preventDefault(); form.reset(); });`]
+  ]) {
+    test(`${name}: no error on the field the user just left`, async ({ page }) => {
+      await open(page, html, `${CLASS_RENDERER} ${setup}`);
+      await page.locator('[name="a"]').click();
+      await page.keyboard.type('x');
+      await page.locator('button').click();
+      await page.waitForTimeout(100); // 미룬 검사는 버튼을 뗀 뒤에 한다
+      await expect(page.locator('[name="a"]')).toHaveValue('');
+      await expect(page.locator('p')).toHaveText('');
+    });
+  }
+
+  test('a button that deletes a row: the field the user left is judged, not the row that took its number', async ({ page }) => {
+    const row = (i, value) => `<div><input name="items[${i}].name" value="${value}"><p data-s2-error-for="items[${i}].name"></p><button type="button">del</button></div>`;
+    await open(page, `${formTag([field('items[].name', rule('MIN_LENGTH', 2), rule('REQUIRED'))], 'data-s2-live="blur"')}${row(0, 'aa')}${row(1, '')}${row(2, '')}</form>`, `${CLASS_RENDERER}
+      form.addEventListener('click', (e) => {
+        if (e.target.type !== 'button') return;
+        e.target.parentElement.remove();
+        S2Validator.reindex(form, 'items');
+      });`);
+    await page.locator('[name="items[1].name"]').click();
+    await page.keyboard.type('b');
+    await page.locator('button').first().click();
+    await expect(page.locator('[data-s2-error-for="items[0].name"]')).toHaveText('MIN_LENGTH');
+    await expect(page.locator('[data-s2-error-for="items[1].name"]')).toHaveText('');
+  });
 });
 
 test.describe('validate() called by a submit handler', () => {
@@ -450,6 +480,18 @@ test.describe('rules on a list itself', () => {
     await open(page, `${formTag(list)}${rows(1)}<button>go</button></form>`, CLASS_RENDERER);
     await send(page);
     expect(await bubbles(page)).toEqual(['품목은 2개 이상']);
+  });
+
+  test('deleting rows until the list is small enough clears its error', async ({ page }) => {
+    await open(page, `${formTag([field('items', rule('MAX_SIZE', 1, '품목은 1개까지'))])}${rows(3)}<p data-s2-error-for="items"></p><button>go</button></form>`, CLASS_RENDERER);
+    const deleteRow = () => page.evaluate(() => {
+      document.querySelector('form > div').remove();
+      window.S2Validator.reindex(document.querySelector('form'), 'items');
+      return document.querySelector('p').textContent;
+    });
+    await send(page);
+    expect(await deleteRow()).toBe('품목은 1개까지');
+    expect(await deleteRow()).toBe('');
   });
 
   test('without any row the server decides, like a field that is not on the page', async ({ page }) => {
