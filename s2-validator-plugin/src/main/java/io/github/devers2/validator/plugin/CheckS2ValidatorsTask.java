@@ -253,7 +253,6 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
             Map<String, List<CriterionCheck.CriterionIssue>> criterionWarningsByFile = new LinkedHashMap<>();
             Map<String, String> uncheckedFiles = new LinkedHashMap<>();
             int totalFiles = 0;
-            int validatorFiles = 0;
 
             // 모든 Java 파일 스캔
             try (Stream<Path> paths = Files.walk(srcDir.toPath())) {
@@ -266,86 +265,20 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
                 SourceAnalyzer analyzer = new SourceAnalyzer(ownSourcesFirst(), getLogger());
                 for (Path javaFile : javaFiles) {
                     SourceAnalyzer.FileAnalysisResult result = analyzer.analyze(javaFile);
-                    if (!result.fieldErrors.isEmpty()) {
-                        validatorFiles++;
-                        errorsByFile.put(javaFile.toString(), result.fieldErrors);
-                    }
-                    if (!result.chainingErrors.isEmpty()) {
-                        chainingErrorsByFile.put(javaFile.toString(), result.chainingErrors);
-                    }
-                    if (!result.bindValidatorWarnings.isEmpty()) {
-                        bindWarningsByFile.put(javaFile.toString(), result.bindValidatorWarnings);
-                    }
-                    if (!result.criterionErrors.isEmpty()) {
-                        criterionErrorsByFile.put(javaFile.toString(), result.criterionErrors);
-                    }
-                    if (!result.criterionWarnings.isEmpty()) {
-                        criterionWarningsByFile.put(javaFile.toString(), result.criterionWarnings);
-                    }
+                    String file = javaFile.toString();
+                    putIfAny(errorsByFile, file, result.fieldErrors);
+                    putIfAny(chainingErrorsByFile, file, result.chainingErrors);
+                    putIfAny(bindWarningsByFile, file, result.bindValidatorWarnings);
+                    putIfAny(criterionErrorsByFile, file, result.criterionErrors);
+                    putIfAny(criterionWarningsByFile, file, result.criterionWarnings);
                     if (result.unread != null) {
-                        uncheckedFiles.put(javaFile.toString(), result.unread);
+                        uncheckedFiles.put(file, result.unread);
                     }
                 }
             }
 
-            // 필드명 오류 결과 출력
-            if (errorsByFile.isEmpty()) {
-                getLogger().lifecycle(
-                        ANSI_GREEN + ANSI_BOLD + "✅ [S2Validator Field Check Success] " + ANSI_RESET + "{}개 파일 스캔 완료{}",
-                        totalFiles, uncheckedFiles.isEmpty() ? "" : " (해석하지 못해 검사하지 못한 파일 " + uncheckedFiles.size() + "개 제외)");
-            } else {
-                getLogger().error("");
-                getLogger().error(ANSI_RED + ANSI_BOLD + "[S2Validator Field Check Error]" + ANSI_RESET);
-                getLogger().error(ANSI_RED + "❌ {}개 파일에서 잘못된 필드명이 발견되었습니다." + ANSI_RESET, validatorFiles);
-
-                errorsByFile.forEach((file, errors) -> {
-                    Path relativePath = projectDir.toPath().relativize(Path.of(file));
-                    getLogger().error("");
-                    getLogger().error("  📄 " + ANSI_BOLD + "{}" + ANSI_RESET, relativePath);
-                    errors.forEach(error -> {
-                        if (error.problem != null) {
-                            getLogger().error("    " + ANSI_YELLOW + "⚠️  Line {}:" + ANSI_RESET + " '{}' (메서드: {}) {}",
-                                    error.lineNumber, error.fieldName, error.methodName, error.problem);
-                        } else if (error.missingField.equals(error.fieldName)) {
-                            getLogger().error("    " + ANSI_YELLOW + "⚠️  Line {}:" + ANSI_RESET + " '{}' (메서드: {}) 필드가 "
-                                    + ANSI_CYAN + "{}" + ANSI_RESET + "에 없습니다",
-                                    error.lineNumber, error.fieldName, error.methodName, error.targetClass);
-                        } else {
-                            // A later part of a path: name the part and the class it was looked up in | 경로 뒷부분: 그 부분과 찾은 클래스를 표시
-                            getLogger().error("    " + ANSI_YELLOW + "⚠️  Line {}:" + ANSI_RESET + " '{}' (메서드: {})의 '{}' 필드가 "
-                                    + ANSI_CYAN + "{}" + ANSI_RESET + "에 없습니다",
-                                    error.lineNumber, error.fieldName, error.methodName, error.missingField, error.targetClass);
-                        }
-                    });
-                });
-                getLogger().error("");
-            }
-
-            // 체이닝 완결성 오류 결과 출력
-            if (!chainingErrorsByFile.isEmpty()) {
-                int totalChainingErrors = chainingErrorsByFile.values().stream().mapToInt(List::size).sum();
-                getLogger().error("");
-                getLogger().error(ANSI_RED + ANSI_BOLD + "[S2Validator Chaining Error]" + ANSI_RESET);
-                getLogger().error(
-                        ANSI_RED + "🚫 {}개 파일에서 종단 메서드 누락으로 인한 '죽은 코드(Dead Code)'가 {}건 발견되었습니다." + ANSI_RESET,
-                        chainingErrorsByFile.size(), totalChainingErrors);
-                getLogger().error(ANSI_RED + "   체이닝이 완결되지 않으면 검증 로직이 실제로 실행되지 않습니다!" + ANSI_RESET);
-
-                chainingErrorsByFile.forEach((file, chainingErrors) -> {
-                    Path relativePath = projectDir.toPath().relativize(Path.of(file));
-                    getLogger().error("");
-                    getLogger().error("  📄 " + ANSI_BOLD + "{}" + ANSI_RESET, relativePath);
-                    chainingErrors.forEach(
-                            err -> getLogger().error(
-                                    "    " + ANSI_RED + "🚫 Line {}:" + ANSI_RESET
-                                            + " S2Validator.{}() 체인이 .{}()로 끝나지 않았습니다 (죽은 코드)",
-                                    err.lineNumber, err.starterMethod, err.expectedTerminal));
-                });
-                getLogger().error("");
-            } else {
-                getLogger().lifecycle(ANSI_GREEN + ANSI_BOLD + "✅ [S2Validator Chaining Check Success] " + ANSI_RESET
-                        + "체이닝 완결성 검사 통과");
-            }
+            logFieldErrors(errorsByFile, projectDir, totalFiles, uncheckedFiles.size());
+            logChainingErrors(chainingErrorsByFile, projectDir);
 
             // 규칙 기준값·조건 값 검사 결과 출력 (오류는 빌드 실패, 경고는 계속) | Criterion check results (errors fail the build, warnings do not)
             logCriterionIssues(criterionErrorsByFile, projectDir, true);
@@ -354,22 +287,7 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
             // S2BindValidator.bind(...)로 바인딩한 검증기가 validate()/getRulesJson() 없이 버려지는 것으로 의심되는 지점 경고 (빌드는 막지 않음)
             logBindValidatorWarnings(bindWarningsByFile, projectDir);
 
-            boolean hasFatalErrors = !errorsByFile.isEmpty() || !chainingErrorsByFile.isEmpty()
-                    || !criterionErrorsByFile.isEmpty();
-            if (hasFatalErrors) {
-                int fieldErrorCount = errorsByFile.values().stream().mapToInt(List::size).sum();
-                int chainingErrorCount = chainingErrorsByFile.values().stream().mapToInt(List::size).sum();
-                int criterionErrorCount = criterionErrorsByFile.values().stream().mapToInt(List::size).sum();
-                List<String> messages = new ArrayList<>();
-                if (fieldErrorCount > 0)
-                    messages.add(String.format("%d개의 잘못된 필드명", fieldErrorCount));
-                if (chainingErrorCount > 0)
-                    messages.add(String.format("%d개의 불완전한 체이닝(Dead Code)", chainingErrorCount));
-                if (criterionErrorCount > 0)
-                    messages.add(String.format("%d개의 잘못된 규칙 기준값", criterionErrorCount));
-                throw new IllegalStateException(
-                        String.format("S2Validator 정적 분석 실패: %s 발견되었습니다.", String.join(", ", messages)));
-            }
+            failOnErrors(errorsByFile, chainingErrorsByFile, criterionErrorsByFile);
 
             writeResult(totalFiles, bindWarningsByFile, criterionWarningsByFile, uncheckedFiles, projectDir);
 
@@ -413,6 +331,97 @@ public abstract class CheckS2ValidatorsTask extends DefaultTask {
         Path out = getResultFile().get().getAsFile().toPath();
         Files.createDirectories(out.getParent());
         Files.writeString(out, sb.toString(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static <T> void putIfAny(Map<String, List<T>> byFile, String file, List<T> found) {
+        if (!found.isEmpty()) {
+            byFile.put(file, found);
+        }
+    }
+
+    /** 필드명 검사 결과를 출력합니다: 오류가 없으면 검사한 파일 수, 있으면 파일별 오류 | Logs the field name check */
+    private void logFieldErrors(Map<String, List<FieldPathCheck.ValidationError>> errorsByFile, File projectDir, int totalFiles,
+            int uncheckedFiles) {
+        if (errorsByFile.isEmpty()) {
+            getLogger().lifecycle(
+                    ANSI_GREEN + ANSI_BOLD + "✅ [S2Validator Field Check Success] " + ANSI_RESET + "{}개 파일 스캔 완료{}",
+                    totalFiles, uncheckedFiles == 0 ? "" : " (해석하지 못해 검사하지 못한 파일 " + uncheckedFiles + "개 제외)");
+            return;
+        }
+        getLogger().error("");
+        getLogger().error(ANSI_RED + ANSI_BOLD + "[S2Validator Field Check Error]" + ANSI_RESET);
+        getLogger().error(ANSI_RED + "❌ {}개 파일에서 잘못된 필드명이 발견되었습니다." + ANSI_RESET, errorsByFile.size());
+
+        errorsByFile.forEach((file, errors) -> {
+            Path relativePath = projectDir.toPath().relativize(Path.of(file));
+            getLogger().error("");
+            getLogger().error("  📄 " + ANSI_BOLD + "{}" + ANSI_RESET, relativePath);
+            errors.forEach(error -> {
+                if (error.problem != null) {
+                    getLogger().error("    " + ANSI_YELLOW + "⚠️  Line {}:" + ANSI_RESET + " '{}' (메서드: {}) {}",
+                            error.lineNumber, error.fieldName, error.methodName, error.problem);
+                } else if (error.missingField.equals(error.fieldName)) {
+                    getLogger().error("    " + ANSI_YELLOW + "⚠️  Line {}:" + ANSI_RESET + " '{}' (메서드: {}) 필드가 "
+                            + ANSI_CYAN + "{}" + ANSI_RESET + "에 없습니다",
+                            error.lineNumber, error.fieldName, error.methodName, error.targetClass);
+                } else {
+                    // A later part of a path: name the part and the class it was looked up in | 경로 뒷부분: 그 부분과 찾은 클래스를 표시
+                    getLogger().error("    " + ANSI_YELLOW + "⚠️  Line {}:" + ANSI_RESET + " '{}' (메서드: {})의 '{}' 필드가 "
+                            + ANSI_CYAN + "{}" + ANSI_RESET + "에 없습니다",
+                            error.lineNumber, error.fieldName, error.methodName, error.missingField, error.targetClass);
+                }
+            });
+        });
+        getLogger().error("");
+    }
+
+    /** 체이닝 완결성 검사 결과를 출력합니다 | Logs the chaining check */
+    private void logChainingErrors(Map<String, List<ChainingCheck.ChainingError>> chainingErrorsByFile, File projectDir) {
+        if (chainingErrorsByFile.isEmpty()) {
+            getLogger().lifecycle(ANSI_GREEN + ANSI_BOLD + "✅ [S2Validator Chaining Check Success] " + ANSI_RESET
+                    + "체이닝 완결성 검사 통과");
+            return;
+        }
+        int totalChainingErrors = chainingErrorsByFile.values().stream().mapToInt(List::size).sum();
+        getLogger().error("");
+        getLogger().error(ANSI_RED + ANSI_BOLD + "[S2Validator Chaining Error]" + ANSI_RESET);
+        getLogger().error(
+                ANSI_RED + "🚫 {}개 파일에서 종단 메서드 누락으로 인한 '죽은 코드(Dead Code)'가 {}건 발견되었습니다." + ANSI_RESET,
+                chainingErrorsByFile.size(), totalChainingErrors);
+        getLogger().error(ANSI_RED + "   체이닝이 완결되지 않으면 검증 로직이 실제로 실행되지 않습니다!" + ANSI_RESET);
+
+        chainingErrorsByFile.forEach((file, chainingErrors) -> {
+            Path relativePath = projectDir.toPath().relativize(Path.of(file));
+            getLogger().error("");
+            getLogger().error("  📄 " + ANSI_BOLD + "{}" + ANSI_RESET, relativePath);
+            chainingErrors.forEach(
+                    err -> getLogger().error(
+                            "    " + ANSI_RED + "🚫 Line {}:" + ANSI_RESET
+                                    + " S2Validator.{}() 체인이 .{}()로 끝나지 않았습니다 (죽은 코드)",
+                            err.lineNumber, err.starterMethod, err.expectedTerminal));
+        });
+        getLogger().error("");
+    }
+
+    /** 오류가 하나라도 있으면 종류별 개수를 적어 빌드를 실패시킵니다 | Fails the build if there is any error */
+    private static void failOnErrors(Map<String, List<FieldPathCheck.ValidationError>> errorsByFile,
+            Map<String, List<ChainingCheck.ChainingError>> chainingErrorsByFile,
+            Map<String, List<CriterionCheck.CriterionIssue>> criterionErrorsByFile) {
+        List<String> messages = new ArrayList<>();
+        addCount(messages, "%d개의 잘못된 필드명", errorsByFile);
+        addCount(messages, "%d개의 불완전한 체이닝(Dead Code)", chainingErrorsByFile);
+        addCount(messages, "%d개의 잘못된 규칙 기준값", criterionErrorsByFile);
+        if (!messages.isEmpty()) {
+            throw new IllegalStateException(
+                    String.format("S2Validator 정적 분석 실패: %s 발견되었습니다.", String.join(", ", messages)));
+        }
+    }
+
+    private static void addCount(List<String> messages, String format, Map<String, ? extends List<?>> issuesByFile) {
+        int count = issuesByFile.values().stream().mapToInt(List::size).sum();
+        if (count > 0) {
+            messages.add(String.format(format, count));
+        }
     }
 
     /**

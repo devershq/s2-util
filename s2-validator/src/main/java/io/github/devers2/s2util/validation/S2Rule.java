@@ -513,76 +513,7 @@ public class S2Rule implements S2RuleMessageStep {
                 }
                 yield Objects.equals(value, targetValue);
             }
-            case JUMIN -> {
-                var jumin = S2StringUtil.removeChars(String.valueOf(value), '-');
-
-                if (!JUMIN_DIGITS.matcher(jumin).matches()) {
-                    yield false;
-                }
-
-                int yy = Integer.parseInt(jumin.substring(0, 2));
-                int mm = Integer.parseInt(jumin.substring(2, 4));
-                int dd = Integer.parseInt(jumin.substring(4, 6));
-                int flag = Character.getNumericValue(jumin.charAt(6));
-
-                int year;
-                switch (flag) {
-                    case 9, 0 -> year = 1800 + yy;
-                    case 1, 2, 5, 6 -> year = 1900 + yy;
-                    case 3, 4, 7, 8 -> year = 2000 + yy;
-                    default -> { yield false; }
-                }
-
-                // 생년월일 달력 유효성 검증 (윤년 포함). 아직 오지 않은 날은 뒷자리 첫 숫자를 잘못 적은 것이다(80년생이 3 → 2080년생)
-                try {
-                    if (LocalDate.of(year, mm, dd).isAfter(LocalDate.now(KOREA))) {
-                        yield false;
-                    }
-                } catch (DateTimeException e) {
-                    yield false;
-                }
-
-                // Checksum is opt-in (checkValue true): numbers issued or changed from Oct 2020 carry random digits regardless of birth date. | 검증번호 검사는 선택(checkValue true): 2020-10 이후 부여·변경된 번호는 출생일과 무관하게 임의번호이므로
-                if (!isChecksumEnabled(checkValue)) {
-                    yield true;
-                }
-
-                // 2020년 10월 이후 출생자: 행정안전부 개정(뒷자리 6자리 임의번호 부여)으로 체크섬 생략
-                if (year > 2020 || (year == 2020 && mm >= 10)) {
-                    yield true;
-                }
-
-                // 2020년 10월 이전 출생자: 기존 Modulo 11 체크섬 알고리즘 적용
-                var isKorean = flag < 5 || flag > 8;
-                var check = 0;
-
-                for (var i = 0; i < 12; i++) {
-                    if (isKorean) {
-                        check += ((i % 8 + 2) * Character.getNumericValue(jumin.charAt(i)));
-                    } else {
-                        check += ((9 - i % 8) * Character.getNumericValue(jumin.charAt(i)));
-                    }
-                }
-
-                if (isKorean) {
-                    check = 11 - (check % 11);
-                    check %= 10;
-                } else {
-                    var remainder = check % 11;
-                    if (remainder == 0) {
-                        check = 1;
-                    } else if (remainder == 10) {
-                        check = 0;
-                    } else {
-                        check = remainder;
-                    }
-
-                    var check2 = check + 2;
-                    check = (check2 > 9) ? (check2 - 10) : check2;
-                }
-
-                yield check == Character.getNumericValue(jumin.charAt(12));
-            }
+            case JUMIN -> isJuminValid(String.valueOf(value), isChecksumEnabled(checkValue));
             case NESTED, EACH -> true;
             default -> false;
         };
@@ -1422,6 +1353,91 @@ public class S2Rule implements S2RuleMessageStep {
      */
     private static boolean isChecksumEnabled(Object checkValue) {
         return Boolean.TRUE.equals(checkValue) || "true".equalsIgnoreCase(S2Whitespace.trim(String.valueOf(checkValue)));
+    }
+
+    /**
+     * Validates a resident registration number: 13 digits (hyphens are ignored), a birth date that exists and is not in the
+     * future, and the check digit when it is requested. Same steps as {@code validateJumin} in {@code s2.validator.js}.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 주민등록번호를 확인합니다: 숫자 13자리(하이픈은 무시), 달력에 있고 아직 오지 않은 날이 아닌 생년월일, 그리고 요청했으면 검증번호.
+     * {@code s2.validator.js} 의 {@code validateJumin} 과 같은 순서입니다.
+     *
+     * @param text            The number | 번호
+     * @param checksumEnabled Whether to verify the check digit | 검증번호 검사 여부
+     * @return {@code true} if valid | 유효하면 true
+     */
+    private static boolean isJuminValid(String text, boolean checksumEnabled) {
+        String jumin = S2StringUtil.removeChars(text, '-');
+
+        if (!JUMIN_DIGITS.matcher(jumin).matches()) {
+            return false;
+        }
+
+        int yy = Integer.parseInt(jumin.substring(0, 2));
+        int mm = Integer.parseInt(jumin.substring(2, 4));
+        int dd = Integer.parseInt(jumin.substring(4, 6));
+        int flag = Character.getNumericValue(jumin.charAt(6));
+
+        int year;
+        switch (flag) {
+            case 9, 0 -> year = 1800 + yy;
+            case 1, 2, 5, 6 -> year = 1900 + yy;
+            case 3, 4, 7, 8 -> year = 2000 + yy;
+            default -> { return false; }
+        }
+
+        // 생년월일 달력 유효성 검증 (윤년 포함). 아직 오지 않은 날은 뒷자리 첫 숫자를 잘못 적은 것이다(80년생이 3 → 2080년생)
+        try {
+            if (LocalDate.of(year, mm, dd).isAfter(LocalDate.now(KOREA))) {
+                return false;
+            }
+        } catch (DateTimeException e) {
+            return false;
+        }
+
+        // Checksum is opt-in (checkValue true): numbers issued or changed from Oct 2020 carry random digits regardless of birth date. | 검증번호 검사는 선택(checkValue true): 2020-10 이후 부여·변경된 번호는 출생일과 무관하게 임의번호이므로
+        if (!checksumEnabled) {
+            return true;
+        }
+
+        // 2020년 10월 이후 출생자: 행정안전부 개정(뒷자리 6자리 임의번호 부여)으로 체크섬 생략
+        if (year > 2020 || (year == 2020 && mm >= 10)) {
+            return true;
+        }
+
+        // 2020년 10월 이전 출생자: 기존 Modulo 11 체크섬 알고리즘 적용
+        var isKorean = flag < 5 || flag > 8;
+        var check = 0;
+
+        for (var i = 0; i < 12; i++) {
+            if (isKorean) {
+                check += ((i % 8 + 2) * Character.getNumericValue(jumin.charAt(i)));
+            } else {
+                check += ((9 - i % 8) * Character.getNumericValue(jumin.charAt(i)));
+            }
+        }
+
+        if (isKorean) {
+            check = 11 - (check % 11);
+            check %= 10;
+        } else {
+            var remainder = check % 11;
+            if (remainder == 0) {
+                check = 1;
+            } else if (remainder == 10) {
+                check = 0;
+            } else {
+                check = remainder;
+            }
+
+            var check2 = check + 2;
+            check = (check2 > 9) ? (check2 - 10) : check2;
+        }
+
+        return check == Character.getNumericValue(jumin.charAt(12));
     }
 
     /** Check digit weights of the business registration number | 사업자등록번호 검증번호 가중치 */
