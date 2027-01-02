@@ -196,6 +196,7 @@ export const initS2Validator = () => {
     const form = e.target;
     if (e.defaultPrevented || !(form instanceof HTMLFormElement)) return;
     resetWhileSubmitting.add(form);
+    lastRuns.delete(form); // 새로 쓰는 폼을 지난 추가 데이터로 판정하지 않게
     if (liveInvalid(form).size === 0) return;
     clearErrors(form);
     liveInvalid(form).clear();
@@ -368,7 +369,7 @@ export const S2Validator = {
    * @function validate
    * @param {string|HTMLFormElement} formSource - Form element selector or HTMLFormElement object | 검증할 폼 요소의 셀렉터 또는 HTMLFormElement 객체
    * @param {string|Object} [rulesSource] - Validation rules (JSON/Object). If omitted, searches element's data-s2-rules | 검증 규칙(JSON/Object). 생략 시 엘리먼트의 data-s2-rules를 탐색
-   * @param {Object} [additionalData] - Additional data for validation (priority: additionalData > DOM). Use this to validate data not present in the form DOM (e.g., file arrays). | 검증을 위한 추가 데이터 (우선순위: additionalData > DOM). 폼 DOM에 없는 데이터(예: 파일 배열)를 검증할 때 사용합니다.
+   * @param {Object} [additionalData] - Additional data for validation (priority: additionalData > DOM). Use this to validate data not present in the form DOM (e.g., file arrays). Live validation uses the same object until the next <code>validate</code> or a form reset, except for fields the user has edited since. | 검증을 위한 추가 데이터 (우선순위: additionalData > DOM). 폼 DOM에 없는 데이터(예: 파일 배열)를 검증할 때 사용합니다. 실시간 검증도 다음 <code>validate</code> 나 폼의 reset 까지 같은 객체를 쓰며, 그 뒤에 사용자가 고친 칸은 폼의 값으로 봅니다.
    * @param {HTMLElement} [submitter] - The clicked submit button; only its name and value are submitted, so conditions can refer to it. Passed automatically for <code>data-s2-rules</code> forms | 누른 제출 버튼. 그 버튼의 이름·값만 전송되므로 조건에서 참조할 수 있습니다. <code>data-s2-rules</code> 폼은 자동으로 넘깁니다
    * @returns {Object} Error object {fieldName: [errorMessages]} – empty object if valid | 에러 객체 {fieldName: [errorMessages]} – 빈 객체 시 유효
    * @example
@@ -443,7 +444,7 @@ export const S2Validator = {
     });
 
     const rules = readRules(form, rulesSource);
-    lastRuns.set(form, { rulesSource, additionalData, submitter, errors: null });
+    lastRuns.set(form, { rulesSource, additionalData, submitter, errors: null, editedFields: new Set() });
     if (!rules) {
       // 제출은 계속 막되(fail-closed) 화면에 아무 표시가 없으므로 원인을 콘솔에 남김
       console.error(
@@ -462,7 +463,7 @@ export const S2Validator = {
       };
     }
 
-    const errors = judgeForm(form, rules, submitter, additionalData);
+    const errors = { ...judgeForm(form, rules, submitter, additionalData) }; // 애플리케이션에 주는 값이라 일반 객체로 바꾼다
     lastRuns.get(form).errors = errors;
 
     // Native UI: attach the first message of each field, in validation order (anchors keep field order) | 기본 UI: 필드마다 첫 메시지를 검증 순서대로 설정 (앵커가 필드 순서를 유지)
@@ -541,13 +542,14 @@ export const S2Validator = {
         existing.get(p).add(child);
       }
     });
-    return collectErrors(rules, flat, (name, owner) => {
+    const errors = collectErrors(rules, flat, (name, owner) => {
       // Like the server: a missing field is empty, but nothing under a missing (or null) object or row is validated | 서버처럼 없는 필드는 빈 값이지만, 없거나 null 인 객체·행 아래는 검증하지 않음
       if (owner && (flat[owner] === null || (flat[owner] === undefined && !existing.has(owner)))) {
         return { present: false };
       }
       return { present: true, value: Object.prototype.hasOwnProperty.call(flat, name) ? flat[name] : null, parts: existing.get(name) };
     });
+    return { ...errors };
   },
 
   /**
@@ -914,7 +916,7 @@ const setNoValidate = (form, on) => {
   else formMember(form, 'removeAttribute').call(form, 'novalidate');
 };
 
-// 폼 → 마지막 validate() 의 인자와 결과
+// 폼 → 마지막 validate() 의 인자와 결과, 그 뒤에 사용자가 고친 필드(editedFields)
 const lastRuns = new WeakMap();
 
 /** 지난 검증의 오류 표시를 모두 지운다. 애플리케이션이 직접 건 오류(setCustomValidity)는 남긴다 */
@@ -939,8 +941,12 @@ const clearErrors = (form, byName = elementsByName(form)) => {
   });
 };
 
-/** 사용자가 고친 칸의 오류 표시를 지운다. 애플리케이션이 이 이벤트 전에 걸어 둔 오류도 고치기 전의 값에 대한 것이라 함께 지운다 */
+/**
+ * 사용자가 고친 칸의 오류 표시를 지운다. 애플리케이션이 이 이벤트 전에 걸어 둔 오류도 고치기 전의 값에 대한 것이라 함께 지운다.
+ * 추가 데이터가 이 칸을 덮지 않도록 고쳤음을 적어 둔다
+ */
 const clearEditedField = (form, el) => {
+  lastRuns.get(form)?.editedFields.add(el.name);
   // 라디오/체크박스는 그룹 전체의 에러를 해제해야 함
   const edited = el.type === 'radio' || el.type === 'checkbox' ? elementsByName(form).get(el.name) || [el] : [el];
   edited.forEach((control) => {
@@ -1007,10 +1013,10 @@ const showFieldErrors = (form, name, messages) => {
 const recheckShownErrors = (form, edited) => {
   const shown = Array.from(liveInvalid(form)).filter((name) => name !== edited);
   if (shown.length === 0 || !edited) return;
-  const { rulesSource, submitter, additionalData } = lastRuns.get(form) || {};
+  const { rulesSource, submitter, additionalData, editedFields } = lastRuns.get(form) || {};
   const rules = readRules(form, rulesSource);
   if (!rules || !(refersTo(rules, lastSegment(edited)) || shown.some((name) => edited.startsWith(`${name}[`)))) return;
-  const errors = judgeForm(form, rules, submitter, additionalData);
+  const errors = judgeForm(form, rules, submitter, additionalData, null, editedFields);
   shown.forEach((name) => {
     if (errors[name]) return;
     showFieldErrors(form, name, null);
@@ -1196,16 +1202,20 @@ const unreadableMessage = (el) => {
  * @param {HTMLElement} [submitter] - The clicked submit button | 누른 제출 버튼
  * @param {Object} [additionalData] - Values that replace the form's | 폼 값 대신 쓸 값
  * @param {string} [onlyField] - Judge only this field | 이 필드만 판정
- * @returns {Object} Error object {fieldName: [messages]} | 에러 객체
+ * @param {Set<string>} [editedFields] - Fields edited after the additional data was passed: the form's value is the newer one |
+ *   추가 데이터를 받은 뒤에 고친 필드. 폼의 값이 더 새것이다
+ * @returns {Object} Error object {fieldName: [messages]}, without a prototype | 에러 객체(프로토타입 없음)
  */
-const judgeForm = (form, rules, submitter, additionalData, onlyField = null) => {
+const judgeForm = (form, rules, submitter, additionalData, onlyField = null, editedFields = new Set()) => {
   const formData = getFormData(form, submitter); // 전송되는 필드 값 맵 (cross-field용)
   const unreadable = unreadableInputs(form, submitter);
   if (additionalData && typeof additionalData === 'object') {
     // 중첩 데이터({ items: [{ qty: 1 }] })의 행도 check() 처럼 판정한다
-    const extra = flattenData(additionalData);
-    Object.assign(formData, extra);
-    Object.keys(extra).forEach((name) => unreadable.delete(name));
+    Object.entries(flattenData(additionalData)).forEach(([name, value]) => {
+      if (isWithin(name, editedFields)) return;
+      formData[name] = value;
+      unreadable.delete(name);
+    });
   }
   const errors = collectErrors(rules, formData, formFieldReader(formData, unreadable), onlyField);
   // 규칙이 없거나 조건이 맞지 않아 판정하지 않은 칸도 알린다. 그중 보이지 않는 칸은 사용자가 고칠 수 없으므로 그냥 둔다
@@ -1241,6 +1251,12 @@ const parentPath = (name) => {
   return cut > 0 ? name.substring(0, cut) : '';
 };
 
+/** 경로 자신이나 그것을 담은 목록·객체가 names 에 있는지: tags[0] 은 tags 안에 있다 */
+const isWithin = (path, names) => {
+  for (let p = path; p; p = parentPath(p)) if (names.has(p)) return true;
+  return false;
+};
+
 /**
  * Flattens nested data into form-style paths: <code>{ a: { b: 1 }, items: [{ qty: 2 }], tags: ['x'] }</code> →
  * <code>{ a, 'a.b': 1, items, 'items[0]', 'items[0].qty': 2, tags, 'tags[0]': 'x' }</code>. Arrays of objects are
@@ -1258,9 +1274,9 @@ const parentPath = (name) => {
  * @param {Object} data - Data | 데이터
  * @param {string} [prefix] - Path prefix | 경로 접두사
  * @param {Object} [out] - Output map | 결과 맵
- * @returns {Object} Flat map | 펼친 맵
+ * @returns {Object} Flat map, without a prototype (see collectErrors) | 펼친 맵(프로토타입 없음, collectErrors 참고)
  */
-const flattenData = (data, prefix = '', out = {}) => {
+const flattenData = (data, prefix = '', out = Object.create(null)) => {
   Object.entries(data).forEach(([key, value]) => {
     const path = prefix ? `${prefix}.${key}` : key;
     out[path] = value;
@@ -1343,10 +1359,11 @@ const PRESENCE_OR_SIZE_RULES = new Set(['REQUIRED', 'MIN_SIZE', 'MAX_SIZE']);
  *   {@code parts} 는 펼친 키로만 있는 목록·객체 안의 이름들
  * @param {string} [onlyField] - Judge only this field, skipping rules that cannot lead to it (live validation) |
  *   이 필드만 판정하고 이 필드로 이어지지 않는 규칙은 건너뜀(실시간 검증)
- * @returns {Object} Error object {fieldName: [messages]} | 에러 객체
+ * @returns {Object} Error object {fieldName: [messages]}, without a prototype | 에러 객체(프로토타입 없음)
  */
 const collectErrors = (rules, formData, readField, onlyField = null) => {
-  const errors = {};
+  // 일반 객체에는 constructor·toString 이 이미 있어, 이름이 같은 필드에 오류나 값이 있는 것으로 읽힌다
+  const errors = Object.create(null);
   let rowsByPath = null; // 목록 규칙이 있을 때만 만든다
   const isTarget = (path) => onlyField === null || path === onlyField;
   const leadsToTarget = (path) => onlyField === null || onlyField.startsWith(path);
@@ -1358,12 +1375,12 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
    */
   const validateRules = (currentRules, prefix = '') => {
     // 와일드카드 필드(products[].name)를 컬렉션별로 묶는다
-    const wildcardGroups = {};
+    const wildcardGroups = new Map();
     currentRules.forEach((rule) => {
       const fullPath = prefix + rule.name;
       if (fullPath.includes('[]')) {
         const collectionPrefix = fullPath.substring(0, fullPath.indexOf('[]'));
-        (wildcardGroups[collectionPrefix] = wildcardGroups[collectionPrefix] || []).push(rule);
+        pushTo(wildcardGroups, collectionPrefix, rule);
       }
     });
 
@@ -1447,7 +1464,7 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
         const collectionPrefix = fullPath.substring(0, fullPath.indexOf('[]'));
         if (!processedGroups.has(collectionPrefix)) {
           processedGroups.add(collectionPrefix);
-          validateWildcardGroup(collectionPrefix, wildcardGroups[collectionPrefix]);
+          validateWildcardGroup(collectionPrefix, wildcardGroups.get(collectionPrefix));
         }
         return;
       }
@@ -1486,7 +1503,8 @@ const liveInvalid = (form) => {
 const validateLiveField = (form, name) => {
   const rules = readRules(form);
   if (!rules || rules.length === 0) return;
-  const messages = judgeForm(form, rules, null, null, name)[name];
+  const { additionalData, editedFields } = lastRuns.get(form) || {};
+  const messages = judgeForm(form, rules, null, additionalData, name, editedFields)[name];
   showFieldErrors(form, name, messages);
   if (messages) liveInvalid(form).add(name);
   else liveInvalid(form).delete(name);
@@ -1620,14 +1638,14 @@ const onEditBeforeValidation = (e) => {
  * @function getFormData
  * @param {HTMLFormElement} form - Form element | 폼 요소
  * @param {HTMLElement} [submitter] - The clicked submit button | 누른 제출 버튼
- * @returns {Object} Field name to value map | 필드 이름: 값 맵
+ * @returns {Object} Field name to value map, without a prototype | 필드 이름: 값 맵(프로토타입 없음)
  */
 const getFormData = (form, submitter = null) => {
   const controls = new Map();
   controlsOf(form).forEach((el) => {
     if (el.name && isSubmitted(el, submitter)) pushTo(controls, el.name, el);
   });
-  const data = {};
+  const data = Object.create(null); // collectErrors 의 errors 와 같은 까닭
   controls.forEach((elements, name) => {
     data[name] = getFieldValue(elements);
   });

@@ -62,6 +62,8 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
   - Calling `validate()` in a form's `submit` handler ran the renderer of `setRenderer` twice.
   - With broken rules JSON the form was stopped without any sign on the page. The clicked button now shows a message.
   - The count rules of a list did not run in a form with rows (`items[0].qty`).
+  - Live validation (`data-s2-live`) did not know the values passed with `validate(form, rules, data)`, so it showed an error on a right input or removed an error that should stay. A field the user edited afterwards was also still judged by the passed value, which left the error on a field compared with it.
+  - A field named like something every JavaScript object has (`constructor`, `toString`): a wrong value stopped the form without any message, and a `when` condition took the field as filled in even when it was empty.
 - `S2Copier`:
   - A field with a varargs setter (`setTags(String... tags)`) caused an exception.
   - A field of a generic superclass (`T id` of `Base<Long>`) received an unconverted value and failed later with `ClassCastException`.

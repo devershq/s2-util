@@ -157,6 +157,41 @@ public class FormFreeCheckTest {
         }
     }
 
+    /** 이름이 자바스크립트 객체에 원래 있는 것과 같은 필드. 이전에는 오류를 모으다 예외가 나거나, 값이 없는데 있는 것으로 보았다 */
+    @Test
+    void fieldNamesThatEveryJsObjectHas() {
+        for (String name : List.of("constructor", "toString", "valueOf", "hasOwnProperty", "__proto__")) {
+            S2Validator<Map<String, Object>> row = S2Validator.<Map<String, Object>>builder()
+                    .field("qty", "수량").rule(S2RuleType.REQUIRED).build();
+            S2Validator<Map<String, Object>> validator = S2Validator.<Map<String, Object>>builder()
+                    .field(name, "이름").rule(S2RuleType.REQUIRED)
+                    .field(name + "[].qty", "수량").rule(S2RuleType.REQUIRED)
+                    .field("same", "확인").rule(S2RuleType.EQUALS_FIELD, name)
+                    .field("memo", "메모").rule(S2RuleType.REQUIRED).when(name, S2Operator.EMPTY)
+                    .field("note", "비고").rule(S2RuleType.REQUIRED).when("box." + name, S2Operator.EMPTY)
+                    .field("box", "상자").rule(S2RuleType.NESTED, S2Validator.<Map<String, Object>>builder()
+                            .field(name, "안쪽").rule(S2RuleType.NESTED, row).build())
+                    .build();
+            record Case(Map<String, Object> data, Set<String> expected) {}
+            for (Case c : List.of(
+                    new Case(Map.of(), Set.of(name, "memo", "note")),
+                    new Case(Map.of(name, "", "same", "a"), Set.of(name, "same", "memo", "note")),
+                    new Case(Map.of(name, "a", "same", "a", "box", Map.of(name, Map.of("qty", ""))), Set.of("box." + name + ".qty")),
+                    new Case(Map.of(name, List.of(Map.of("qty", ""), Map.of("qty", 1))), Set.of(name + "[0].qty", "note")),
+                    new Case(Map.of(name + "[0].qty", "", "box.x", 1), Set.of(name + "[0].qty", "memo", "note")))) {
+                Set<String> server = new TreeSet<>();
+                validator.validate(c.data(), e -> server.add(e.fieldName()), Locale.KOREAN);
+                Assertions.assertEquals(c.expected(), server, "server " + c.data());
+                Assertions.assertEquals(c.expected(), new TreeSet<>(check(validator.getRulesJson(Locale.KOREAN), c.data()).getMemberKeys()),
+                        "client " + c.data());
+            }
+        }
+        // 돌려주는 오류는 애플리케이션이 쓰는 값이라 일반 객체여야 한다
+        Value errors = check(rules().getRulesJson(Locale.KOREAN), Map.of());
+        Assertions.assertTrue(js.eval("js", "e => e.hasOwnProperty('name') && Object.getPrototypeOf(e) === Object.prototype")
+                .execute(errors).asBoolean());
+    }
+
     @Test
     void amountsWithThousandsSeparators() {
         S2Validator<Map<String, Object>> validator = S2Validator.<Map<String, Object>>builder()

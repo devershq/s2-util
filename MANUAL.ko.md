@@ -923,6 +923,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
   - `form="폼id"` 로 연결된 폼 밖의 입력칸도 포함합니다.
   - 체크하지 않은 체크박스는 전송되지 않으므로 빈 값입니다. Spring 의 `th:field`·`<form:checkbox>` 가 함께 만드는 표시자(`_필드`)가 있으면 서버의 `boolean` 필드처럼 `false` 로 봅니다. 표시자가 없는 폼에서는 `when("agree", false)` 대신 `when("agree", S2Operator.NE, true)` 를 쓰십시오(빈 값도 충족).
   - 제출 버튼은 누른 것만 값이 있으므로 조건에서 참조할 수 있습니다(`when("action", "publish")`). `validate` 를 직접 호출할 때는 버튼을 네 번째 인자로 넘기십시오: `S2Validator.validate(form, rules, data, event.submitter)`. 실시간 검증에는 누른 버튼이 없습니다.
+  - 폼에 없는 값(스크립트가 모은 파일 목록 등)은 세 번째 인자로 넘기십시오: `S2Validator.validate(form, undefined, { files })`. 폼에 같은 이름의 칸이 있으면 넘긴 값이 우선합니다. 폼의 `submit` 처리기에서 부르면 뒤이어 실행되는 자동 검증도 이 값을 씁니다. 실시간 검증도 다음 `validate` 나 폼의 `reset` 까지 이 객체를 쓰며, 그 뒤에 사용자가 고친 칸은 폼의 값으로 봅니다. 첫 `validate` 전의 실시간 검증은 폼에 있는 값만 압니다.
 - **히든 필드 및 커스텀 위젯 에러 프록시 (`{fieldName}_error`)**:
   숨김 입력 필드(`<input type="hidden">`)나 커스텀 드롭다운 등 브라우저 네이티브 툴팁을 띄울 수 없는 요소는 `name` 속성이 `{fieldName}_error`인 태그(`span`, `div` 등. `id`로는 찾지 않음)를 선언해두면 `s2.validator.js`가 해당 위치에 오류 메시지를 자동으로 렌더링합니다:
   ```html

@@ -299,6 +299,76 @@ test.describe('validate() called by a submit handler', () => {
   });
 });
 
+test.describe('live validation after validate() was given additional data', () => {
+  const leave = async (page, name) => {
+    await page.locator(`[name="${name}"]`).focus();
+    await page.locator(`[name="${name}"]`).press('Tab');
+  };
+
+  test('uses the data too: a right value gets no error and a wrong one keeps its error', async ({ page }) => {
+    const rules = [
+      field('same', rule('EQUALS_FIELD', 'pw')),
+      when(field('reason', rule('REQUIRED')), { field: 'kind', value: 'etc' }),
+      when(field('caption', rule('REQUIRED')), { field: 'files', op: 'NOT_EMPTY', value: null })
+    ];
+    await open(page, `${formTag(rules, 'data-s2-live="blur"')}<input name="same" value="abc"><input name="reason"><input name="caption"><button>go</button></form>`, `
+      window.extra = { pw: 'abc', kind: 'etc', files: [] };
+      form.addEventListener('submit', () => S2Validator.validate(form, undefined, window.extra));`);
+    await send(page);
+    expect(await submitted(page)).toBe(0);
+    for (const name of ['same', 'reason', 'caption']) await leave(page, name);
+    expect(await message(page, '[name="same"]')).toBe('');
+    expect(await message(page, '[name="reason"]')).toBe('REQUIRED');
+    expect(await message(page, '[name="caption"]')).toBe('');
+    // 넘긴 객체를 그대로 보므로 그 뒤에 더한 파일도 안다
+    await page.evaluate(() => window.extra.files.push('a.png'));
+    await leave(page, 'caption');
+    expect(await message(page, '[name="caption"]')).toBe('REQUIRED');
+
+    // reset 하면 새로 쓰는 것이라 지난 데이터를 쓰지 않는다
+    await page.evaluate(() => document.querySelector('form').reset());
+    await leave(page, 'reason');
+    expect(await message(page, '[name="reason"]')).toBe('');
+  });
+
+  for (const live of ['', 'data-s2-live="blur"']) {
+    test(`a field the user edits afterwards is read from the form (${live || 'submit only'})`, async ({ page }) => {
+      const rules = [field('phone', rule('REGEX')), field('again', rule('EQUALS_FIELD', 'phone')), field('tags[]', rule('MAX_LENGTH', 2))];
+      rules[0].rules[0].regex = '^[0-9]+$';
+      await open(page, `${formTag(rules, live)}<input name="phone" value="-"><input name="again" value="010"><input name="memo"><input name="tags" value="abc"><button>go</button></form>`, `
+        form.addEventListener('submit', () => S2Validator.validate(form, undefined, { phone: 'none', tags: ['abc'] }));`);
+      await send(page);
+      expect(await message(page, '[name="phone"]')).toBe('REGEX');
+      expect(await message(page, '[name="again"]')).toBe('EQUALS_FIELD');
+      await page.locator('[name="phone"]').fill('010');
+      await page.locator('[name="memo"]').fill('x'); // 다른 칸을 더 고쳐도 잊지 않는다
+      expect(await message(page, '[name="phone"]')).toBe('');
+      expect(await message(page, '[name="again"]')).toBe('');
+      await leave(page, 'phone');
+      expect(await message(page, '[name="phone"]')).toBe('');
+    });
+  }
+});
+
+test.describe('controls named like members of every object', () => {
+  for (const [name, list, absent] of [['constructor', 'toString', 'valueOf'], ['toString', '__proto__', 'constructor'], ['__proto__', 'constructor', 'toString']]) {
+    test(`field ${name}, rows of ${list}, condition on ${absent}`, async ({ page }) => {
+      const rules = [field(name, rule('REQUIRED')), field(`${list}[].a`, rule('REQUIRED')), when(field('memo', rule('REQUIRED')), { field: absent, op: 'EMPTY', value: null })];
+      await open(page, `${formTag(rules, 'data-s2-live="blur"')}<input name="${name}"><input name="${list}[0].a"><input name="memo"><button>go</button></form>`);
+      await send(page);
+      expect(await submitted(page)).toBe(0);
+      for (const input of [name, `${list}[0].a`, 'memo']) {
+        expect(await message(page, `[name="${input}"]`)).toBe('REQUIRED');
+        await page.locator(`[name="${input}"]`).fill('1');
+        await page.locator(`[name="${input}"]`).press('Tab');
+        expect(await message(page, `[name="${input}"]`)).toBe('');
+      }
+      await send(page);
+      expect(await submitted(page)).toBe(1);
+    });
+  }
+});
+
 test.describe('controls named like members of the form', () => {
   const NAMES = ['elements', 'matches', 'dataset', 'noValidate', 'querySelector', 'querySelectorAll', 'getAttribute', 'hasAttribute',
     'setAttribute', 'removeAttribute', 'contains', 'reportValidity', 'id', 'name', 'submit', 'reset'];
