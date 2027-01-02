@@ -665,9 +665,14 @@ public class S2StringUtil {
     }
 
     /** 철자로 짐작하면 틀리는 흔한 낱말 → 한글로 읽은 끝 글자. 대문자(APP)도 글자 이름이 아니라 낱말로 읽는다 */
-    private static final java.util.Map<String, Character> ENGLISH_IRREGULARS = java.util.Map.of(
-            "app", '앱', "web", '웹', "up", '업', "talk", '톡', "template", '릿',
-            "check", '크', "hub", '브', "github", '브', "bit", '트', "theme", '마');
+    private static final java.util.Map<String, Character> ENGLISH_IRREGULARS = java.util.Map.ofEntries(
+            java.util.Map.entry("app", '앱'), java.util.Map.entry("web", '웹'), java.util.Map.entry("up", '업'),
+            java.util.Map.entry("talk", '톡'), java.util.Map.entry("template", '릿'), java.util.Map.entry("check", '크'),
+            java.util.Map.entry("hub", '브'), java.util.Map.entry("github", '브'), java.util.Map.entry("bit", '트'),
+            java.util.Map.entry("theme", '마'), java.util.Map.entry("zip", '집'), java.util.Map.entry("net", '넷'),
+            java.util.Map.entry("ldap", '댑'), java.util.Map.entry("jar", '자'), java.util.Map.entry("war", '워'),
+            java.util.Map.entry("big", '빅'), java.util.Map.entry("bag", '백'), java.util.Map.entry("postech", '텍'),
+            java.util.Map.entry("kitech", '텍'));
 
     /** 숫자 뒤에서 이름으로 읽는 단위: 그램(5kg, 그룹 1), 미터(30cm), 리터(500mL) */
     private static final Pattern METRIC_UNIT = Pattern.compile("[0-9] ?[ckmn\u00B5\u03BC]?(?:(g)|m|[lL])$");

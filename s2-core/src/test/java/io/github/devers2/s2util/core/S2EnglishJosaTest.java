@@ -33,7 +33,8 @@ class S2EnglishJosaTest {
             "Map, 맵", "Group, 그룹", "Tab, 탭", "Music, 뮤직", "Input, 인풋", "Layout, 레이아웃", "Ticket, 티켓", "Prototype, 프로토타입",
             // 철자대로면 틀리는 흔한 낱말
             "App, 앱", "Web, 웹", "Sign up, 사인 업", "KakaoTalk, 카카오톡", "Template, 템플릿", "Check, 체크", "GitHub, 깃허브", "Github, 깃허브",
-            "32bit, 삼십이비트", "Theme, 테마",
+            "32bit, 삼십이비트", "Theme, 테마", "ZIP, 집", "zip, 집", ".NET, 닷넷", "LDAP, 엘댑", "JAR, 자", "WAR, 워", "Big, 빅", "Bag, 백",
+            "POSTECH, 포스텍", "KITECH, 키텍",
             // 붙여 쓰거나 이어 쓴 이름은 마지막 낱말
             "documentId, 도큐먼트 아이디", "myAPI, 마이 에이피아이", "MySQL, 마이에스큐엘", "macOS, 맥오에스", "e-mail, 이메일", "user_name, 유저 네임",
             // 숫자 뒤의 단위와 글자
