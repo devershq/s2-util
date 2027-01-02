@@ -33,6 +33,7 @@
 - `S2Copier` 의 깊은 복사는 세션이 닫힌 지연 로딩 목록을 만나면 `S2PropertyAccessException` 을 던집니다. 이전에는 빈 목록으로 복사해 자료가 없는 것처럼 보였습니다.
 - s2-validator-plugin: `build()` 로 끝나지 않은 하위 검증기(`rule(NESTED, S2Validator.builder()…)`)를 오류로 알립니다(실행하면 거부되는 코드). static import 한 `of`·`builder`·`check`·`bind` 도 검사하고, 해석하지 못한 파일은 빌드할 때마다 알립니다(이전에는 첫 빌드에서만).
 - **이번 버전은 `s2.validator.js` 가 바뀌었습니다.** 브라우저가 받아 둔 옛 파일을 계속 쓰지 않도록 내용 해시 주소를 켜거나 주소의 `?v=` 를 바꾸십시오(매뉴얼 6-2). 한 화면에서는 모두 같은 주소로 불러와야 합니다.
+- jar 에 든 `s2.validator.js` 에서 주석을 비웠습니다(gzip 49KB → 18KB). 주소·동작·줄 번호는 그대로이고, JSDoc 이 든 원본은 저장소와 `-sources.jar` 에 있습니다.
 
 ### 제거
 

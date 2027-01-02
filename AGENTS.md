@@ -41,6 +41,7 @@ Java·JS·Gradle 설정·문서를 수정했으면 완료 보고·커밋·push �
 - 기준은 Java 17(`--release 17`). Java 21+ 전용 문법·API(`Thread.ofVirtual()`, `getFirst()` 등)를 직접 쓰지 않는다.
 - 예외는 `s2-core` 의 `S2ThreadUtil` 가상 스레드뿐이며, MethodHandle/리플렉션으로 런타임에 감지하고 Java 17 용 대체 로직(플랫폼 스레드 풀)을 반드시 둔다.
 - 배포되는 JS(`src/main/resources` 아래)는 **ES2020 까지**(s2-kit 과 같음). 자동 검사가 없으니 고친 뒤 ES2020 파서(예: acorn)로 확인한다.
+- JSDoc·주석은 원본에 자유롭게 쓴다 — 빌드(`build.gradle.kts` 의 "배포 JS 의 주석 비우기")가 jar 에 넣을 때 비우므로 전송 크기가 늘지 않는다. Java 시험은 비운 파일로, 브라우저 시험은 원본으로 돈다.
 
 ## 6. 인코딩
 - 모든 소스·설정·문서는 UTF-8 NoBOM.

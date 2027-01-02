@@ -33,6 +33,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 - A deep copy by `S2Copier` throws `S2PropertyAccessException` for a lazy collection whose session is closed. It used to copy an empty list, as if there were no data.
 - s2-validator-plugin: a sub-validator without `build()` (`rule(NESTED, S2Validator.builder()…)`) is an error (it is rejected at run time). Statically imported `of`, `builder`, `check` and `bind` are checked too, and a file that could not be parsed is reported on every build (before: on the first one only).
 - **`s2.validator.js` changed in this version.** To keep browsers from using the old file they have stored, turn on content-hash addresses or change `?v=` in the address (manual 6-2). Load it from the same address everywhere on a page.
+- The comments in the `s2.validator.js` inside the jar are blanked out (gzip 49 KB → 18 KB). Its address, behavior and line numbers stay the same; the source with JSDoc is in the repository and in `-sources.jar`.
 
 ### Removed
 

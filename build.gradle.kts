@@ -434,6 +434,32 @@ S2BuildUtils.updateCopyright(project, arrayOf("README.md", "README.ko.md", "buil
 
 
 // ========================================================================
+// ⭐ [배포 JS 의 주석 비우기] 배포되는 JS 는 절반이 주석이라, jar 에 넣을 때 줄 전체가 주석인 곳을 빈 줄로 바꾼다(첫 주석인 저작권은 남김).
+//   - 코드와 줄 번호는 그대로라, 브라우저 오류에 나오는 줄 번호가 원본(저장소·sources.jar)과 같다.
+//   - 통합 jar(루트)는 서브 프로젝트의 원본 폴더를 직접 모으므로 모든 프로젝트에 건다.
+// ========================================================================
+allprojects {
+    tasks.withType<ProcessResources>().configureEach {
+        doLast {
+            // 문자열·템플릿·정규식은 통째로 건너뛰므로 그 안의 주석처럼 생긴 글자는 건드리지 않는다
+            val token = Regex(
+                """(?m)(^[ \t]*+(?:/\*[\s\S]*?\*/|//.*)[ \t]*$)|//.*|/\*[\s\S]*?\*/|`(?:\\[\s\S]|[^`\\])*+`""" +
+                    """|"(?:\\.|[^"\\\n])*+"|'(?:\\.|[^'\\\n])*+'""" +
+                    """|(?<=[(,=:\[!&|?{};+*%~^<>-]\s{0,99}|return\s)/(?:\\.|\[(?:\\.|[^\]\\\n])*+]|[^/\\\n\[])++/"""
+            )
+            val licenseLine = " * For more information, please see the LICENSE file in the root directory."
+            val sourceLine = " * Comments are blanked out in this copy. Documented source with the same line numbers: https://github.com/devershq/s2-util"
+            destinationDir.walk().filter { it.extension == "js" && it.parentFile.name != "vendor" }.forEach { file ->
+                file.writeText(token.replace(file.readText()) { match ->
+                    val commentOnly = match.groups[1] != null && match.range.first > 0
+                    if (commentOnly) "\n".repeat(match.value.count { it == '\n' }) else match.value
+                }.replaceFirst(licenseLine, sourceLine))
+            }
+        }
+    }
+}
+
+// ========================================================================
 // ⭐ [서브 프로젝트 구성] ※ subprojects { ... } 안에서의 project 는 서브 프로젝트를 가리킨다.
 // ========================================================================
 subprojects {

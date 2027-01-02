@@ -896,6 +896,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
 ### 6-2. 기술 아키텍처 (`s2.validator.js`)
 
 - **내장 정적 자원**: `s2.validator.js`는 `s2-validator.jar`의 `META-INF/resources/s2-util/js/` 경로에 내장 배포되어 별도 파일 복사 없이 웹 서버에서 즉시 로드됩니다 (Servlet 3.0+ 자동 서빙 규격 준수).
+- **주석 없는 배포본**: 내려받는 크기를 줄이려고 jar 에 든 파일은 주석이 비어 있습니다. 설명(JSDoc)이 든 원본은 [GitHub](https://github.com/devershq/s2-util/blob/main/s2-validator/src/main/resources/META-INF/resources/s2-util/js/s2.validator.js)와 `-sources.jar` 에 있고, 줄 번호가 같습니다.
 - **라이브러리를 올리면 JS 주소도 바뀌게 하십시오**: 서버가 캐시 기간을 알려 주지 않으면 브라우저는 받아 둔 파일을 오래 씁니다. 주소가 그대로면 라이브러리를 올린 뒤에도 옛 JS 로 검증합니다.
   - Spring Boot: `spring.web.resources.chain.strategy.content.enabled=true` 를 켜면 Thymeleaf `@{/s2-util/js/s2.validator.js}` 가 내용 해시가 붙은 주소로 바뀝니다. JSP 는 `ResourceUrlEncodingFilter` 빈도 등록하고 `<c:url>` 로 주소를 만드십시오.
   - 그 밖: `/s2-util/js/s2.validator.js?v=라이브러리버전` 처럼 직접 붙입니다.

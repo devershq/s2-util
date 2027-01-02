@@ -897,6 +897,7 @@ public String signup(@ModelAttribute("command") UserCommand command, BindingResu
 ### 6-2. Technical Architecture (`s2.validator.js`)
 
 - **Built-in Resource**: `s2.validator.js` is packaged directly inside `s2-validator.jar` at `META-INF/resources/s2-util/js/` (Servlet 3.0+ static resource auto-discovery).
+- **Shipped without comments**: to keep the download small, the comments in the file inside the jar are blanked out. The source with its JSDoc is on [GitHub](https://github.com/devershq/s2-util/blob/main/s2-validator/src/main/resources/META-INF/resources/s2-util/js/s2.validator.js) and in `-sources.jar`, at the same line numbers.
 - **Let the JS URL change with the library version**: when the server sends no cache lifetime, browsers keep using the file they already have for a long time. With an unchanged URL, forms are still validated by the old JS after an upgrade.
   - Spring Boot: set `spring.web.resources.chain.strategy.content.enabled=true`, and Thymeleaf's `@{/s2-util/js/s2.validator.js}` becomes a URL with a content hash. For JSP, also register a `ResourceUrlEncodingFilter` bean and build the URL with `<c:url>`.
   - Otherwise: append the version yourself, as in `/s2-util/js/s2.validator.js?v=LIBRARY_VERSION`.
