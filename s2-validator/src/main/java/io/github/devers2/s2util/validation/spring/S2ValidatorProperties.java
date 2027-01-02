@@ -33,6 +33,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     bundle: messages/validation   # optional validation message bundle (ResourceBundle base name)
  *     default-locale: ko            # fallback language for messages
  *     use-message-source: true      # look message keys up in Spring's MessageSource first (default true)
+ *     guess-english-josa: false     # pick a particle after English too: API는 instead of API은(는)
  *     enabled: true                 # set false to skip the auto-configuration
  * }</pre>
  *
@@ -41,6 +42,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * </p>
  * s2-validator 의 Spring Boot 설정({@code s2.validator.*})입니다. {@code bundle}은 검증 메시지 번들(ResourceBundle 기본 이름),
  * {@code default-locale}은 메시지 대체 언어, {@code use-message-source}는 Spring {@code MessageSource}를 먼저 조회할지 여부(기본 true),
+ * {@code guess-english-josa}는 영어 뒤의 조사도 고를지 여부(기본 false, {@code API은(는)} 대신 {@code API는}),
  * {@code enabled}는 자동 설정 사용 여부입니다.
  *
  * @author devers2
@@ -60,6 +62,9 @@ public class S2ValidatorProperties {
 
     /** Look message keys up in Spring's MessageSource before the bundle | 번들보다 먼저 Spring MessageSource 에서 메시지 키 조회 */
     private boolean useMessageSource = true;
+
+    /** Pick a particle after English too, for the whole application; left as it is when unset | 영어 뒤의 조사도 고를지(앱 전체, 없으면 건드리지 않음) */
+    private Boolean guessEnglishJosa;
 
     public boolean isEnabled() {
         return enabled;
@@ -91,5 +96,13 @@ public class S2ValidatorProperties {
 
     public void setUseMessageSource(boolean useMessageSource) {
         this.useMessageSource = useMessageSource;
+    }
+
+    public Boolean getGuessEnglishJosa() {
+        return guessEnglishJosa;
+    }
+
+    public void setGuessEnglishJosa(Boolean guessEnglishJosa) {
+        this.guessEnglishJosa = guessEnglishJosa;
     }
 }

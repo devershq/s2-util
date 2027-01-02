@@ -17,6 +17,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.core.env.MapPropertySource;
 
+import io.github.devers2.s2util.core.S2StringUtil;
 import io.github.devers2.s2util.core.S2ThreadUtil;
 import io.github.devers2.s2util.validation.spring.S2ValidatorAutoConfiguration;
 
@@ -208,6 +209,24 @@ public class SpringBootAutoConfigurationTest {
             Assertions.assertEquals(Locale.ENGLISH, S2Validator.getDefaultLocale());
         }
         Assertions.assertEquals(Locale.getDefault(), S2Validator.getDefaultLocale(), "reset after close");
+    }
+
+    /** 켜면 서버의 문구와 화면으로 보내는 규칙 JSON 의 문구가 함께 바뀌고, 닫으면 되돌아간다 */
+    @Test
+    void propertyPicksParticlesAfterEnglishLabels() {
+        S2Validator<Map<String, Object>> validator = S2Validator.<Map<String, Object>>builder()
+                .field("url", "URL").rule(S2RuleType.REQUIRED).build();
+        try (AnnotationConfigApplicationContext ignored = context(Map.of("s2.validator.guess-english-josa", "true"), null)) {
+            List<String> messages = new ArrayList<>();
+            validator.validate(Map.of(), e -> messages.add(e.defaultMessage()), Locale.KOREAN);
+            Assertions.assertEquals(List.of("URL은 필수 입력 항목입니다."), messages);
+            Assertions.assertTrue(validator.getRulesJson(Locale.KOREAN).contains("URL은 필수"), validator.getRulesJson(Locale.KOREAN));
+            try (AnnotationConfigApplicationContext inner = context(Map.of(), null)) {
+                Assertions.assertTrue(S2StringUtil.isGuessEnglishJosa(), "left as it is when unset");
+            }
+            Assertions.assertTrue(S2StringUtil.isGuessEnglishJosa());
+        }
+        Assertions.assertTrue(validator.getRulesJson(Locale.KOREAN).contains("URL은(는) 필수"), "reset after close");
     }
 
     @Test

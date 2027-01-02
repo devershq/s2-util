@@ -334,6 +334,52 @@ public class S2StringUtil {
     // Group 2 에서 '{' 도 제외한다 — 닫히지 않은 "{0|" 가 이어질 때 시작점마다 끝까지 훑어 제곱 시간이 걸리지 않도록
     private static final Pattern MESSAGE_PLACEHOLDER = Pattern.compile("\\{(\\d+)(?:\\|([^{}]+))?\\}");
 
+    /** 영어 뒤의 조사를 고를지의 기본값(앱 전체). 호출마다 적은 값이 우선한다 */
+    private static volatile boolean guessEnglishJosa = false;
+
+    /**
+     * Sets, for the whole application, whether a postposition is also picked for words that end in English letters or {@code %}.
+     * <p>
+     * Off by default, so English gets the dual form ({@code "API은(는)"}). Once on, {@link #appendJosa(String, String)},
+     * {@link #formatMessage(String, Object...)} and everything built on them, including validation messages, pick one
+     * ({@code "API는"}). A call that passes {@code guessEnglish} itself is not affected. Set it once at startup; with Spring Boot,
+     * {@code s2.validator.guess-english-josa=true} does the same.
+     * </p>
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 영어나 {@code %} 로 끝나는 말 뒤의 조사도 고를지를 앱 전체에 정합니다.
+     * <p>
+     * 처음 값은 꺼짐이라 영어 뒤에는 병기형({@code "API은(는)"})이 붙습니다. 켜면 {@link #appendJosa(String, String)},
+     * {@link #formatMessage(String, Object...)} 와 이를 쓰는 모든 문구(검증 메시지 포함)가 하나를 고릅니다({@code "API는"}).
+     * {@code guessEnglish} 를 직접 적은 호출은 그 값을 따릅니다. 앱이 시작할 때 한 번 정하십시오. Spring Boot 에서는
+     * {@code s2.validator.guess-english-josa=true} 로도 됩니다.
+     * </p>
+     *
+     * @param guessEnglish {@code true} to guess how English is read, {@code false} for the dual form | 영어를 읽는 소리를 짐작하려면 {@code true}, 병기형으로 두려면 {@code false}
+     * @see #appendJosa(String, String, boolean)
+     * @since 2.4.0
+     */
+    public static void setGuessEnglishJosa(boolean guessEnglish) {
+        guessEnglishJosa = guessEnglish;
+    }
+
+    /**
+     * Returns the application-wide default set by {@link #setGuessEnglishJosa(boolean)}.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * {@link #setGuessEnglishJosa(boolean)} 로 정한 앱 전체의 기본값을 돌려줍니다.
+     *
+     * @return {@code true} if English is guessed by default | 기본으로 영어를 짐작하면 {@code true}
+     * @since 2.4.0
+     */
+    public static boolean isGuessEnglishJosa() {
+        return guessEnglishJosa;
+    }
+
     /**
      * Formats a message template by substituting indexed placeholders and automatically completing Korean postpositions.
      * <p>
@@ -367,11 +413,12 @@ public class S2StringUtil {
      * @return The formatted message string
      */
     public static String formatMessage(String template, Object... args) {
-        return formatMessage(false, template, args);
+        return formatMessage(guessEnglishJosa, template, args);
     }
 
     /**
-     * Same as {@link #formatMessage(String, Object...)}, and can also pick the postposition for values that end in English letters.
+     * Same as {@link #formatMessage(String, Object...)}, with the choice for values that end in English letters made for this call
+     * instead of by {@link #setGuessEnglishJosa(boolean)}.
      * <p>
      * With {@code guessEnglish}, {@code {0|은}} turns {@code "API"} into {@code "API는"} instead of the dual form {@code "API은(는)"}.
      * See {@link #appendJosa(String, String, boolean)} for how the reading is guessed.
@@ -380,7 +427,8 @@ public class S2StringUtil {
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * {@link #formatMessage(String, Object...)} 와 같고, 영어로 끝나는 값 뒤의 조사도 고를 수 있습니다.
+     * {@link #formatMessage(String, Object...)} 와 같고, 영어로 끝나는 값 뒤의 조사를 고를지를 {@link #setGuessEnglishJosa(boolean)} 대신
+     * 이 호출에만 정합니다.
      * <p>
      * {@code guessEnglish} 가 {@code true} 이면 {@code {0|은}} 이 {@code "API"} 를 병기형 {@code "API은(는)"} 대신 {@code "API는"} 으로 바꿉니다.
      * 읽는 소리를 짐작하는 방법은 {@link #appendJosa(String, String, boolean)} 를 보십시오.
@@ -610,6 +658,8 @@ public class S2StringUtil {
         char ch = word.charAt(word.length() - 1);
         if (guessEnglish && isEnglish(ch)) {
             ch = guessEnglishReading(word); // 끝소리가 같은 한글로 바꿔, 받침과 'ㄹ' 예외를 한글과 똑같이 판별한다
+        } else if (guessEnglish && ch == '%') {
+            ch = '트'; // 퍼센트로 읽든 프로로 읽든 받침이 없다
         }
         return new TargetCharResult(ch, isKorean(ch), isNumber(ch), trimmed);
     }
@@ -812,7 +862,8 @@ public class S2StringUtil {
      * the character inside (or before) the brackets is used for batchim detection via {@code resolveTargetChar}.
      * When the target character cannot be determined (e.g. Latin letters, symbols), the dual form is appended
      * without surrounding brackets (e.g. {@code "ID은(는)"}).
-     * {@link #appendJosa(String, String, boolean)} can guess the particle for Latin letters.
+     * {@link #setGuessEnglishJosa(boolean)} (whole application) or {@link #appendJosa(String, String, boolean)} (one call) can
+     * guess the particle for Latin letters.
      * </p>
      *
      * <p>
@@ -830,7 +881,7 @@ public class S2StringUtil {
      * 입력 앞뒤의 공백은 trim 처리됩니다. 괄호/대괄호로 끝나는 경우 {@code resolveTargetChar}를 통해
      * 괄호 안 또는 앞의 문자를 기준으로 받침을 판별합니다.
      * 판별이 불가능한 경우(영문, 특수문자 등) 대괄호 없이 병기형을 결합합니다 (예: {@code "ID은(는)"}).
-     * 영문도 짐작해서 고르려면 {@link #appendJosa(String, String, boolean)} 를 쓰십시오.
+     * 영문도 짐작해서 고르려면 {@link #setGuessEnglishJosa(boolean)}(앱 전체)나 {@link #appendJosa(String, String, boolean)}(그 호출만)를 쓰십시오.
      * </p>
      *
      * @param word The target word (e.g., "사과", "총괄") | 대상 단어 (예: "사과", "총괄")
@@ -838,13 +889,14 @@ public class S2StringUtil {
      * @return The combined string with its correct postposition | 알맞은 조사가 결합된 문자열
      */
     public static String appendJosa(String word, String josa) {
-        return appendJosa(word, josa, false);
+        return appendJosa(word, josa, guessEnglishJosa);
     }
 
     /**
-     * Attaches a postposition, and can also pick it for words that end in English letters.
+     * Attaches a postposition, deciding for this call whether to pick it for words that end in English letters
+     * ({@link #setGuessEnglishJosa(boolean)} is not used).
      * <p>
-     * With {@code guessEnglish} set to {@code false} this is {@link #appendJosa(String, String)}: English gets the dual form
+     * With {@code guessEnglish} set to {@code false} English gets the dual form
      * ({@code "API은(는)"}). With {@code true} the particle follows how the word is usually read in Korean, guessed from its spelling:
      * </p>
      * <ul>
@@ -853,28 +905,30 @@ public class S2StringUtil {
      * <li>Other words follow their final sound ({@code Team}, {@code Project}). Only the last part of a joined name counts
      * ({@code GitHub} → {@code Hub}).</li>
      * <li>Right after a number, grams, meters and liters are read as units ({@code 5kg}, {@code 30cm}, {@code 500mL}).</li>
+     * <li>{@code %} has no final consonant however it is read ({@code 100%는}).</li>
      * </ul>
      * <p>
      * It is a guess: about 3 in 100 loanwords of a Korean dictionary came out wrong. Keep the dual form where a wrong particle is not acceptable.
-     * Korean and numbers are handled the same way either way, and symbols and other scripts keep the dual form.
+     * Korean and numbers are handled the same way either way, and other symbols and scripts keep the dual form.
      * </p>
      *
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 조사를 붙이며, 영어로 끝나는 말 뒤의 조사도 고를 수 있습니다.
+     * 조사를 붙이며, 영어로 끝나는 말 뒤의 조사를 고를지를 이 호출에만 정합니다({@link #setGuessEnglishJosa(boolean)} 의 값은 쓰지 않음).
      * <p>
-     * {@code guessEnglish} 가 {@code false} 이면 {@link #appendJosa(String, String)} 와 같아 영어 뒤에는 병기형({@code "API은(는)"})이 붙습니다.
+     * {@code guessEnglish} 가 {@code false} 이면 영어 뒤에는 병기형({@code "API은(는)"})이 붙습니다.
      * {@code true} 이면 보통 한글로 읽는 소리를 철자로 짐작해 고릅니다.
      * </p>
      * <ul>
      * <li>약어는 글자 이름으로 읽습니다: 네 글자 이하 대문자({@code API}, {@code HTML}), 두 글자 이하({@code id}), 모음이 없는 말({@code pdf}).</li>
      * <li>그 밖의 낱말은 끝소리를 따릅니다({@code Team}, {@code Project}). 붙여 쓴 이름은 마지막 낱말만 봅니다({@code GitHub} → {@code Hub}).</li>
      * <li>숫자 바로 뒤의 그램·미터·리터는 단위로 읽습니다({@code 5kg}, {@code 30cm}, {@code 500mL}).</li>
+     * <li>{@code %} 는 어떻게 읽어도 받침이 없습니다({@code 100%는}).</li>
      * </ul>
      * <p>
      * 짐작이므로 틀릴 수 있습니다. 사전에 실린 외래어로 견주면 100개 중 3개쯤 틀립니다. 틀린 조사가 나오면 안 되는 곳에는 병기형을 쓰십시오.
-     * 한글과 숫자는 어느 쪽이든 결과가 같고, 기호와 다른 나라 글자는 {@code true} 여도 병기형입니다.
+     * 한글과 숫자는 어느 쪽이든 결과가 같고, 그 밖의 기호와 다른 나라 글자는 {@code true} 여도 병기형입니다.
      * </p>
      *
      * <pre>{@code

@@ -33,6 +33,13 @@
       "sourceType": "io.github.devers2.s2util.validation.spring.S2ValidatorProperties",
       "description": "Look validation message keys up in Spring's MessageSource before the validation bundle.",
       "defaultValue": true
+    },
+    {
+      "name": "s2.validator.guess-english-josa",
+      "type": "java.lang.Boolean",
+      "sourceType": "io.github.devers2.s2util.validation.spring.S2ValidatorProperties",
+      "description": "Also pick a Korean particle after a word that ends in English or %, guessed from its spelling, instead of showing both forms. Applies to the whole application.",
+      "defaultValue": false
     }
   ]
 }

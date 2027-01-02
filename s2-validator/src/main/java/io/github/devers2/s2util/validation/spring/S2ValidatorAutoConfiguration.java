@@ -37,6 +37,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Lazy;
 
+import io.github.devers2.s2util.core.S2StringUtil;
 import io.github.devers2.s2util.core.S2ThreadUtil;
 import io.github.devers2.s2util.core.S2Util;
 import io.github.devers2.s2util.log.S2LogManager;
@@ -176,6 +177,7 @@ public class S2ValidatorAutoConfiguration {
         private String bundle;
         private Locale locale;
         private S2MessageResolver resolver;
+        private Boolean guessEnglishJosa;
 
         // 한 JVM 에 살아 있는 컨텍스트들(만든 순서). 전역 값은 항목마다 "그 값을 설정한 가장 최근의 살아 있는 컨텍스트" 것으로
         // 맞추고, 없으면 기본값으로 되돌린다 — 시험 컨텍스트 캐시·부모/자식처럼 컨텍스트가 여럿이어도 서로의 값을 지우지 않는다.
@@ -188,6 +190,7 @@ public class S2ValidatorAutoConfiguration {
                 bundle = properties.getBundle().trim();
             }
             locale = properties.getDefaultLocale();
+            guessEnglishJosa = properties.getGuessEnglishJosa();
             if (messageSource != null) {
                 resolver = messageSourceResolver(messageSource);
             }
@@ -216,10 +219,12 @@ public class S2ValidatorAutoConfiguration {
         private static void apply(Settings changed) {
             String latestBundle = null;
             Locale latestLocale = null;
+            Boolean latestGuess = null;
             List<S2MessageResolver> resolvers = new ArrayList<>(); // 최근 컨텍스트부터
             for (Settings settings : LIVE) {
                 latestBundle = settings.bundle != null ? settings.bundle : latestBundle;
                 latestLocale = settings.locale != null ? settings.locale : latestLocale;
+                latestGuess = settings.guessEnglishJosa != null ? settings.guessEnglishJosa : latestGuess;
                 if (settings.resolver != null) {
                     resolvers.add(0, settings.resolver);
                 }
@@ -237,6 +242,9 @@ public class S2ValidatorAutoConfiguration {
                 } else {
                     S2Validator.resetDefaultLocale();
                 }
+            }
+            if (changed.guessEnglishJosa != null) {
+                S2StringUtil.setGuessEnglishJosa(Boolean.TRUE.equals(latestGuess));
             }
             if (changed.resolver != null) {
                 if (!resolvers.isEmpty()) {

@@ -8,7 +8,8 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
 
 ### Added
 
-- `S2StringUtil.appendJosa(word, josa, true)` and `formatMessage(true, template, …)`: also pick the particle after a word that ends in English, guessing how it is read (`API는`, `URL은`, `Google로`, `Facebook으로`). Without `true` the dual form (`API은(는)`) stays. The guess is made from the spelling and is wrong for about 3 in 100 loanwords. It is not used after labels in validation messages (manual 9-4).
+- `S2StringUtil.appendJosa(word, josa, true)` and `formatMessage(true, template, …)`: also pick the particle after a word that ends in English, guessing how it is read (`API는`, `URL은`, `Google로`, `Facebook으로`). It also picks one after `%` (`100%는`). The guess is made from the spelling and is wrong for about 3 in 100 loanwords (manual 9-4).
+- `S2StringUtil.setGuessEnglishJosa(true)`, or `s2.validator.guess-english-josa: true` with Spring Boot: turns that choice on for the whole application, labels in validation messages included. It is off by default, so the dual form (`API은(는)`) stays, and a `true` or `false` passed to a call takes precedence.
 
 ### Changed
 

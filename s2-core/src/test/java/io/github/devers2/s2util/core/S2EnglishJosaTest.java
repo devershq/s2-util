@@ -57,9 +57,32 @@ class S2EnglishJosaTest {
     }
 
     @Test
+    @DisplayName("기본값을 켜면 인자 없는 호출도 고르고, 호출에 적은 값이 우선한다")
+    void defaultCanBeTurnedOn() {
+        S2StringUtil.setGuessEnglishJosa(true);
+        try {
+            assertEquals("API는", S2StringUtil.appendJosa("API", "은"));
+            assertEquals("URL로", S2StringUtil.formatMessage("{0|로}", "URL"));
+            assertEquals("API은(는)", S2StringUtil.appendJosa("API", "은", false));
+            assertEquals("URL(으)로", S2StringUtil.formatMessage(false, "{0|로}", "URL"));
+        } finally {
+            S2StringUtil.setGuessEnglishJosa(false);
+        }
+    }
+
+    @Test
+    @DisplayName("% 는 켰을 때만 받침 없이 고른다")
+    void percent() {
+        assertEquals("100%은(는)", S2StringUtil.appendJosa("100%", "은"));
+        assertEquals("100%는", S2StringUtil.appendJosa("100%", "은", true));
+        assertEquals("달성률(50%)은", S2StringUtil.appendJosa("달성률(50%)", "은", true));
+        assertEquals("50%로", S2StringUtil.formatMessage(true, "{0|로}", "50%"));
+    }
+
+    @Test
     @DisplayName("한글·숫자는 켜도 같고, 기호와 다른 나라 글자는 켜도 병기형")
     void othersAreUnchanged() {
-        for (String word : new String[] { "서울", "집", "차", "3", "버전 2", "서버 (API)", "C++", "50%", "caf\u00E9", "東京", "()", " ", "" }) {
+        for (String word : new String[] { "서울", "집", "차", "3", "버전 2", "서버 (API)", "C++", "50℃", "caf\u00E9", "東京", "()", " ", "" }) {
             for (String josa : new String[] { "은", "로", "의" }) {
                 assertEquals(S2StringUtil.appendJosa(word, josa), S2StringUtil.appendJosa(word, josa, true));
             }

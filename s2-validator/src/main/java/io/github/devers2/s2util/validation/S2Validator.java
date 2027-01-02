@@ -1914,8 +1914,8 @@ public class S2Validator<T> {
     /**
      * Resets all global validation configurations.
      * <p>
-     * Clears the default locale, validation bundle, message resolver, and resource bundle basename.
-     * Intended primarily for test teardown (e.g. {@code @AfterEach}).
+     * Clears the default locale, validation bundle, message resolver, resource bundle basename,
+     * and the default for particles after English. Intended primarily for test teardown (e.g. {@code @AfterEach}).
      * </p>
      *
      * <p>
@@ -1923,7 +1923,7 @@ public class S2Validator<T> {
      * </p>
      * 모든 전역 검증 설정을 일괄 초기화합니다.
      * <p>
-     * 기본 로케일, 검증 번들, 메시지 조회기, 리소스 번들 기본 이름을 한 번에 초기화합니다.
+     * 기본 로케일, 검증 번들, 메시지 조회기, 리소스 번들 기본 이름, 영어 뒤 조사의 기본값을 한 번에 초기화합니다.
      * 주로 단위 테스트의 {@code @AfterEach} 정리 작업에 사용됩니다.
      * </p>
      */
@@ -1932,6 +1932,7 @@ public class S2Validator<T> {
         resetValidationBundle();
         resetMessageResolver();
         S2ResourceBundle.resetDefaultBasename();
+        io.github.devers2.s2util.core.S2StringUtil.setGuessEnglishJosa(false);
     }
 
     public List<S2Field<T>> getFields() {

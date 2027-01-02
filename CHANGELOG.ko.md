@@ -8,7 +8,8 @@
 
 ### 추가
 
-- `S2StringUtil.appendJosa(단어, 조사, true)`·`formatMessage(true, 템플릿, …)`: 영어로 끝나는 말 뒤의 조사도 읽는 소리를 짐작해 고릅니다(`API는`, `URL은`, `Google로`, `Facebook으로`). `true` 를 주지 않으면 지금처럼 병기형(`API은(는)`)입니다. 철자로 짐작하므로 외래어 100개 중 3개쯤 틀립니다. 검증 메시지의 라벨 뒤에는 쓰이지 않습니다(매뉴얼 9-4).
+- `S2StringUtil.appendJosa(단어, 조사, true)`·`formatMessage(true, 템플릿, …)`: 영어로 끝나는 말 뒤의 조사도 읽는 소리를 짐작해 고릅니다(`API는`, `URL은`, `Google로`, `Facebook으로`). `%` 뒤에서도 고릅니다(`100%는`). 철자로 짐작하므로 외래어 100개 중 3개쯤 틀립니다(매뉴얼 9-4).
+- `S2StringUtil.setGuessEnglishJosa(true)`, Spring Boot 는 `s2.validator.guess-english-josa: true`: 위 선택을 앱 전체의 기본으로 켭니다. 검증 메시지의 라벨 뒤에도 적용됩니다. 처음 값은 꺼짐이라 지금처럼 병기형(`API은(는)`)이고, 호출에 `true`·`false` 를 적으면 그 값이 우선합니다.
 
 ### 변경
 

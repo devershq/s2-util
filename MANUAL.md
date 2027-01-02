@@ -175,6 +175,7 @@ s2:
     bundle: messages/validation   # validation message bundle (optional)
     default-locale: ko            # fallback language for messages (optional, JVM locale by default)
     use-message-source: true      # look message keys up in Spring's MessageSource first (default true)
+    guess-english-josa: false    # true picks a particle after English too: API은(는) → API는 (default false, section 9-4)
     enabled: true                 # false turns the auto-configuration off
 ```
 
@@ -587,7 +588,7 @@ Paired slash notations (such as `이/가`) often lead to typos and pairing error
 ```
 
 Supported postpositions (give one, its pair is chosen automatically): 은/는, 이/가, 을/를, 과/와, (으)로, (으)로부터, (이)나, (이)란, 아/야, 이어/여, 이에/예, (이)며, (이)든, (이)라, (이)라고, (이)랑.
-Write "이에요/예요" as `{0|이에}요` (한마디 → 한마디예요, 멍석 → 멍석이에요). A digit is judged by how it is read (3은, 2는); any other character that is not Hangul gets both forms (`ABC은(는)`).
+Write "이에요/예요" as `{0|이에}요` (한마디 → 한마디예요, 멍석 → 멍석이에요). A digit is judged by how it is read (3은, 2는); any other character that is not Hangul gets both forms (`ABC은(는)`). To pick one after English too, see section 9-4.
 
 ### 4-3. User-facing Exception Messages (`S2Localizable`)
 
@@ -1170,7 +1171,10 @@ On Java 21+, even `newExecutor(1)` does not promise to run tasks in the order th
 
 - **Pattern Caching**: `S2StringUtil.replaceAll()` caches compiled regex patterns to eliminate repeated `Pattern.compile()` overhead.
 - **Sanitization**: `S2StringUtil.sanitizeInput()` strips control characters, line breaks and tabs included. It does not remove HTML or scripts, so it is no protection against XSS.
-- **Korean Particles**: `S2StringUtil.appendJosa()` programmatically appends proper Korean grammar particles. A word that ends in English gets the dual form (`API은(는)`). Pass `true` as the third argument to guess the particle from how the word is read (`API는`, `URL은`, `Google로`); for messages, use `S2StringUtil.formatMessage(true, "{0|로} 로그인", "Google")`. It is a guess from the spelling, wrong for about 3 in 100 loanwords, and it is not used after labels in validation messages.
+- **Korean Particles**: `S2StringUtil.appendJosa()` programmatically appends proper Korean grammar particles. A word that ends in English gets the dual form (`API은(는)`).
+  - **Picking one after English too**: the library can guess how the word is read from its spelling (`API는`, `URL은`, `Google로`, `100%는`). It is a guess, wrong for about 3 in 100 loanwords, so it is off by default. Other scripts such as Chinese characters or Japanese, and symbols other than `%`, keep the dual form even when it is on.
+    - Whole application: call `S2StringUtil.setGuessEnglishJosa(true)` once at startup, or set `s2.validator.guess-english-josa: true` with Spring Boot. It also applies after labels in validation messages, browser validation included.
+    - One call: `S2StringUtil.appendJosa("API", "은", true)`, `S2StringUtil.formatMessage(true, "{0|로} 로그인", "Google")`. The value passed takes precedence, so `false` keeps the dual form there in an application that turned it on.
 
 ### 9-5. Lightweight JSON (`S2JsonUtil`)
 
