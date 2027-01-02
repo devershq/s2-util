@@ -86,7 +86,7 @@ Standard Bean Validation (Jakarta Validation / Hibernate Validator) is strong at
 
 5. **Advanced Nested Object Support**
    - Dot notation: `user.address.street`, `employee.department.manager.name`
-   - Bracket notation: `items[0].name`, `matrix[1][2]`, `users[0].roles[1]`
+   - Bracket notation: `items[0].name`, `matrix[1][2]`, `users[0].roles[1]`, and the key of a `Map`: `byCode[A1].qty`
    - Mixed notation: `company.departments[0].employees[1].salary`
    - Automatic handling of Optional, List, and Array traversal
    - Support for both immediate and lazy validation

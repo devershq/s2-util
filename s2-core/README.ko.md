@@ -41,7 +41,7 @@
    - `getValue()`: 점 표기법(`user.address.street`)을 통해 중첩 객체에서 값 추출
    - `setValue()`: 배열/컬렉션 지원을 통해 중첩 구조에 값 설정
    - Map, List, Array, Record, DTO/VO, JPA 하이버네이트 프록시 지원
-   - 대괄호 인덱싱 지원 (`users[0].name`, `matrix[1][2]`)
+   - 대괄호 인덱싱 지원 (`users[0].name`, `matrix[1][2]`), `Map` 은 괄호에 키 (`settings[mail.host]`)
 
 5. **포괄적인 유틸리티 모듈**
    - **S2Cache**: 패턴 기반 제거 정책을 갖춘 고급 캐싱

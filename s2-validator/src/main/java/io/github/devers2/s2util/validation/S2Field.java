@@ -91,8 +91,8 @@ public class S2Field<T> {
     /** Pointer to the most recently added rule for subsequent message configuration */
     private S2RuleMessageStep currentRule;
 
-    /** 이름에 번호로 적은 행 */
-    private static final Pattern NUMBERED_ROW = Pattern.compile("\\[\\d+](?=\\.)");
+    /** 이름에 번호(Map 이면 키)로 적은 행 */
+    private static final Pattern NUMBERED_ROW = Pattern.compile("\\[[^\\[\\]]+](?=\\.)");
 
     /**
      * 이름에 번호로 적은 행들(가까운 순서): {@code items[0].subs[1].end} 는 {@code [items[0].subs[1], items[0]]}. 와일드카드 이름은 행 객체에서
@@ -642,7 +642,7 @@ public class S2Field<T> {
      * @return {@code true} if satisfied | 조건이 만족된 경우 true
      */
     public boolean shouldValidate(Object target, int wildcardIndex) {
-        return shouldValidate(target, wildcardIndex, List.of());
+        return shouldValidate(target, wildcardIndex, List.of(), new S2FlatKeys());
     }
 
     /**
@@ -656,9 +656,10 @@ public class S2Field<T> {
      * @param target        The object holding the condition fields | 조건 필드를 가진 객체
      * @param wildcardIndex Row index for wildcard conditions, or -1 | 와일드카드 조건의 행 인덱스 (없으면 -1)
      * @param outerTargets  Outer objects, nearest first | 가까운 순서의 바깥 객체들
+     * @param flatKeys      Collects lists and objects held under flattened keys in this run | 이번 실행에서 펼친 키의 목록·객체를 모으는 것
      * @return {@code true} if the field should be validated | 검증해야 하면 true
      */
-    boolean shouldValidate(Object target, int wildcardIndex, List<Object> outerTargets) {
+    boolean shouldValidate(Object target, int wildcardIndex, List<Object> outerTargets, S2FlatKeys flatKeys) {
         if (conditionGroups.isEmpty())
             return true;
         // OR: 하나라도 만족하는 그룹이 있으면 검증 진행함
@@ -666,17 +667,17 @@ public class S2Field<T> {
             // AND: 그룹 내 모든 조건이 만족되어야 함
             return group.stream().allMatch(cond -> {
                 S2Condition effective = wildcardIndex >= 0 ? cond.resolveForWildcardIndex(wildcardIndex) : cond;
-                return effective.isSatisfied(target, outerTargets);
+                return effective.isSatisfied(target, outerTargets, flatKeys);
             });
         });
     }
 
     /** 와일드카드 행의 조건 평가(행 객체에서 바로 읽음 — {@link S2Condition#isSatisfiedInRow}). */
-    boolean shouldValidateRow(String collection, int index, Object item, Object target, List<Object> outerTargets) {
+    boolean shouldValidateRow(String collection, int index, Object item, Object target, List<Object> outerTargets, S2FlatKeys flatKeys) {
         if (conditionGroups.isEmpty())
             return true;
         return conditionGroups.stream().anyMatch(group -> group.stream()
-                .allMatch(cond -> cond.isSatisfiedInRow(collection, index, item, target, outerTargets)));
+                .allMatch(cond -> cond.isSatisfiedInRow(collection, index, item, target, outerTargets, flatKeys)));
     }
 
     /**
@@ -814,7 +815,7 @@ public class S2Field<T> {
                     String label = findDeclaredLabel(validator, parent + key);
                     if (label == null) {
                         // items[0] 에 건 하위 검증기라도 라벨은 items[].start 로 선언할 수 있다
-                        label = findDeclaredLabel(validator, parent.replaceAll("\\[\\d+]", "[]") + key);
+                        label = findDeclaredLabel(validator, parent.replaceAll("\\[[^\\[\\]]+]", "[]") + key);
                     }
                     if (label != null) {
                         return label;

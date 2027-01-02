@@ -871,6 +871,190 @@ public class FormPathParityTest {
 
     record Options(String memo, Map<String, String> options) {}
 
+    public record Row(Integer qty, Boolean picked, String memo, List<Row> subs) {}
+
+    public record Cart(List<Row> items, List<String> tags, Address address, Map<String, Row> byCode, String reason, String note,
+            String same, String other, String few) {}
+
+    private static <T> S2Validator<T> conditionsOnTheListItself(S2FieldStep.BuilderStartStep<T> builder) {
+        return builder
+                .field("reason", "사유").when("items", S2Operator.EMPTY).rule(S2RuleType.REQUIRED)
+                .field("note", "비고").when("items", S2Operator.NOT_EMPTY).and("address", S2Operator.NOT_EMPTY).rule(S2RuleType.REQUIRED)
+                .field("same", "같음").when("tags", "A").rule(S2RuleType.REQUIRED)
+                .field("other", "다름").when("tags", S2Operator.NOT_IN, List.of("A", "B")).rule(S2RuleType.REQUIRED)
+                .field("few", "적음").when("byCode", S2Operator.EMPTY).rule(S2RuleType.REQUIRED)
+                .field("items[].memo", "메모").when("items[].subs", S2Operator.NOT_EMPTY).rule(S2RuleType.REQUIRED)
+                .build();
+    }
+
+    static Stream<Arguments> listsAndObjects() {
+        Map<String, Row> codes = Map.of("A1", new Row(1, null, null, null));
+        return Stream.of(
+                Arguments.of("행·객체가 있다", new Cart(List.of(new Row(3, null, null, null)), List.of("A"), new Address("1", null), codes, null, null,
+                        null, null, null), List.of(F.text("items[0].qty", "3"), F.text("tags[0]", "A"), F.text("address.zip", "1"),
+                                F.text("byCode[A1].qty", "1")), Set.of("note", "same")),
+                Arguments.of("빈 채로 보낸 행과 객체도 값이 있는 것이다", new Cart(List.of(new Row(null, null, null, null)), List.of("", "C"),
+                        new Address("", null), codes, null, null, null, null, null), List.of(F.text("items[0].qty", ""), F.text("tags[0]", ""),
+                                F.text("tags[1]", "C"), F.text("address.zip", ""), F.text("byCode[A1].qty", "")), Set.of("note", "other")),
+                Arguments.of("아무것도 없다", new Cart(null, null, null, null, null, null, null, null, null), List.of(),
+                        Set.of("reason", "other", "few")),
+                Arguments.of("행 안의 목록", new Cart(List.of(new Row(1, null, null, List.of(new Row(2, null, null, null))), new Row(1, null, null, null)),
+                        List.of("B"), null, codes, null, null, null, null, null), List.of(F.text("items[0].subs[0].qty", "2"), F.text("items[0].memo", ""),
+                                F.text("items[1].qty", "1"), F.text("items[1].memo", ""), F.text("tags[0]", "B"), F.text("byCode[A1].qty", "1")),
+                        Set.of("items[0].memo")));
+    }
+
+    /**
+     * 이전에는 폼(items[0].qty 칸)과 펼친 키 Map 에서 목록·객체 자체의 조건을 늘 빈 값으로 보아, 품목이 있어도 "품목이 없으면 사유 필수"가 제출을
+     * 막았다. DTO 로 받은 서버는 값이 있는 것으로 본다.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("listsAndObjects")
+    @DisplayName("목록·객체 자체에 건 조건은 안쪽 이름이 있으면 값이 있는 것으로 본다(DTO·Map·펼친 키·check()·폼 같음)")
+    void conditionsOnAListOrObjectLookAtTheNamesInsideIt(String when, Cart dto, List<F> inputs, Set<String> expected) {
+        Assertions.assertEquals(expected, conditionsOnTheListItself(S2Validator.<Cart>builder()).validateAll(dto, Locale.KOREAN).toMap().keySet(), "DTO");
+        S2Validator<Map<String, Object>> validator = conditionsOnTheListItself(b());
+        assertInvalid(expected, validator, io.github.devers2.s2util.json.S2JsonUtil.toJson(dto));
+        Map<String, Object> flat = new java.util.LinkedHashMap<>();
+        inputs.forEach(f -> flat.put(f.name(), f.value()));
+        assertInvalid(expected, validator, io.github.devers2.s2util.json.S2JsonUtil.toJson(flat));
+        List<F> form = new ArrayList<>(inputs);
+        List.of("reason", "note", "same", "other", "few").forEach(name -> form.add(F.text(name, "")));
+        Assertions.assertEquals(expected, clientInvalidFields(validator.getRulesJson(Locale.KOREAN), form), "폼");
+    }
+
+    /** 체크하지 않은 체크박스는 이름도 전송되지 않는다. Spring 표시자({@code _items[0].picked})가 있으면 서버에 행이 생긴다. */
+    @Test
+    @DisplayName("목록 조건은 실제로 전송되는 칸만 본다: 체크하지 않은 체크박스뿐이면 목록이 없다")
+    void conditionsOnAListIgnoreControlsThatAreNotSent() {
+        String rules = b().field("reason", "사유").when("items", S2Operator.EMPTY).rule(S2RuleType.REQUIRED).build().getRulesJson(Locale.KOREAN);
+        F reason = F.text("reason", "");
+        Assertions.assertEquals(Set.of("reason"), clientInvalidFields(rules, List.of(reason, F.checkbox("items[0].picked", "true", false))));
+        Assertions.assertEquals(Set.of(), clientInvalidFields(rules, List.of(reason, F.checkbox("items[0].picked", "true", true))));
+        for (String marker : List.of("_items[0].picked", "!items[0].picked")) {
+            Assertions.assertEquals(Set.of(), clientInvalidFields(rules, List.of(reason, F.checkbox("items[0].picked", "true", false),
+                    new F(marker, "hidden", "on", false))), marker);
+        }
+        // 목록의 칸이 체크박스면 체크한 값이 목록에 든다
+        String byTag = b().field("reason", "사유").when("tags", "A").rule(S2RuleType.REQUIRED).build().getRulesJson(Locale.KOREAN);
+        for (boolean checked : new boolean[] { true, false }) {
+            Assertions.assertEquals(checked ? Set.of("reason") : Set.of(), clientInvalidFields(byTag,
+                    List.of(reason, F.checkbox("tags[0]", "A", checked), F.checkbox("tags[1]", "B", true))));
+        }
+    }
+
+    /** 펼친 키의 {@code Map} 항목도 행이다. 이전에는 번호가 아니면 건너뛰어, DTO 에는 걸리는 규칙이 폼 파라미터 Map 에서는 경고 없이 통과했다. */
+    @Test
+    @DisplayName("펼친 키로 온 Map 의 항목도 필수·개수·행 규칙으로 판정한다(DTO·중첩 Map 과 같음)")
+    void mapEntriesUnderFlatKeysAreRows() {
+        S2Validator<Object> row = sub().field("memo", "메모").rule(S2RuleType.REQUIRED).build();
+        S2Validator<Object> validator = sub()
+                .field("byCode", "행").rule(S2RuleType.REQUIRED).rule(S2RuleType.MAX_SIZE, 1).rule(S2RuleType.EACH, row)
+                .field("byCode[].qty", "수량").rule(S2RuleType.MAX_VALUE, 5)
+                .field("grid", "표").rule(S2RuleType.REQUIRED)
+                .build();
+        Row wrong = new Row(8, null, null, null);
+        Cart dto = new Cart(null, null, null, new java.util.TreeMap<>(Map.of("A1", new Row(1, null, "a", null), "m.h", wrong)), null, null, null, null, null);
+        Map<String, Object> flat = Map.of("byCode[A1].qty", "1", "byCode[A1].memo", "a", "byCode[m.h].qty", "8", "byCode[m.h].memo", "", "grid[0][1]", "x");
+        Set<String> expected = Set.of("byCode", "byCode[m.h].memo", "byCode[m.h].qty");
+        Assertions.assertEquals(expected, validator.validateAll(flat, Locale.KOREAN).toMap().keySet());
+        Set<String> forDto = new TreeSet<>(validator.validateAll(dto, Locale.KOREAN).toMap().keySet());
+        Assertions.assertTrue(forDto.remove("grid")); // DTO 에는 없는 필드
+        Assertions.assertEquals(expected, forDto);
+    }
+
+    /** 이름마다 모든 키를 다시 훑으면 행 수의 제곱으로 느려진다(이전에는 점이 든 목록의 하위 검증기가 4,000행에 2초). */
+    @Test
+    @DisplayName("키가 많은 펼친 Map 도 행 수에 비례하는 시간에 판정하고, 훑어볼 수 없는 Map 은 예외 없이 빈 값으로 본다")
+    void manyFlatKeys() {
+        Map<String, Object> flat = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < 6_000; i++) {
+            flat.put("order.items[" + i + "].qty", "3");
+            flat.put("order.items[" + i + "].address.zip", i % 2 == 0 ? "1" : "");
+        }
+        S2Validator<Map<String, Object>> validator = b()
+                .field("order.items[].address", "주소").rule(S2RuleType.NESTED, sub().field("zip", "우편번호").rule(S2RuleType.REQUIRED).build())
+                .field("order.items[].qty", "수량").when("order.items", S2Operator.NOT_EMPTY).and("order.others[].type", S2Operator.EMPTY)
+                .rule(S2RuleType.MAX_VALUE, 2)
+                .build();
+        Assertions.assertEquals(9_000, Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(4),
+                () -> validator.validateAll(flat, Locale.KOREAN).toMap().size()));
+
+        Map<String, Object> keysOnly = new java.util.AbstractMap<>() {
+            @Override
+            public boolean containsKey(Object key) {
+                return "a".equals(key);
+            }
+
+            @Override
+            public Object get(Object key) {
+                return "a".equals(key) ? "1" : null;
+            }
+
+            @Override
+            public Set<Entry<String, Object>> entrySet() {
+                throw new UnsupportedOperationException();
+            }
+        };
+        Assertions.assertEquals(Set.of("b"), b().field("b", "나").when("items", S2Operator.EMPTY).and("a", "1").rule(S2RuleType.REQUIRED).build()
+                .validateAll(keysOnly, Locale.KOREAN).toMap().keySet());
+    }
+
+    public record Codes(Map<String, Object> byCode, Map<String, Object> settings, String start) {}
+
+    /** 이전에는 서버가 {@code byCode[A1].qty} 를 읽지 못해 필수는 늘 실패하고 나머지 규칙은 늘 통과했다. {@code check()} 도 중첩 데이터에서 같았다. */
+    @Test
+    @DisplayName("Map 의 키를 괄호로 적은 이름을 읽는다: 값·하위 검증기·조건·비교 대상(DTO·Map·펼친 키·check()·폼 같음)")
+    void mapKeysInBrackets() {
+        S2Validator<Object> row = sub().field("end", "종료").rule(S2RuleType.DATE_AFTER, "start").build();
+        S2Validator<Map<String, Object>> validator = b()
+                .field("byCode[A1].qty", "수량").rule(S2RuleType.REQUIRED).rule(S2RuleType.MAX_VALUE, 5)
+                .field("byCode['B2'].qty", "수량").rule(S2RuleType.REQUIRED).rule(S2RuleType.MAX_VALUE, 5)
+                .field("byCode[none].qty", "수량").rule(S2RuleType.MAX_VALUE, 5)
+                .field("byCode[A1]", "행").rule(S2RuleType.NESTED, row)
+                .field("settings[mail.host]", "서버").rule(S2RuleType.REQUIRED).rule(S2RuleType.MAX_LENGTH, 3)
+                .field("byCode[A1].memo", "메모").when("byCode[A1].type", "X").rule(S2RuleType.REQUIRED)
+                .field("byCode[B2].end", "종료").rule(S2RuleType.DATE_AFTER, "start")
+                .field("byCode[C3].end", "종료").rule(S2RuleType.DATE_AFTER, "byCode[].start")
+                .build();
+        String data = "{\"byCode\":{\"A1\":{\"qty\":%s,\"type\":\"%s\",\"start\":\"2026-02-01\",\"end\":\"%s\",\"memo\":\"\"},"
+                + "\"B2\":{\"qty\":%s,\"start\":\"2026-02-01\",\"end\":\"%s\"},\"C3\":{\"start\":\"2026-02-01\",\"end\":\"%s\"}},"
+                + "\"settings\":{\"mail.host\":\"%s\"},\"start\":\"2026-01-01\"}";
+        record Case(Set<String> expected, Object... values) {}
+        for (Case c : List.of(
+                new Case(Set.of(), 5, "Y", "2026-02-02", 1, "2026-02-01", "2026-03-01", "abc"),
+                new Case(Set.of("byCode[A1].qty", "byCode[A1].end", "byCode[A1].memo", "byCode['B2'].qty", "byCode[B2].end", "byCode[C3].end",
+                        "settings[mail.host]"), 8, "X", "2026-01-15", 9, "2026-01-15", "2026-01-15", "abcd"),
+                new Case(Set.of("byCode[A1].qty", "byCode['B2'].qty", "settings[mail.host]"), "null", "Y", "2026-02-02", "\"\"", "2026-02-01",
+                        "2026-03-01", ""))) {
+            String json = data.formatted(c.values());
+            assertInvalid(c.expected(), validator, json);
+            Codes dto = io.github.devers2.s2util.json.S2JsonUtil.fromJson(json, Codes.class);
+            Assertions.assertEquals(c.expected(), validatorOf(validator).validateAll(dto, Locale.KOREAN).toMap().keySet(), "DTO " + json);
+            // 폼의 칸 이름과 펼친 키(폼 파라미터 Map)
+            Map<String, Object> flat = new java.util.LinkedHashMap<>();
+            List<F> form = new ArrayList<>();
+            dto.byCode().forEach((code, value) -> ((Map<?, ?>) value).forEach((name, v) -> {
+                String text = v == null ? "" : String.valueOf(v).replace(".0", "");
+                flat.put("byCode[" + code + "]." + name, text);
+                form.add(F.text("byCode[" + code + "]." + name, text));
+            }));
+            flat.put("byCode['B2'].qty", flat.get("byCode[B2].qty"));
+            form.add(F.text("byCode['B2'].qty", String.valueOf(flat.get("byCode[B2].qty"))));
+            flat.put("settings[mail.host]", dto.settings().get("mail.host"));
+            form.add(F.text("settings[mail.host]", String.valueOf(dto.settings().get("mail.host"))));
+            flat.put("start", dto.start());
+            form.add(F.text("start", dto.start()));
+            assertInvalid(c.expected(), validator, io.github.devers2.s2util.json.S2JsonUtil.toJson(flat));
+            Assertions.assertEquals(c.expected(), clientInvalidFields(validator.getRulesJson(Locale.KOREAN), form), "폼 " + json);
+        }
+    }
+
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    private static S2Validator<Object> validatorOf(S2Validator<?> validator) {
+        return (S2Validator) validator;
+    }
+
     private static void assertInvalid(Set<String> expected, S2Validator<Map<String, Object>> validator, String dataJson) {
         Map<String, Object> target = io.github.devers2.s2util.json.S2JsonUtil.parseObject(dataJson);
         Assertions.assertEquals(expected, validator.validateAll(target, Locale.KOREAN).toMap().keySet(), "서버: " + dataJson);

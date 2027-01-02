@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import io.github.devers2.s2util.core.S2Util;
@@ -185,21 +186,30 @@ final class S2PropertyCheck {
                 && (isOpaque(target) || hasProperty(target.getClass(), firstSegment(name)) && !hasUnreadablePart(target, name));
     }
 
-    /** 점으로 나눈 마디: 이름 뒤에 번호({@code [0]}, 비교 대상이면 {@code []})만 올 수 있다 */
-    private static final Pattern READABLE_PART = Pattern.compile("[^\\[\\]]*(?:\\[\\d*\\])*");
+    /** 점으로 나눈 마디: 이름 뒤에 괄호(번호 {@code [0]}, Map 의 키 {@code [mail.host]}, 비교 대상이면 {@code []})만 올 수 있다 */
+    private static final Pattern READABLE_PART = Pattern.compile("[^.\\[\\]]*(?:\\[[^\\[\\]]*\\])*");
+
+    /** 번호가 아닌 것을 적은 괄호. Map 에서만 읽는다 */
+    private static final Pattern MAP_KEY = Pattern.compile("\\[(?!\\d*\\])");
 
     /**
      * 점이 빠지거나({@code items[0]name}) 괄호가 닫히지 않거나({@code items[0.name}) 번호가 아닌 것을 적어({@code items[x].name}) 늘 빈
-     * 값으로 읽히는 마디가 있는지. Map 은 어떤 글자든 키가 될 수 있으므로, 그 마디를 가진 객체가 Map 이거나 아직 없으면 false.
+     * 값으로 읽히는 마디가 있는지. Map 은 어떤 글자든 키가 될 수 있으므로, 그 마디나 괄호를 가진 객체가 Map 이거나 아직 없으면 false.
      */
     private static boolean hasUnreadablePart(Object target, String name) {
-        int start = 0;
-        for (String part : name.split("\\.", -1)) {
-            if (!READABLE_PART.matcher(part).matches()) {
+        Matcher part = READABLE_PART.matcher(name);
+        for (int start = 0; start <= name.length(); start = part.end() + 1) {
+            part.region(start, name.length()).lookingAt(); // 이름이 빈 마디도 맞으므로 늘 찾는다
+            if (part.end() < name.length() && name.charAt(part.end()) != '.') {
                 Object holder = start == 0 ? target : S2Util.getValue(target, name.substring(0, start - 1));
                 return holder != null && !isOpaque(holder);
             }
-            start += part.length() + 1;
+        }
+        for (Matcher key = MAP_KEY.matcher(name); key.find();) {
+            Object holder = S2Rule.unwrapOptional(S2Util.getValue(target, name.substring(0, key.start())));
+            if (holder != null && !(holder instanceof Map)) {
+                return true;
+            }
         }
         return false;
     }

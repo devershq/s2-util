@@ -41,7 +41,7 @@ The **s2-core** module is the foundational library of the `s2-util` project, pro
    - `getValue()`: Extracts values from nested objects with dot notation (`user.address.street`)
    - `setValue()`: Sets values in nested structures with array/collection support
    - Support for Maps, Lists, Arrays, Records, DTO/VO, and JPA Hibernate proxies
-   - Bracket notation support (`users[0].name`, `matrix[1][2]`)
+   - Bracket notation support (`users[0].name`, `matrix[1][2]`); for a `Map` the brackets hold the key (`settings[mail.host]`)
 
 5. **Comprehensive Utility Modules**
    - **S2Cache**: Advanced caching with pattern-based eviction policies

@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -442,6 +443,117 @@ class S2PropertyAccessTest {
                 throw new UnsupportedOperationException();
             }
         };
+    }
+
+    public enum Grade {
+        GOLD, SILVER
+    }
+
+    public static class Line {
+        public Integer qty;
+        public List<String> tags = new ArrayList<>(List.of("t"));
+        public Map<String, String> memo = new HashMap<>(Map.of("k", "v"));
+
+        public Line(Integer qty) {
+            this.qty = qty;
+        }
+    }
+
+    public static class Shelf {
+        public Map<String, Line> byCode = new HashMap<>(Map.of("A1", new Line(8), "a.b", new Line(9), "한 글", new Line(10)));
+        public Map<String, String> settings = new HashMap<>(Map.of("mail.host", "h", "mail", "m"));
+        public Map<Integer, Line> byNo = new HashMap<>(Map.of(10, new Line(12)));
+        public Map<Grade, Line> byGrade = new HashMap<>(Map.of(Grade.GOLD, new Line(13)));
+        public Map<String, Map<String, Line>> deep = new HashMap<>(Map.of("A", new HashMap<>(Map.of("B", new Line(14)))));
+        public List<Map<String, Line>> rows = new ArrayList<>(List.of(new HashMap<>(Map.of("R", new Line(15)))));
+        public Optional<Map<String, Line>> maybe = Optional.of(byCode);
+        public List<Line> items = new ArrayList<>(List.of(new Line(1)));
+        public Line one = new Line(5);
+
+        public Map<String, Line> getBroken() {
+            throw new IllegalStateException("no session");
+        }
+    }
+
+    /** Spring 이 폼 이름 {@code byCode[A1].qty}·{@code settings[mail.host]} 를 바인딩하는 자리와 같다. 이전에는 번호만 읽어 늘 null 이었다. */
+    @Test
+    void mapKeysInBrackets() {
+        Shelf shelf = new Shelf();
+        Map.of("byCode[A1].qty", 8, "byCode['A1'].qty", 8, "byCode[\"A1\"].qty", 8, "byCode[a.b].qty", 9, "byCode[한 글].qty", 10,
+                "byNo[10].qty", 12, "byGrade[GOLD].qty", 13, "deep[A][B].qty", 14, "rows[0][R].qty", 15, "maybe[A1].qty", 8)
+                .forEach((path, expected) -> {
+                    assertEquals(expected, (Object) S2Util.getValue(shelf, path), path);
+                    assertTrue(S2Util.setValue(shelf, path, 77), path);
+                    assertEquals(77, (Object) S2Util.getValue(shelf, path), path);
+                    assertTrue(S2Util.setValue(shelf, path, expected), path);
+                });
+        assertEquals("h", S2Util.getValue(shelf, "settings[mail.host]"));
+        assertEquals("v", S2Util.getValue(shelf, "byCode[A1].memo[k]"));
+        assertEquals("t", S2Util.getValue(shelf, "byCode[A1].tags[0]"));
+        assertEquals((Object) 8, S2Util.getValue(shelf.byCode, "[A1].qty"));
+        assertEquals((Object) 8, S2Util.getValue(Map.of("shelf", shelf), "shelf.byCode[A1].qty"));
+
+        assertTrue(S2Util.setValue(shelf, "settings[mail.host]", "new"));
+        assertTrue(S2Util.setValue(shelf, "settings[added]", "x"));
+        assertEquals(Map.of("mail.host", "new", "mail", "m", "added", "x"), shelf.settings);
+
+        // 없는 키, 그리고 Map 이 아닌 것에 적은 글자는 없는 값이다
+        for (String path : List.of("byCode[none].qty", "byCode[].qty", "items[x].qty", "one[qty]", "settings[mail", "deep[A]x[B]", "deep[A][]")) {
+            assertNull(S2Util.getValue(shelf, path), path);
+            assertFalse(S2Util.setValue(shelf, path, 1), path);
+        }
+        // 요청에서 온 긴 이름도 한 번만 훑는다
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            for (String piece : List.of("[A]", "[", "a[A].", "one.")) {
+                assertNull(S2Util.getValue(shelf, "deep[A]" + piece.repeat(300_000) + "x"), piece);
+                assertNull(S2Util.getValue(Map.of("A", shelf), piece.repeat(300_000) + "x"), piece);
+            }
+        });
+        var e = assertThrows(S2PropertyAccessException.class, () -> S2Util.getValue(shelf, "broken[A1]"));
+        assertEquals("broken[A1]", e.getPropertyPath());
+    }
+
+    /** 열 이름처럼 괄호가 든 글자를 키로 쓰는 Map 은 그 키 그대로 읽고 쓴다. */
+    @Test
+    void literalKeysWithBracketsComeFirst() {
+        Map<String, Object> row = new HashMap<>(Map.of("금액", 3, "금액[원]", 5, "단가[A.B]", 7, "code[A1]", Map.of("qty", 8)));
+        assertEquals((Object) 5, S2Util.getValue(row, "금액[원]"));
+        assertEquals((Object) 7, S2Util.getValue(row, "단가[A.B]"));
+        assertEquals((Object) 8, S2Util.getValue(row, "code[A1].qty"));
+        assertTrue(S2Util.setValue(row, "금액[원]", 6));
+        assertTrue(S2Util.setValue(row, "금액[$]", 9));
+        assertEquals(Map.of("금액", 3, "금액[원]", 6, "금액[$]", 9, "단가[A.B]", 7, "code[A1]", Map.of("qty", 8)), row);
+    }
+
+    /** 이름 전체가 괄호인 것({@code [0]})도 {@code [0].qty} 와 같은 자리다. 이전에는 목록·배열에서 null 이었다. */
+    @Test
+    void aBracketAloneReadsTheTargetItself() {
+        List<String> list = new ArrayList<>(List.of("a", "b"));
+        String[] array = { "a", "b" };
+        Map<String, String> map = new HashMap<>(Map.of("0", "a", "k", "b"));
+        assertEquals("b", S2Util.getValue(list, "[1]"));
+        assertEquals("b", S2Util.getValue(array, "[1]"));
+        assertEquals("ab", S2Util.<Object, String, String>getValue(map, "[0]") + S2Util.getValue(map, "[k]"));
+        for (Object target : List.of(list, array, map)) {
+            assertTrue(S2Util.setValue(target, "[0]", "z"));
+        }
+        assertTrue(S2Util.setValue(map, "[k]", "y"));
+        assertEquals(List.of("z", "b"), list);
+        assertEquals("z", array[0]);
+        assertEquals(Map.of("0", "z", "k", "y"), map);
+    }
+
+    /** 글자 키를 새로 넣으면 같은 번호가 둘이 되고, 꺼내 쓰는 쪽에서 ClassCastException 이 난다. */
+    @Test
+    void writingReplacesTheEntryOfANumberOrEnumKey() {
+        Shelf shelf = new Shelf();
+        Line line = new Line(99);
+        for (String path : List.of("byNo[10]", "byNo.10", "byGrade[GOLD]", "byGrade.GOLD")) {
+            assertTrue(S2Util.setValue(shelf, path, line), path);
+            assertEquals(line, S2Util.getValue(shelf, path), path);
+        }
+        assertEquals(Map.of(10, line), shelf.byNo);
+        assertEquals(Map.of(Grade.GOLD, line), shelf.byGrade);
     }
 
     @Test

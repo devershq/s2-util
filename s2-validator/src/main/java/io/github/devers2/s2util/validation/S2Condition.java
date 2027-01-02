@@ -137,7 +137,7 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      * @see S2Operator
      */
     public boolean isSatisfied(Object target) {
-        return isSatisfied(target, List.of());
+        return isSatisfied(target, List.of(), new S2FlatKeys());
     }
 
     /**
@@ -155,20 +155,21 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      *
      * @param target       The object to inspect | 검사 대상 객체
      * @param outerTargets Outer objects, nearest first | 가까운 순서의 바깥 객체들
+     * @param flatKeys     Collects lists and objects held under flattened keys in this run | 이번 실행에서 펼친 키의 목록·객체를 모으는 것
      * @return {@code true} if satisfied | 조건이 만족된 경우 true
      */
-    boolean isSatisfied(Object target, List<Object> outerTargets) {
-        Object actualValue = lookup(target, outerTargets);
+    boolean isSatisfied(Object target, List<Object> outerTargets, S2FlatKeys flatKeys) {
+        Object actualValue = lookup(target, outerTargets, flatKeys);
         if (actualValue == null) {
             S2PropertyCheck.warnIfNowhere(fieldName, target, null, outerTargets);
         }
         return evaluate(actualValue);
     }
 
-    private Object lookup(Object target, List<Object> outerTargets) {
-        Object actualValue = presentValue(target);
+    private Object lookup(Object target, List<Object> outerTargets, S2FlatKeys flatKeys) {
+        Object actualValue = presentValue(target, fieldName, flatKeys);
         for (int i = 0; actualValue == null && i < outerTargets.size(); i++) {
-            actualValue = presentValue(outerTargets.get(i));
+            actualValue = presentValue(outerTargets.get(i), fieldName, flatKeys);
         }
         return actualValue;
     }
@@ -181,16 +182,16 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      * @param index      행 번호
      * @param item       행 객체
      */
-    boolean isSatisfiedInRow(String collection, int index, Object item, Object target, List<Object> outerTargets) {
+    boolean isSatisfiedInRow(String collection, int index, Object item, Object target, List<Object> outerTargets, S2FlatKeys flatKeys) {
         String path = String.valueOf(fieldName);
         if (!path.startsWith(collection) || !path.startsWith("[]", collection.length())) {
             // 이름만 쓴 조건은 행에서 먼저 찾는다(비교 대상 필드와 같은 순서). 글자·숫자 같은 단순 값인 행에는 필드가 없다
             boolean hasFields = item instanceof java.util.Map || !item.getClass().getName().startsWith("java.");
-            Object inRow = hasFields && !path.contains("[]") ? presentValue(item) : null;
+            Object inRow = hasFields && !path.contains("[]") ? presentValue(item, fieldName, flatKeys) : null;
             if (inRow != null) {
                 return evaluate(inRow);
             }
-            Object outside = resolveForWildcardIndex(index).lookup(target, outerTargets);
+            Object outside = resolveForWildcardIndex(index).lookup(target, outerTargets, flatKeys);
             if (outside == null) {
                 S2PropertyCheck.warnIfNowhere(path, item, target, outerTargets);
             }
@@ -200,11 +201,11 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
         if (property.startsWith(".")) {
             property = property.substring(1);
         }
-        Object actualValue = property.isEmpty() ? present(item) : presentValue(item, property);
+        Object actualValue = property.isEmpty() ? present(item) : presentValue(item, property, flatKeys);
         if (actualValue == null && !outerTargets.isEmpty()) {
             Object indexed = resolveForWildcardIndex(index).fieldName();
             for (int i = 0; actualValue == null && i < outerTargets.size(); i++) {
-                actualValue = presentValue(outerTargets.get(i), indexed);
+                actualValue = presentValue(outerTargets.get(i), indexed, flatKeys);
             }
         }
         if (actualValue == null && outerTargets.isEmpty()) {
@@ -298,17 +299,17 @@ public record S2Condition(Object fieldName, S2Operator operator, Object value) {
      * Returns the condition field's value in {@code source}, treating {@code null} sources, blank strings and empty
      * collections as absent.
      *
-     * @param source The object to read from | 값을 읽을 객체
+     * @param source   The object to read from | 값을 읽을 객체
+     * @param name     The name to read | 읽을 이름
+     * @param flatKeys Collects lists and objects held under flattened keys | 펼친 키의 목록·객체를 모으는 것
      * @return The value, or {@code null} if absent | 값 (없으면 null)
      */
-    private Object presentValue(Object source) {
-        return presentValue(source, fieldName);
-    }
-
-    private static Object presentValue(Object source, Object name) {
+    private static Object presentValue(Object source, Object name, S2FlatKeys flatKeys) {
         Object found = source == null ? null : S2Util.getValue(source, name);
         // Map 으로 받은 본문의 {} 는 안이 빈 객체라 DTO·브라우저와 같이 값이 있는 것이다. DTO 의 빈 Map 속성은 빈 값으로 둔다
-        return source instanceof Map && found instanceof Map ? found : present(found);
+        Object value = source instanceof Map && found instanceof Map ? found : present(found);
+        // 목록이나 객체가 펼친 키(items[0].qty)로만 들어 있으면 그 안의 것으로 본다
+        return value != null ? value : flatKeys.valueOf(source, String.valueOf(name));
     }
 
     /** 빈 값이면 null, {@code Optional} 이면 안의 값. */

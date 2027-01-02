@@ -212,6 +212,27 @@ public class ReferenceTypoWarningTest {
         assertEquals(List.of("items[0]qty", "items[0.qty", "items[x].qty", "items[0]type"), warnings);
     }
 
+    public record Codes(Map<String, Row> byCode, Map<String, String> settings, Map<String, Row> none, java.util.Optional<Map<String, Row>> maybe, Row one) {
+    }
+
+    @Test
+    @DisplayName("Map 의 키를 괄호로 적은 이름은 알리지 않고, Map 이 아닌 것에 적은 글자는 알린다")
+    void mapKeysInBrackets() {
+        Row row = new Row("A", 9, null, null);
+        validateTwice(S2Validator.<Codes>builder()
+                .field("byCode[A1].qty", "수량").rule(S2RuleType.MAX_VALUE, 9).when("byCode['A1'].type", "A")
+                .field("byCode[없음].qty", "수량").rule(S2RuleType.MAX_VALUE, 9)
+                .field("settings[mail.host]", "서버").rule(S2RuleType.MAX_LENGTH, 5)
+                .field("settings[mail.port]", "포트").rule(S2RuleType.MAX_LENGTH, 5)
+                .field("none[A1].qty", "수량").rule(S2RuleType.MAX_VALUE, 9)
+                .field("maybe[B2].qty", "수량").rule(S2RuleType.MAX_VALUE, 9)
+                .field("one[qty]", "수량").rule(S2RuleType.MAX_VALUE, 9)
+                .field("byCode[A1]qty", "수량").rule(S2RuleType.MAX_VALUE, 9)
+                .field("settings[mail.host", "서버").rule(S2RuleType.MAX_LENGTH, 5)
+                .build(), new Codes(Map.of("A1", row), Map.of("mail.host", "h"), null, java.util.Optional.of(Map.of()), row));
+        assertEquals(List.of("one[qty]", "byCode[A1]qty", "settings[mail.host"), warnings);
+    }
+
     @Test
     @DisplayName("Map 은 없는 키가 정상이라 경고하지 않는다")
     void notForMaps() {

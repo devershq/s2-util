@@ -410,7 +410,7 @@ S2Validator.check(order.isPayable(), "Order")
   - Check the count with `MIN_SIZE`/`MAX_SIZE` (e.g. pick 2 to 5 interests). A single value counts as one. Choosing nothing is an empty value and passes `MIN_SIZE`, so add `REQUIRED` when a choice is mandatory. Inputs left empty are counted too (a file input with nothing chosen is not).
   - In a form with rows (`items[0].qty`, `items[1].qty`), `field("items").rule(MIN_SIZE, 1)` counts the rows. With no row at all the browser treats the field as one that is not on the page and skips it, and the server judges it.
 - **Form parameter `Map`**:
-  - A `Map` with flattened keys (`{"items[0].qty": "3", "address.zip": "01234"}`) is validated like a nested one: `items[].qty`, `address.zip`, and `REQUIRED`, `MIN_SIZE`, `MAX_SIZE`, `NESTED` and `EACH`.
+  - A `Map` with flattened keys (`{"items[0].qty": "3", "address.zip": "01234"}`) is validated like a nested one: `items[].qty`, `address.zip`, and `REQUIRED`, `MIN_SIZE`, `MAX_SIZE`, `NESTED` and `EACH`. Rows written with a key instead of a number (`byCode[A1].qty`) are validated by `byCode[].qty`.
 - **`MIN_VALUE` / `MAX_VALUE` (numeric range)**:
   - The browser also reads a value with a comma every three digits (`1,000,000`) as a number. On the server a `@NumberFormat(pattern = "#,###")` field already holds a number, so both give the same answer.
   - If the field is a string on the server, `"1,000"` is not a number and is rejected. To stop commas in the browser too, add `NUMBER`.
@@ -495,6 +495,7 @@ S2Validator.<PaymentDTO>builder()
   So does a condition that cannot tell which row is meant, such as `when("items[].type", …)` on a field outside the list.
 - The condition field is looked up in the current row/object first, then outer objects up to the root (including row conditions such as `items[].type`).
 - An object (`address`) used in a condition counts as present even when nothing is set inside it (`{}`). To look at a value inside, use the inner field (`address.zip`).
+- A list (`items`) used in a condition is present when it has rows. In a form, it has rows when any control of a row (`items[0].qty`) is submitted. Controls that are not submitted, such as an unchecked checkbox, do not count unless a Spring marker (`_items[0].checked`) accompanies them.
 
 ### 3-3. Cross-Field Comparisons
 
@@ -635,7 +636,7 @@ ResponseEntity<String> handle(S2ValidationException e) {
 Navigate deeply nested DTOs and collections effortlessly:
 
 - **Dot Notation (`.`)**: Object traversal (e.g., `user.profile.address.zipCode`)
-- **Bracket Indexing (`[n]`)**: Specific collection/array item (e.g., `orders[0].id`)
+- **Bracket Indexing (`[n]`)**: Specific collection/array item (e.g., `orders[0].id`). For a `Map` the brackets hold the key (`byCode[A1].qty`, or `settings[mail.host]` for a key with a dot), the same names Spring binds from a form. `byCode[].qty`, which looks at every entry of a `Map`, is judged only by the server.
 - **Wildcard (`[]`)**: Validate every item in a list (e.g., `cart.items[].price`). A row's nested object or list is validated with `field("items[].address").rule(NESTED, addressValidator)` or `rule(EACH, …)` (error path `items[0].address.zip`). A name can have only one `[]`; validate a list inside a list with `field("orders[].items").rule(EACH, itemValidator)` (`orders[].items[].qty` throws `IllegalArgumentException`). Errors come in declaration order on both the server and the browser.
 
 ### 5-2. Recursive & Compositional Validation (EACH, NESTED)
@@ -655,7 +656,7 @@ S2Validator.<OrderDTO>builder()
     .build();
 ```
 
-**Referring to outer fields.** Inside a NESTED/EACH sub-validator (and in wildcard rows), a cross-field target (`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`) and a `when` condition are looked up in the current object first, then in each outer object up to the root. The browser uses the same order, and the message shows the label declared in the validator that owns the field. The target of a field with a row number (`items[0].end`) is also looked up in that row first. A target with the same name as the field itself (the `start` of a row compared with `start`) skips the field and means the outer `start`. For a sub-validator on a dotted name such as `field("order.items")`, the object in between (`order`) is an outer object too. For a field written without a sub-validator (`order.items[].end`), write the target in full: `order.start`.
+**Referring to outer fields.** Inside a NESTED/EACH sub-validator (and in wildcard rows), a cross-field target (`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`) and a `when` condition are looked up in the current object first, then in each outer object up to the root. The browser uses the same order, and the message shows the label declared in the validator that owns the field. The target of a field with a row number or a key (`items[0].end`, `byCode[A1].end`) is also looked up in that row first. A target with the same name as the field itself (the `start` of a row compared with `start`) skips the field and means the outer `start`. For a sub-validator on a dotted name such as `field("order.items")`, the object in between (`order`) is an outer object too. For a field written without a sub-validator (`order.items[].end`), write the target in full: `order.start`.
 
 ```java
 S2Validator.<OrderDTO>builder()
@@ -1096,6 +1097,7 @@ Access and mutate fields across Maps, Records, Arrays, Lists, and DTOs:
 // Read values via dot/bracket notation
 String city = S2Util.getValue(user, "address.city");
 String role = S2Util.getValue(user, "roles[0].name");
+String host = S2Util.getValue(user, "settings[mail.host]"); // for a Map, the key in brackets
 
 // Mutate properties dynamically
 S2Util.setValue(user, "address.city", "Seoul");

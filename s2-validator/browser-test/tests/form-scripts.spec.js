@@ -501,6 +501,80 @@ test.describe('rules on a list itself', () => {
   });
 });
 
+test.describe('conditions on a list itself', () => {
+  const rules = [
+    when(field('reason', rule('REQUIRED')), { field: 'items', op: 'EMPTY', value: null }),
+    when(field('memo', rule('REQUIRED')), { field: 'items', op: 'NOT_EMPTY', value: null }),
+    field('items[].qty', rule('REQUIRED'))
+  ];
+  const texts = '<input name="reason"><input name="memo">';
+  const errorsOf = (page) => page.evaluate(() => Array.from(document.forms[0].elements).filter((el) => el.validationMessage).map((el) => el.name));
+
+  test('the controls of its rows count, and deleting them changes the answer', async ({ page }) => {
+    await open(page, `${formTag(rules)}<div><input name="items[0].qty" value="1"></div>${texts}<button>go</button></form>`);
+    await send(page);
+    expect(await errorsOf(page)).toEqual(['memo']);
+    await page.evaluate(() => {
+      document.querySelector('form > div').remove();
+      window.S2Validator.reindex(document.querySelector('form'), 'items');
+    });
+    expect(await errorsOf(page)).toEqual([]); // 품목이 없으면 메모는 필수가 아니다
+    await send(page);
+    expect(await errorsOf(page)).toEqual(['reason']);
+  });
+
+  const choices = {
+    checkbox: ['<input type="checkbox" name="items[0].on" value="true">', (page, on) => page.locator('[type="checkbox"]').setChecked(on)],
+    'select with a disabled placeholder': [
+      '<select name="items[0].kind"><option value="" disabled selected>고르기</option><option>A</option></select>',
+      (page, on) => page.locator('select').selectOption({ index: on ? 1 : 0 }, { force: true })
+    ]
+  };
+  for (const [name, [control, choose]] of Object.entries(choices)) {
+    test(`${name}: nothing chosen is not sent, so the list is empty; choosing takes the error away`, async ({ page }) => {
+      await open(page, `${formTag(rules.slice(0, 1))}${control}${texts}<button>go</button></form>`);
+      await send(page);
+      expect(await errorsOf(page)).toEqual(['reason']);
+      await choose(page, true);
+      expect(await errorsOf(page)).toEqual([]);
+      await send(page);
+      expect(await submitted(page)).toBe(1);
+    });
+  }
+
+  test('rows in additional data count, and live validation agrees', async ({ page }) => {
+    await open(page, `${formTag(rules, 'data-s2-live="blur"')}${texts}<button>go</button></form>`);
+    const keys = (data) => page.evaluate((d) => Object.keys(window.S2Validator.validate('form', undefined, d)), data);
+    expect(await keys(undefined)).toEqual(['reason']);
+    expect(await keys({ items: [{ qty: 1 }] })).toEqual(['memo']);
+    expect(await keys({ items: [] })).toEqual(['reason']);
+    expect(await keys({ 'items[0].qty': 1 })).toEqual(['memo']);
+    await page.locator('[name="reason"]').focus();
+    await page.locator('[name="memo"]').focus();
+    await page.locator('button').focus();
+    expect(await errorsOf(page)).toEqual(['memo']);
+  });
+});
+
+test('names with the key of a Map in brackets', async ({ page }) => {
+  const names = ['byCode[A1].end', "byCode['B 2'].end", 'byCode["C.3"].end', 'settings[mail.host]'];
+  await open(page, `${formTag([...names.slice(0, 3).map((name) => field(name, rule('DATE_AFTER', 'start'))), field(names[3], rule('REQUIRED'))]).replace(/'(?=B|])/g, '&#39;')}
+    <input name="start" value="2026-01-01">${names.slice(0, 3).map((name) => name.replace(/"/g, '&quot;')).map((name) => `<input name="${name.replace('end', 'start')}" value="2026-02-01"><input name="${name}" value="2026-01-15">`).join('')}
+    <input name="settings[mail.host]"><button>go</button></form>`);
+  const errorsOf = () => page.evaluate(() => Array.from(document.forms[0].elements).filter((el) => el.validationMessage).map((el) => el.name));
+  await send(page);
+  expect(await errorsOf()).toEqual(names);
+  // 같은 키의 행(byCode[A1].start)을 고치면 풀린다
+  await page.evaluate(() => Array.from(document.forms[0].elements).filter((el) => el.name.endsWith('.start')).forEach((el) => {
+    el.value = '2026-01-10';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }));
+  expect(await errorsOf()).toEqual(['settings[mail.host]']);
+  await page.locator('[name="settings[mail.host]"]').fill('h');
+  await send(page);
+  expect(await submitted(page)).toBe(1);
+});
+
 test('rows in additional data are judged', async ({ page }) => {
   await open(page, `${formTag([field('items[].qty', rule('MIN_VALUE', 1)), field('address.zip', rule('REQUIRED'))])}<button>go</button></form>`);
   const keys = await page.evaluate(() =>

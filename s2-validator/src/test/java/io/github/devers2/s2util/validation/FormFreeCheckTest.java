@@ -44,7 +44,7 @@ public class FormFreeCheckTest {
         // No DOM at all: check() must not need one | DOM 이 전혀 없음: check()는 DOM 이 필요 없어야 함
         js.eval("js", "var console = { log() {}, warn() {}, error() {} };");
         js.eval("js", source.replaceAll("export\\s+const\\s+", "const ") + "\nglobalThis.__S2Validator = S2Validator;\n"
-                + "globalThis.__engine = { flattenData, collectErrors, toFieldRules };\n");
+                + "globalThis.__engine = { flattenData, bracketedKeys, indexParts, collectErrors, toFieldRules };\n");
     }
 
     @AfterAll
@@ -178,7 +178,7 @@ public class FormFreeCheckTest {
                     new Case(Map.of(name, "", "same", "a"), Set.of(name, "same", "memo", "note")),
                     new Case(Map.of(name, "a", "same", "a", "box", Map.of(name, Map.of("qty", ""))), Set.of("box." + name + ".qty")),
                     new Case(Map.of(name, List.of(Map.of("qty", ""), Map.of("qty", 1))), Set.of(name + "[0].qty", "note")),
-                    new Case(Map.of(name + "[0].qty", "", "box.x", 1), Set.of(name + "[0].qty", "memo", "note")))) {
+                    new Case(Map.of(name + "[0].qty", "", "box.x", 1), Set.of(name + "[0].qty", "note")))) {
                 Set<String> server = new TreeSet<>();
                 validator.validate(c.data(), e -> server.add(e.fieldName()), Locale.KOREAN);
                 Assertions.assertEquals(c.expected(), server, "server " + c.data());
@@ -248,6 +248,9 @@ public class FormFreeCheckTest {
                 .field("rows", "행").rule(S2RuleType.EACH, row)
                 .field("rows[].memo", "메모").rule(S2RuleType.REQUIRED).when("rows[].code", "ABC")
                 .field("rows[].tags", "태그 목록").rule(S2RuleType.EACH, tag)
+                .field("title", "제목").rule(S2RuleType.MIN_LENGTH, 1).rule(S2RuleType.REQUIRED).when("rows", S2Operator.NOT_EMPTY)
+                .field("rows[].memo", "메모").rule(S2RuleType.REQUIRED).when("rows[].tags", S2Operator.NOT_EMPTY).and("rows", S2Operator.NOT_EMPTY)
+                .field("rows[].code", "코드").rule(S2RuleType.MAX_LENGTH, 1).when("rows[].tags", S2Operator.EMPTY)
                 .build();
         List<Object> rows = new java.util.ArrayList<>();
         for (int i = 0; i < 12; i++) { // rows[1] 과 rows[10] 이 섞이지 않는지도 본다
@@ -256,16 +259,20 @@ public class FormFreeCheckTest {
         }
         String mismatches = js.eval("js", """
                 (rulesJson, data) => {
-                  const { flattenData, collectErrors, toFieldRules } = __engine;
+                  const { flattenData, bracketedKeys, indexParts, collectErrors, toFieldRules } = __engine;
                   const rules = toFieldRules(JSON.parse(rulesJson));
-                  const flat = flattenData(JSON.parse(data));
-                  const read = (n) => (n in flat ? { present: true, value: flat[n] } : { present: false });
-                  const all = collectErrors(rules, flat, read);
-                  const wrong = Object.keys(flat).filter((n) => {
-                    const one = collectErrors(rules, flat, read, n);
-                    return JSON.stringify(one[n]) !== JSON.stringify(all[n]) || Object.keys(one).some((k) => k !== n);
-                  });
-                  return Object.keys(all).length < 30 ? 'too few errors' : wrong.join();
+                  const nested = flattenData(JSON.parse(data), bracketedKeys(rules));
+                  // 폼에는 목록·객체 이름의 칸이 없다
+                  const form = Object.fromEntries(Object.entries(nested).filter(([, v]) => typeof v !== 'object'));
+                  const judge = (flat, only) => collectErrors(rules, flat,
+                    (n) => (n in flat ? { present: true, value: flat[n] } : { present: false }), () => indexParts(Object.keys(flat)), only);
+                  const whole = judge(form);
+                  if (JSON.stringify(whole) !== JSON.stringify(judge(nested))) return 'the form differs from nested data';
+                  const wrong = [nested, form].map((flat) => Object.keys(flat).filter((n) => {
+                    const one = judge(flat, n);
+                    return JSON.stringify(one[n]) !== JSON.stringify(whole[n]) || Object.keys(one).some((k) => k !== n);
+                  })).flat();
+                  return Object.keys(whole).length < 30 || whole.title.length !== 2 ? 'too few errors' : wrong.join();
                 }""").execute(rules.getRulesJson(Locale.KOREAN), S2JsonUtil.toJson(Map.of("title", "", "rows", rows))).asString();
         Assertions.assertEquals("", mismatches);
     }

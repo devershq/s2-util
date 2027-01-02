@@ -69,6 +69,7 @@ public class FieldPathTest {
                                 .field("byCode[A1].qty").field("bounded[].name").field("tags[]").field("meta.anything")
                                 .field("box.value.anything").field("matrix[1][2]").field("date.year").field("lines[].sku")
                                 .when("items[].name", "x")
+                                .field("byCode[a.b].qty").field("byCode['A1'].name").field("meta[mail.host]").when("byCode[a.b].name", "x")
                                 .build();
                     }
                     void invalid() {
@@ -84,6 +85,7 @@ public class FieldPathTest {
                                 .field("items[]qty")
                                 .field("array[0.name")
                                 .field("items[x].name")
+                                .field("byCode[a.b].namm")
                                 .build();
                     }
                 }
@@ -92,12 +94,12 @@ public class FieldPathTest {
         BuildResult result = GradleRunner.create().withProjectDir(projectDir.toFile()).withPluginClasspath()
                 .withArguments("checkS2Validators").buildAndFail();
         String output = result.getOutput();
-        assertTrue(output.contains("11개의 잘못된 필드명이 발견되었습니다."), output);
+        assertTrue(output.contains("12개의 잘못된 필드명이 발견되었습니다."), output);
         // A path names the missing part and the class it was looked up in | 경로는 없는 부분과 찾은 클래스를 표시
         assertTrue(output.contains("'adress.city' (메서드: field)의 'adress' 필드가 "), output);
         assertTrue(output.contains("'address.ctiy' (메서드: field)의 'ctiy' 필드가 "), output);
         assertTrue(output.contains("com.example.Address"), output);
-        for (String missing : new String[] { "'nmae'", "'qtyy'", "'nam'", "'skuu'", "'wrong'" }) {
+        for (String missing : new String[] { "'nmae'", "'qtyy'", "'nam'", "'skuu'", "'wrong'", "'namm'" }) {
             assertTrue(output.contains(missing), missing + " not reported:\n" + output);
         }
         assertTrue(output.contains("com.example.Order.Line"), output);
@@ -109,7 +111,7 @@ public class FieldPathTest {
         assertTrue(output.contains("'items[x].name' (메서드: field)의 'items[x]' 필드가 "), output);
         assertEquals(-1, output.indexOf("'address.city'"), output);
         // Each error points at its own line of the chain | 오류마다 체인 안의 자기 줄을 가리킴
-        assertTrue(output.contains("Line 13:") && output.contains("Line 19:"), output);
+        assertTrue(output.contains("Line 14:") && output.contains("Line 20:"), output);
     }
 
     /** 행 규칙의 조건·비교 대상은 실행할 때처럼 행에서 먼저 찾고, 없으면 대상 객체에서 찾는다 */
@@ -128,6 +130,7 @@ public class FieldPathTest {
                     Period period;
                     List<Line> lines;
                     List<Map<String, Object>> rows;
+                    Map<String, Line> byCode;
                     public static class Line { String sku; String kind; String start; String end; Period period; }
                     public static class Period { String from; String to; }
                 }
@@ -140,6 +143,7 @@ public class FieldPathTest {
                                 .field("lines[].end").rule(S2RuleType.DATE_AFTER, "lines[].start")
                                 .field("lines[0].end").rule(S2RuleType.DATE_AFTER, "start").rule(S2RuleType.DATE_AFTER, "day")
                                 .field("rows[0].a").rule(S2RuleType.DATE_AFTER, "anything")
+                                .field("byCode[A.1].end").rule(S2RuleType.DATE_AFTER, "start").rule(S2RuleType.DATE_AFTER, "day")
                                 .field("lines[].period.to").rule(S2RuleType.DATE_AFTER, "period.from")
                                 .field("period.to").rule(S2RuleType.DATE_AFTER, "period.from")
                 """;
@@ -148,6 +152,7 @@ public class FieldPathTest {
                                 .field("lines[].end").rule(S2RuleType.DATE_AFTER, "lines[].begin")
                                 .field("period.to").rule(S2RuleType.DATE_AFTER, "period.form")
                                 .field("lines[0].end").rule(S2RuleType.DATE_AFTER, "satrt")
+                                .field("byCode[A.1].end").rule(S2RuleType.DATE_AFTER, "strta")
                 """;
         Path rules = pkg.resolve("Rules.java");
         String source = "package com.example;\npublic class Rules {\n    Object rules() {\n        return S2Validator.<Order>builder()\n%s"
@@ -161,11 +166,11 @@ public class FieldPathTest {
 
         Files.writeString(rules, source.formatted(typos));
         output = runner.build().getOutput();
-        assertTrue(output.contains("문제가 4건"), output);
+        assertTrue(output.contains("문제가 5건"), output);
         assertTrue(output.contains("'strat'가 com.example.Order.Line에 없습니다"), output);
         assertTrue(output.contains("'lines[].begin'가 com.example.Order.Line에 없습니다"), output);
         assertTrue(output.contains("'period.form'가 com.example.Order.Period에 없습니다"), output);
-        assertTrue(output.contains("'satrt'"), output);
+        assertTrue(output.contains("'satrt'") && output.contains("'strta'"), output);
 
         Files.writeString(rules, source.formatted(valid.replace("\"kind\"", "\"knid\"")));
         output = runner.buildAndFail().getOutput();

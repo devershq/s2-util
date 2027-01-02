@@ -410,7 +410,7 @@ S2Validator.check(order.isPayable(), "주문")
   - 개수는 `MIN_SIZE`·`MAX_SIZE` 로 검사합니다(예: 관심사 2~5개 선택). 단일 값은 1개로 셉니다. 하나도 고르지 않은 것은 빈 값이라 `MIN_SIZE` 를 통과하므로, 꼭 골라야 하면 `REQUIRED` 를 함께 쓰십시오. 비워 둔 칸도 개수에 들어갑니다(고르지 않은 파일 칸은 빼고 셉니다).
   - 행을 가진 폼(`items[0].qty`, `items[1].qty`)에서 `field("items").rule(MIN_SIZE, 1)` 은 행의 수를 셉니다. 행이 하나도 없으면 브라우저는 화면에 없는 필드로 보아 건너뛰고 서버가 판정합니다.
 - **폼 파라미터 `Map`**:
-  - 이름을 펼친 키로 담은 `Map`(`{"items[0].qty": "3", "address.zip": "01234"}`)도 중첩한 `Map` 과 같이 `items[].qty`·`address.zip` 과 `REQUIRED`·`MIN_SIZE`·`MAX_SIZE`·`NESTED`·`EACH` 로 검증합니다.
+  - 이름을 펼친 키로 담은 `Map`(`{"items[0].qty": "3", "address.zip": "01234"}`)도 중첩한 `Map` 과 같이 `items[].qty`·`address.zip` 과 `REQUIRED`·`MIN_SIZE`·`MAX_SIZE`·`NESTED`·`EACH` 로 검증합니다. 번호 대신 키를 적은 행(`byCode[A1].qty`)도 `byCode[].qty` 로 검증합니다.
 - **`MIN_VALUE` / `MAX_VALUE` (숫자 범위)**:
   - 브라우저는 세 자리마다 쉼표를 넣은 값(`1,000,000`)도 수로 읽습니다. 서버에서 `@NumberFormat(pattern = "#,###")` 필드는 이미 숫자이므로 같은 답이 나옵니다.
   - 서버의 필드가 문자열이면 `"1,000"` 은 숫자가 아니어서 거부합니다. 브라우저에서도 쉼표를 막으려면 `NUMBER` 를 함께 쓰십시오.
@@ -495,6 +495,7 @@ S2Validator.<PaymentDTO>builder()
   목록 밖 필드의 `when("items[].type", …)`처럼 어느 행인지 정할 수 없는 조건도 같습니다.
 - 조건 필드는 현재 행/객체에서 먼저 찾고, 없으면 바깥 객체를 거쳐 루트에서 찾습니다(`items[].type` 같은 행 조건 포함).
 - 객체(`address`)를 조건에 쓰면 안이 비었어도(`{}`) 값이 있는 것으로 봅니다. 안의 값을 보려면 안쪽 필드(`address.zip`)를 쓰십시오.
+- 목록(`items`)을 조건에 쓰면 행이 있는지 봅니다. 폼에서는 행의 칸(`items[0].qty`)이 하나라도 전송되면 있는 것입니다. 체크하지 않은 체크박스처럼 전송되지 않는 칸은 세지 않으며, Spring 표시자(`_items[0].checked`)가 함께 있으면 셉니다.
 
 ### 3-3. 필드 간 상호 비교 (Cross-Field Comparisons)
 
@@ -634,7 +635,7 @@ ResponseEntity<String> handle(S2ValidationException e) {
 복잡하게 중첩된 객체나 컬렉션 구조를 간결한 문자열 경로로 탐색합니다:
 
 - **점 표기법 (`.`)**: 중첩 객체 탐색 (예: `user.profile.address.zipCode`)
-- **인덱스 표기법 (`[n]`)**: 특정 순번 요소 탐색 (예: `orders[0].id`)
+- **인덱스 표기법 (`[n]`)**: 특정 순번 요소 탐색 (예: `orders[0].id`). `Map` 이면 괄호에 키를 적습니다(`byCode[A1].qty`, 점이 든 키는 `settings[mail.host]`). Spring 이 폼을 바인딩하는 이름과 같습니다. `Map` 의 모든 항목을 보는 `byCode[].qty` 는 서버만 판정합니다.
 - **와일드카드 (`[]`)**: 컬렉션 내 모든 요소 일괄 검증 (예: `cart.items[].price`). 행의 하위 객체·목록도 `field("items[].address").rule(NESTED, 주소검증기)`·`rule(EACH, …)` 로 검증합니다(오류 경로 `items[0].address.zip`). 이름 하나에 `[]` 는 한 번만 쓸 수 있습니다. 목록 안의 목록은 `field("orders[].items").rule(EACH, 품목검증기)` 로 검증하십시오(`orders[].items[].qty` 는 `IllegalArgumentException`). 오류는 서버·브라우저 모두 필드를 선언한 순서로 나옵니다.
 
 ### 5-2. 재귀 및 합성 검증 (EACH, NESTED)
@@ -654,7 +655,7 @@ S2Validator.<OrderDTO>builder()
     .build();
 ```
 
-**바깥 필드 참조.** NESTED/EACH 하위 검증기(와 와일드카드 행) 안의 필드 간 비교 대상(`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`)과 `when` 조건은 현재 객체에서 먼저 찾고, 없으면 바깥 객체들을 거쳐 루트까지 찾습니다. 브라우저도 같은 순서이며, 메시지에는 그 필드를 가진 검증기에 선언된 라벨이 표시됩니다. 번호를 적은 필드(`items[0].end`)의 비교 대상도 그 행에서 먼저 찾습니다. 비교 대상의 이름이 그 필드 자신과 같으면(행의 `start` 를 `start` 와 비교) 자신은 건너뛰고 바깥의 `start` 와 비교합니다. 하위 검증기를 `field("order.items")` 처럼 점이 든 이름에 걸면 중간 객체(`order`)도 바깥 객체입니다. 하위 검증기 없이 적은 `order.items[].end` 에서는 비교 대상을 `order.start` 처럼 전체 이름으로 적으십시오.
+**바깥 필드 참조.** NESTED/EACH 하위 검증기(와 와일드카드 행) 안의 필드 간 비교 대상(`EQUALS_FIELD`, `DATE_AFTER`, `DATE_BEFORE`)과 `when` 조건은 현재 객체에서 먼저 찾고, 없으면 바깥 객체들을 거쳐 루트까지 찾습니다. 브라우저도 같은 순서이며, 메시지에는 그 필드를 가진 검증기에 선언된 라벨이 표시됩니다. 번호나 키를 적은 필드(`items[0].end`, `byCode[A1].end`)의 비교 대상도 그 행에서 먼저 찾습니다. 비교 대상의 이름이 그 필드 자신과 같으면(행의 `start` 를 `start` 와 비교) 자신은 건너뛰고 바깥의 `start` 와 비교합니다. 하위 검증기를 `field("order.items")` 처럼 점이 든 이름에 걸면 중간 객체(`order`)도 바깥 객체입니다. 하위 검증기 없이 적은 `order.items[].end` 에서는 비교 대상을 `order.start` 처럼 전체 이름으로 적으십시오.
 
 ```java
 S2Validator.<OrderDTO>builder()
@@ -1095,6 +1096,7 @@ Map, Record, Array, List, 일반 DTO 간의 계층형 프로퍼티를 자유자�
 // 점/인덱스 표기법으로 깊은 속성 읽기
 String city = S2Util.getValue(user, "address.city");
 String role = S2Util.getValue(user, "roles[0].name");
+String host = S2Util.getValue(user, "settings[mail.host]"); // Map 은 괄호에 키를 적음
 
 // 동적으로 속성 값 변경
 S2Util.setValue(user, "address.city", "대전");

@@ -52,8 +52,8 @@ import com.github.javaparser.ast.type.Type;
 /** 소스에 리터럴로 적힌 규칙 기준값과 조건 값을 검사한다. */
 final class CriterionCheck {
 
-    /** 이름에 번호로 적은 행: items[0].end 의 [0] */
-    private static final Pattern NUMBERED_ROW = Pattern.compile("\\[\\d+](?=\\.)");
+    /** 이름에 번호(Map 이면 키)로 적은 행: items[0].end 의 [0] */
+    private static final Pattern NUMBERED_ROW = Pattern.compile("\\[[^\\[\\]]+](?=\\.)");
 
     private final SourceModel model;
 

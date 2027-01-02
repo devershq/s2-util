@@ -137,7 +137,8 @@ public class S2Util {
      * <ul>
      * <li><b>Map/List/Array:</b> Key-based or Index-based lookup.</li>
      * <li><b>Nested Path:</b> {@code "user.address.street"} style navigation.</li>
-     * <li><b>Bracket Notation:</b> {@code "items[0].name"} style navigation.</li>
+     * <li><b>Bracket Notation:</b> {@code "items[0].name"} style navigation; for a {@code Map} the brackets hold the key, which
+     * may contain dots: {@code "settings[mail.host]"}.</li>
      * <li><b>Java Records:</b> Automatic detection of record components.</li>
      * <li><b>JPA Proxies:</b> Transparent handling of lazy-loading proxies.</li>
      * </ul>
@@ -159,7 +160,8 @@ public class S2Util {
      * <li><b>JPA/Hibernate 프록시:</b> 프록시 객체를 감지하여 가상 메서드가 아닌 실제 엔티티의 로직을 타도록 처리 (Dirty Checking 보장)</li>
      * <li><b>Optional:</b> 값이 Optional로 감싸져 있는 경우 자동으로 언래핑(Unwrapping)하여 탐색</li>
      * <li><b>중첩 경로:</b> user.address.street와 같이 점(.)으로 연결된 모든 깊이의 객체 그래프 탐색</li>
-     * <li><b>인덱스 지원:</b> users[0].name 또는 matrix[1][2]와 같은 대괄호([]) 문법 지원</li>
+     * <li><b>인덱스 지원:</b> users[0].name 또는 matrix[1][2]와 같은 대괄호([]) 문법 지원. Map 이면 괄호 안은 키이며 점이 들어도 됨:
+     * settings[mail.host]</li>
      * </ul>
      *
      * @param <T>       The type of the target object | 대상 객체의 타입
@@ -193,7 +195,8 @@ public class S2Util {
      * <li><b>JPA/Hibernate 프록시:</b> 프록시 객체를 감지하여 가상 메서드가 아닌 실제 엔티티의 로직을 타도록 처리 (Dirty Checking 보장)</li>
      * <li><b>Optional:</b> 값이 Optional로 감싸져 있는 경우 자동으로 언래핑(Unwrapping)하여 탐색</li>
      * <li><b>중첩 경로:</b> user.address.street와 같이 점(.)으로 연결된 모든 깊이의 객체 그래프 탐색</li>
-     * <li><b>인덱스 지원:</b> users[0].name 또는 matrix[1][2]와 같은 대괄호([]) 문법 지원</li>
+     * <li><b>인덱스 지원:</b> users[0].name 또는 matrix[1][2]와 같은 대괄호([]) 문법 지원. Map 이면 괄호 안은 키이며 점이 들어도 됨:
+     * settings[mail.host]</li>
      * </ul>
      *
      * @param <T>       The type of the target object | 대상 객체의 타입
@@ -220,7 +223,8 @@ public class S2Util {
      * <ul>
      * <li><b>Map/List/Array:</b> Key-based or Index-based lookup.</li>
      * <li><b>Nested Path:</b> {@code "user.address.street"} style navigation.</li>
-     * <li><b>Bracket Notation:</b> {@code "items[0].name"} style navigation.</li>
+     * <li><b>Bracket Notation:</b> {@code "items[0].name"} style navigation; for a {@code Map} the brackets hold the key, which
+     * may contain dots: {@code "settings[mail.host]"}.</li>
      * <li><b>Java Records:</b> Automatic detection of record components.</li>
      * <li><b>JPA Proxies:</b> Transparent handling of lazy-loading proxies.</li>
      * </ul>
@@ -281,7 +285,7 @@ public class S2Util {
                 }
 
                 // 2. 중첩 경로 처리 (Split 제거 및 Single-pass 탐색)
-                int dotIndex = fieldNameStr.indexOf('.');
+                int dotIndex = nextDot(fieldNameStr, 0);
                 if (dotIndex > -1) {
                     nestedPathResolved = true;
                     Object current = target;
@@ -311,7 +315,7 @@ public class S2Util {
 
                         // 다음 탐색 위치 업데이트
                         start = dotIndex + 1;
-                        dotIndex = fieldNameStr.indexOf('.', start);
+                        dotIndex = nextDot(fieldNameStr, start);
                     }
 
                     // 모든 경로를 탐색한 최종 결과 할당
@@ -336,29 +340,21 @@ public class S2Util {
 
                 final Object finalTarget = currentTarget;
 
+                // 괄호에 적은 Map 의 키(byCode[A1])
+                BracketedKey bracketed = isStringField ? bracketedKey(finalTarget, fieldNameStr) : null;
+                if (bracketed != null) {
+                    value = readEntry(bracketed.map(), bracketed.key(), bracketed.key());
+                }
                 // 2. Map 처리: S2Cache에 사전 정의된 MAP_GET_KEY를 사용하여 하이패스(getFastHandle)를 태운다.
-                if (finalTarget instanceof Map<?, ?> mapTarget) {
-                    if (containsKey(mapTarget, fieldName)) {
-                        value = mapTarget.get(fieldName);
-                    } else {
-                        // Integer, Enum 등 비문자열 키 매핑 대응
-                        Object found = null;
-                        for (Map.Entry<?, ?> entry : mapTarget.entrySet()) {
-                            Object k = entry.getKey();
-                            if (k != null && fieldNameStr.equals(String.valueOf(k))) {
-                                found = entry.getValue();
-                                break;
-                            }
-                        }
-                        value = found;
-                    }
+                else if (finalTarget instanceof Map<?, ?> mapTarget) {
+                    value = readEntry(mapTarget, fieldName, fieldNameStr);
                 }
                 // 3. List Index 처리: fieldName이 Number이거나, 숫자형 문자열인 경우 처리(범위 밖이면 null)
                 else if (finalTarget instanceof List<?> list) {
                     if (isSizeName(fieldName)) {
                         value = list.size();
                     } else {
-                        int index = toIndex(fieldName);
+                        int index = toIndex(isStringField ? fieldNameStr : fieldName);
                         if (index >= 0) {
                             value = index < list.size() ? list.get(index) : null;
                         } else if (!isJdkClass(list.getClass())) {
@@ -376,7 +372,7 @@ public class S2Util {
                     if (fieldName instanceof String s && ("length".equals(s) || "size".equals(s))) {
                         value = java.lang.reflect.Array.getLength(finalTarget);
                     } else {
-                        int index = toIndex(fieldName);
+                        int index = toIndex(isStringField ? fieldNameStr : fieldName);
                         value = index >= 0 && index < java.lang.reflect.Array.getLength(finalTarget)
                                 ? java.lang.reflect.Array.get(finalTarget, index)
                                 : null;
@@ -653,6 +649,103 @@ public class S2Util {
         }
     }
 
+    /** Map 에서 이름에 해당하는 값. 그 키가 없으면 글자가 같은 키를 찾는다. 없으면 null */
+    private static Object readEntry(Map<?, ?> map, Object name, String text) {
+        if (containsKey(map, name)) {
+            return map.get(name);
+        }
+        // Integer, Enum 등 비문자열 키 매핑 대응
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            Object k = entry.getKey();
+            if (k != null && text.equals(String.valueOf(k))) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 글자로 적은 이름으로 값을 넣을 키. 숫자·enum 키를 쓰는 Map 에 글자가 같은 키({@code "10"} 의 10)가 있으면 그 키다 — 글자 키를 새로 넣으면 같은
+     * 자리가 둘이 되고, 꺼내 쓰는 쪽에서 ClassCastException 이 난다.
+     */
+    private static Object keyToWrite(Map<?, ?> map, String text) {
+        try {
+            for (Object key : map.keySet()) {
+                if (key instanceof String) {
+                    break; // 글자 키를 쓰는 Map
+                }
+                if (key != null && text.equals(String.valueOf(key))) {
+                    return key;
+                }
+            }
+        } catch (UnsupportedOperationException e) {
+            // 훑어보기를 지원하지 않는 Map
+        }
+        return text;
+    }
+
+    /** 괄호에 Map 의 키를 적은 마디({@code byCode[A1]})의 Map 과 키 */
+    private record BracketedKey(Map<?, ?> map, String key) {
+    }
+
+    /**
+     * 끝의 괄호에 Map 의 키를 적은 마디({@code byCode[A1]}, {@code settings[mail.host]})를 푼다. 따옴표({@code byCode['A1']})는 Spring 의
+     * 바인딩과 같이 뗀다. 괄호 앞이 Map 이 아니거나, 마디를 그대로 키로 가진 Map({@code "금액[원]"})이면 null.
+     */
+    private static BracketedKey bracketedKey(Object target, String part) {
+        int open = part.endsWith("]") ? part.indexOf('[') : -1;
+        if (open < 0 || target instanceof Map<?, ?> flat && containsKey(flat, part)) {
+            return null;
+        }
+        Object holder;
+        try {
+            holder = open == 0 ? target : getValue(target, part.substring(0, open), null, null, false);
+        } catch (S2PropertyAccessException e) {
+            throw new S2PropertyAccessException(part, target.getClass(), e.getCause());
+        }
+        while (true) {
+            while (holder instanceof Optional<?> optional) {
+                holder = optional.orElse(null);
+            }
+            int close = part.indexOf(']', open);
+            if (close == open + 1 || !(holder instanceof Map<?, ?> map)) {
+                return null;
+            }
+            String key = part.substring(open + 1, close);
+            char quote = key.charAt(0);
+            if (key.length() > 1 && (quote == '\'' || quote == '"') && key.charAt(key.length() - 1) == quote) {
+                key = key.substring(1, key.length() - 1);
+            }
+            if (close == part.length() - 1) {
+                return new BracketedKey(map, key);
+            }
+            // deep[A][B]: 다음 괄호는 이 값의 키다
+            if (part.charAt(close + 1) != '[') {
+                return null;
+            }
+            holder = readEntry(map, key, key);
+            open = close + 1;
+        }
+    }
+
+    /** 마디를 나누는 다음 점, 없으면 -1. 괄호 안의 점은 Map 의 키에 든 글자다({@code settings[mail.host]}) */
+    private static int nextDot(String path, int from) {
+        int dot = path.indexOf('.', from);
+        for (int i = from; i < dot; i++) {
+            if (path.charAt(i) == '[') {
+                int close = path.indexOf(']', i);
+                if (close < 0) {
+                    break;
+                }
+                if (close > dot) {
+                    dot = path.indexOf('.', close);
+                }
+                i = close;
+            }
+        }
+        return dot;
+    }
+
     /** 목록·배열 인덱스. 정수가 아니거나 int 범위를 벗어나면 -1. */
     private static int toIndex(Object fieldName) {
         if (fieldName instanceof Number num) {
@@ -700,7 +793,8 @@ public class S2Util {
      * <ul>
      * <li><b>Map/List/Array:</b> Key-based or Index-based lookup.</li>
      * <li><b>Nested Path:</b> {@code "user.address.street"} style navigation.</li>
-     * <li><b>Bracket Notation:</b> {@code "items[0].name"} style navigation.</li>
+     * <li><b>Bracket Notation:</b> {@code "items[0].name"} style navigation; for a {@code Map} the brackets hold the key, which
+     * may contain dots: {@code "settings[mail.host]"}.</li>
      * <li><b>Java Records:</b> Automatic detection of record components.</li>
      * <li><b>JPA Proxies:</b> Transparent handling of lazy-loading proxies.</li>
      * </ul>
@@ -723,7 +817,8 @@ public class S2Util {
      * <li><b>JPA/Hibernate 프록시:</b> 프록시 객체를 감지하여 가상 메서드가 아닌 실제 엔티티의 로직을 타도록 처리 (Dirty Checking 보장)</li>
      * <li><b>Optional:</b> 값이 Optional로 감싸져 있는 경우 자동으로 언래핑(Unwrapping)하여 탐색</li>
      * <li><b>중첩 경로:</b> user.address.street와 같이 점(.)으로 연결된 모든 깊이의 객체 그래프 탐색</li>
-     * <li><b>인덱스 지원:</b> users[0].name 또는 matrix[1][2]와 같은 대괄호([]) 문법 지원</li>
+     * <li><b>인덱스 지원:</b> users[0].name 또는 matrix[1][2]와 같은 대괄호([]) 문법 지원. Map 이면 괄호 안은 키이며 점이 들어도 됨:
+     * settings[mail.host]</li>
      * </ul>
      *
      * @param <T>       The type of the target object | 대상 객체의 타입
@@ -755,7 +850,8 @@ public class S2Util {
      * <li><b>JPA/Hibernate 프록시:</b> 프록시 객체를 감지하여 가상 메서드가 아닌 실제 엔티티의 로직을 타도록 처리 (Dirty Checking 보장)</li>
      * <li><b>Optional:</b> 값이 Optional로 감싸져 있는 경우 자동으로 언래핑(Unwrapping)하여 탐색</li>
      * <li><b>중첩 경로:</b> user.address.street와 같이 점(.)으로 연결된 모든 깊이의 객체 그래프 탐색</li>
-     * <li><b>인덱스 지원:</b> users[0].name 또는 matrix[1][2]와 같은 대괄호([]) 문법 지원</li>
+     * <li><b>인덱스 지원:</b> users[0].name 또는 matrix[1][2]와 같은 대괄호([]) 문법 지원. Map 이면 괄호 안은 키이며 점이 들어도 됨:
+     * settings[mail.host]</li>
      * </ul>
      * </p>
      *
@@ -812,7 +908,7 @@ public class S2Util {
                 }
 
                 // 2. Nested Path Processing (Optimized: split 대신 indexOf 사용)
-                int dotIndex = fieldNameStr.indexOf('.');
+                int dotIndex = nextDot(fieldNameStr, 0);
                 if (dotIndex > -1) {
                     Object current = target;
                     int start = 0;
@@ -832,7 +928,7 @@ public class S2Util {
                         }
 
                         start = dotIndex + 1;
-                        dotIndex = fieldNameStr.indexOf('.', start);
+                        dotIndex = nextDot(fieldNameStr, start);
                     }
 
                     // 루프 종료 후 'start'는 마지막 요소의 시작 위치를 가리킴
@@ -849,14 +945,20 @@ public class S2Util {
                 }
             }
 
+            // 괄호에 적은 Map 의 키(byCode[A1])
+            BracketedKey bracketed = isStringField ? bracketedKey(finalTargetOrigin, fieldNameStr) : null;
+            if (bracketed != null) {
+                return putIfAccepted(bracketed.map(), keyToWrite(bracketed.map(), bracketed.key()), value);
+            }
+
             // 1. Map 처리: 받지 않는 키·값만 false, 그 밖의 예외는 그대로 던진다
             if (finalTargetOrigin instanceof Map<?, ?> map) {
-                return putIfAccepted(map, fieldName, value);
+                return putIfAccepted(map, isStringField && !containsKey(map, fieldName) ? keyToWrite(map, fieldNameStr) : fieldName, value);
             }
 
             // 2. List 처리: 수정할 수 없는 목록·범위 밖 인덱스 등은 false
             if (finalTargetOrigin instanceof List<?> list) {
-                int index = toIndex(fieldName);
+                int index = toIndex(isStringField ? fieldNameStr : fieldName);
                 if (index >= 0) {
                     return setElement(list, index, value);
                 }
@@ -864,7 +966,7 @@ public class S2Util {
 
             // 3. Array 처리 (패턴 매칭으로 최적화)
             if (finalTargetOrigin.getClass().isArray()) {
-                int index = toIndex(fieldName);
+                int index = toIndex(isStringField ? fieldNameStr : fieldName);
                 if (index >= 0) {
                     java.lang.reflect.Array.set(finalTargetOrigin, index, value);
                     return true;

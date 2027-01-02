@@ -1009,7 +1009,7 @@ public class S2Validator<T> {
      */
     protected boolean run(T target, Consumer<S2ValidationError> errorHandler, Locale locale,
             java.util.Set<Object> visited, int depth) {
-        return run(target, errorHandler, locale, visited, depth, List.of(), List.of());
+        return run(target, errorHandler, locale, visited, depth, List.of(), List.of(), new S2FlatKeys());
     }
 
     /**
@@ -1027,11 +1027,12 @@ public class S2Validator<T> {
      * @param depth        Current nesting depth | 현재 중첩 깊이
      * @param outerTargets    Outer objects, nearest first | 가까운 순서의 바깥 객체들
      * @param outerFields  Outer fields whose NESTED/EACH runs this validator, nearest first | 이 검증기를 NESTED/EACH 로 부른 바깥 필드들, 가까운 순서
+     * @param flatKeys     Lists and objects collected from flattened keys in this run | 이번 실행에서 펼친 키로부터 모은 목록·객체
      * @return {@code true} if valid | 유효하면 true
      */
-    protected boolean run(T target, Consumer<S2ValidationError> errorHandler, Locale locale,
-            java.util.Set<Object> visited, int depth, List<Object> outerTargets, List<S2Field<?>> outerFields) {
-        return new Runner<>(this, outerTargets, outerFields).run(target, errorHandler, locale, visited, depth);
+    boolean run(T target, Consumer<S2ValidationError> errorHandler, Locale locale,
+            java.util.Set<Object> visited, int depth, List<Object> outerTargets, List<S2Field<?>> outerFields, S2FlatKeys flatKeys) {
+        return new Runner<>(this, outerTargets, outerFields, flatKeys).run(target, errorHandler, locale, visited, depth);
     }
 
     // =========================================================================
@@ -1057,14 +1058,18 @@ public class S2Validator<T> {
         /** Outer fields whose NESTED/EACH runs this validator, nearest first (used for target labels) | 이 검증기를 NESTED/EACH 로 부른 바깥 필드들, 가까운 순서 (대상 라벨용) */
         private final List<S2Field<?>> outerFields;
 
+        /** 이번 실행에서 펼친 키로부터 모은 목록·객체. 하위 검증기와 함께 쓴다 */
+        private S2FlatKeys flatKeys;
+
         protected Runner(S2Validator<T> config) {
-            this(config, List.of(), List.of());
+            this(config, List.of(), List.of(), new S2FlatKeys());
         }
 
-        protected Runner(S2Validator<T> config, List<Object> outerTargets, List<S2Field<?>> outerFields) {
+        private Runner(S2Validator<T> config, List<Object> outerTargets, List<S2Field<?>> outerFields, S2FlatKeys flatKeys) {
             this.config = config;
             this.outerTargets = outerTargets != null ? outerTargets : List.of();
             this.outerFields = outerFields != null ? outerFields : List.of();
+            this.flatKeys = flatKeys;
         }
         /** 순환 참조 오류(NESTED·EACH 공통) */
         private S2ValidationError circularReferenceError(String fieldName, String fieldLabel, Locale locale) {
@@ -1095,12 +1100,15 @@ public class S2Validator<T> {
         }
 
         /** path 의 중간 객체들(안쪽부터), owner, rest 순서 */
-        private static List<Object> withParents(String path, Object owner, List<Object> rest) {
+        private List<Object> withParents(String path, Object owner, List<Object> rest) {
             List<Object> chain = prepend(owner, rest);
             for (int dot = path.indexOf('.'); dot >= 0; dot = path.indexOf('.', dot + 1)) {
+                if (path.lastIndexOf('[', dot) > path.lastIndexOf(']', dot)) {
+                    continue; // 괄호 안의 점은 Map 의 키에 든 글자다(settings[mail.host])
+                }
                 String parent = path.substring(0, dot);
                 Object value = S2Rule.unwrapOptional(S2Util.getValue(owner, parent));
-                chain.add(0, value != null ? value : S2FlatKeys.find(owner, parent));
+                chain.add(0, value != null ? value : flatKeys.find(owner, parent));
             }
             return chain;
         }
@@ -1113,6 +1121,7 @@ public class S2Validator<T> {
         }
 
         public boolean run(T target, Consumer<S2ValidationError> errorHandler, Locale locale) {
+            flatKeys = new S2FlatKeys();
             return run(target, errorHandler, locale,
                     java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()), 0);
         }
@@ -1176,7 +1185,7 @@ public class S2Validator<T> {
                         if (processedGroups.add(prefix)) {
                             valid = processWildcardGroup(prefix, target, pass);
                         }
-                    } else if (field.shouldValidate(target, -1, outerTargets)) {
+                    } else if (field.shouldValidate(target, -1, outerTargets, flatKeys)) {
                         valid = validateField(field, declaredName, declaredName, target, outerTargets, target, pass);
                     }
                     if (!valid) {
@@ -1226,7 +1235,7 @@ public class S2Validator<T> {
             if (collection == null) {
                 S2PropertyCheck.warnIfMissing(target, collectionPrefix);
             }
-            Object flattened = S2Util.isEmpty(collection) ? S2FlatKeys.find(target, collectionPrefix) : null;
+            Object flattened = S2Util.isEmpty(collection) ? flatKeys.find(target, collectionPrefix) : null;
             for (Row row : rowsOf(flattened != null ? flattened : collection)) {
                 // 펼친 키에서 모은 행은 번호가 건너뛸 수 있다
                 index = flattened != null ? S2FlatKeys.rowNumber(row.key(), index + 1) : index + 1;
@@ -1239,7 +1248,7 @@ public class S2Validator<T> {
                 for (var entry : groupFields.entrySet()) {
                     S2Field<T> field = entry.getKey();
                     String suffix = entry.getValue();
-                    if (!field.shouldValidateRow(collectionPrefix, index, item, target, outerTargets)) {
+                    if (!field.shouldValidateRow(collectionPrefix, index, item, target, outerTargets, flatKeys)) {
                         continue;
                     }
                     if (!validateField(field, pathOf(rowPath, suffix), suffix, item, rowOuter, target, pass)) {
@@ -1274,7 +1283,7 @@ public class S2Validator<T> {
             }
             Object value = !itself && S2Util.isEmpty(rawValue) ? null : rawValue;
             // "items[0].qty" 처럼 펼친 키로만 들어 있는 목록·객체. 있는지·몇 개인지 묻는 규칙과 하위 검증기만 본다
-            Object flattened = rawValue == null ? S2FlatKeys.find(owner, name) : null;
+            Object flattened = rawValue == null ? flatKeys.find(owner, name) : null;
 
             boolean isAllValid = true;
             Locale locale = pass.locale();
@@ -1405,7 +1414,7 @@ public class S2Validator<T> {
                                 new S2ValidationError(pathOf(path, err.fieldName()), err.errorCode(), err.errorArgs(),
                                         err.defaultMessage()),
                                 config.failFastWithException),
-                        pass.locale(), pass.visited(), pass.depth() + 1, subOuter, subFields);
+                        pass.locale(), pass.visited(), pass.depth() + 1, subOuter, subFields, flatKeys);
             } catch (S2RuleExecutionException e) {
                 throw new S2RuleExecutionException(pathOf(path, e.getFieldName()), e.getCause());
             }

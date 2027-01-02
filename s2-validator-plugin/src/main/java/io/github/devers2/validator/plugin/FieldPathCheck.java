@@ -206,10 +206,12 @@ final class FieldPathCheck {
     /** 이름 뒤에 이어지는 {@code [0]}·{@code []}·{@code [키]}. 그 뒤에 다른 글자가 있으면({@code items[0]name}) 점이 빠진 것이다 */
     private static final Pattern INDEXES = Pattern.compile("(?:\\[[^\\[\\]]*\\])*");
     private static final Pattern INDEX = Pattern.compile("\\[([^\\[\\]]*)\\]");
+    /** 마디를 나누는 점. 괄호 안의 점은 Map 의 키에 든 글자다({@code settings[mail.host]}) */
+    private static final Pattern DOT = Pattern.compile("\\.(?![^\\[\\]]*\\])");
 
     static PathEnd follow(SourceModel model, String path, String targetClass) {
         String currentClass = targetClass;
-        for (String part : path.split("\\.", -1)) {
+        for (String part : DOT.split(path, -1)) {
             int bracket = part.indexOf('[');
             String name = bracket < 0 ? part : part.substring(0, bracket);
             Map<String, SourceModel.FieldRef> fields = model.getFields(currentClass);

@@ -86,7 +86,7 @@
 
 5. **고급 중첩 객체 지원 (Advanced Nested Object Support)**
    - 점 표기법: `user.address.street`, `employee.department.manager.name`
-   - 대괄호 표기법: `items[0].name`, `matrix[1][2]`, `users[0].roles[1]`
+   - 대괄호 표기법: `items[0].name`, `matrix[1][2]`, `users[0].roles[1]`, `Map` 의 키 `byCode[A1].qty`
    - 혼합 표기법: `company.departments[0].employees[1].salary`
    - Optional, List, Array 자동 순회 지원
    - 즉시 검증과 지연 검증 모두 지원

@@ -536,24 +536,18 @@ export const S2Validator = {
         ]
       };
     }
-    const flat = flattenData(data && typeof data === 'object' ? data : {});
+    const flat = flattenData(data && typeof data === 'object' ? data : {}, bracketedKeys(rules));
     // Objects and rows that exist, including those only implied by flat keys such as 'items[0].qty' | 존재하는 객체·행 ('items[0].qty' 같은 펼친 키로만 드러나는 것 포함)
     // → 그 바로 안의 이름들
-    const existing = new Map();
-    Object.keys(flat).forEach((key) => {
-      for (let child = key, p = parentPath(key); p; child = p, p = parentPath(p)) {
-        if (!existing.has(p)) existing.set(p, new Set());
-        existing.get(p).add(child);
-      }
-    });
-    const errors = collectErrors(rules, flat, (name, owner) => {
+    const existing = indexParts(Object.keys(flat));
+    const readField = (name, owner) => {
       // Like the server: a missing field is empty, but nothing under a missing (or null) object or row is validated | 서버처럼 없는 필드는 빈 값이지만, 없거나 null 인 객체·행 아래는 검증하지 않음
       if (owner && (flat[owner] === null || (flat[owner] === undefined && !existing.has(owner)))) {
         return { present: false };
       }
       return { present: true, value: Object.prototype.hasOwnProperty.call(flat, name) ? flat[name] : null, parts: existing.get(name) };
-    });
-    return { ...errors };
+    };
+    return { ...collectErrors(rules, flat, readField, () => existing) };
   },
 
   /**
@@ -1023,7 +1017,7 @@ const recheckShownErrors = (form, edited) => {
   if (shown.length === 0 || !edited) return;
   const { rulesSource, submitter, additionalData, editedFields } = lastRuns.get(form) || {};
   const rules = readRules(form, rulesSource);
-  if (!rules || !(refersTo(rules, lastSegment(edited)) || shown.some((name) => edited.startsWith(`${name}[`)))) return;
+  if (!rules || !(refersTo(rules, new Set(segmentsOf(edited))) || shown.some((name) => edited.startsWith(`${name}[`)))) return;
   const errors = judgeForm(form, rules, submitter, additionalData, null, editedFields);
   shown.forEach((name) => {
     if (errors[name]) return;
@@ -1032,18 +1026,19 @@ const recheckShownErrors = (form, edited) => {
   });
 };
 
-// 경로의 마지막 이름: items[0].start → start, tags[0] → tags
-const lastSegment = (path) => String(path).replace(/\[\d*\]/g, '').replace(/^.*\./, '');
+// 경로의 이름들: items[0].start → [items, start], settings[mail.host] → [settings]
+const segmentsOf = (path) => String(path).replace(/\[[^[\]]*\]/g, '').split('.');
+const lastSegment = (path) => segmentsOf(path).pop();
 const FIELD_COMPARISONS = new Set(['EQUALS_FIELD', 'DATE_AFTER', 'DATE_BEFORE']);
 
-/** 이 이름의 필드를 보는 조건이나 비교 규칙이 있는지(행·중첩 객체 안의 필드는 마지막 이름으로 본다) */
-const refersTo = (rules, name) =>
+/** 이 이름들의 필드를 보는 조건이나 비교 규칙이 있는지(행·중첩 객체 안의 필드는 마지막 이름으로 본다) */
+const refersTo = (rules, names) =>
   rules.some(
     (rule) =>
-      (rule.conditions || []).some((group) => group.some((cond) => lastSegment(cond.field) === name)) ||
+      (rule.conditions || []).some((group) => group.some((cond) => names.has(lastSegment(cond.field)))) ||
       (rule.rules || []).some(
         (check) =>
-          (FIELD_COMPARISONS.has(check.type) && lastSegment(check.value) === name) || refersTo(check.nestedRules || [], name)
+          (FIELD_COMPARISONS.has(check.type) && names.has(lastSegment(check.value))) || refersTo(check.nestedRules || [], names)
       )
   );
 
@@ -1217,15 +1212,18 @@ const unreadableMessage = (el) => {
 const judgeForm = (form, rules, submitter, additionalData, onlyField = null, editedFields = new Set()) => {
   const formData = getFormData(form, submitter); // 전송되는 필드 값 맵 (cross-field용)
   const unreadable = unreadableInputs(form, submitter);
+  const added = [];
   if (additionalData && typeof additionalData === 'object') {
     // 중첩 데이터({ items: [{ qty: 1 }] })의 행도 check() 처럼 판정한다
-    Object.entries(flattenData(additionalData)).forEach(([name, value]) => {
+    Object.entries(flattenData(additionalData, bracketedKeys(rules))).forEach(([name, value]) => {
       if (isWithin(name, editedFields)) return;
       formData[name] = value;
       unreadable.delete(name);
+      added.push(name);
     });
   }
-  const errors = collectErrors(rules, formData, formFieldReader(formData, unreadable), onlyField);
+  const readParts = () => indexParts(sentNames(form, submitter).concat(added));
+  const errors = collectErrors(rules, formData, formFieldReader(formData, unreadable), readParts, onlyField);
   // 규칙이 없거나 조건이 맞지 않아 판정하지 않은 칸도 알린다. 그중 보이지 않는 칸은 사용자가 고칠 수 없으므로 그냥 둔다
   unreadable.forEach((el, name) => {
     if (!errors[name] && (onlyField === null || name === onlyField) && !isNotRendered(el)) errors[name] = [unreadableMessage(el)];
@@ -1255,8 +1253,35 @@ const isPlainObject = (value) => {
  * @returns {string} Parent path, or '' for a top-level field | 부모 경로, 최상위 필드면 ''
  */
 const parentPath = (name) => {
-  const cut = Math.max(name.lastIndexOf('.'), name.lastIndexOf('['));
+  // 괄호 안의 점은 Map 의 키에 든 글자다(settings[mail.host])
+  const open = name.endsWith(']') ? name.lastIndexOf('[') : -1;
+  const cut = open > 0 ? open : Math.max(name.lastIndexOf('.'), name.lastIndexOf('['));
   return cut > 0 ? name.substring(0, cut) : '';
+};
+
+/**
+ * Indexes the lists and objects implied by field names: <code>items[0].qty</code> → <code>items</code>:
+ * <code>items[0]</code>, <code>items[0]</code>: <code>items[0].qty</code>.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 필드 이름들에서 드러나는 목록·객체를 그 바로 안의 이름들과 함께 모읍니다.
+ *
+ * @function indexParts
+ * @param {string[]} names - Field names | 필드 이름들
+ * @returns {Map<string, Set<string>>} Path of a list or object → the names right inside it | 목록·객체의 경로 → 그 바로 안의 이름들
+ */
+const indexParts = (names) => {
+  const parts = new Map();
+  names.forEach((name) => {
+    for (let child = name, path = parentPath(name); path; child = path, path = parentPath(path)) {
+      const children = parts.get(path);
+      if (children && children.has(child)) break; // 바깥 경로들도 이미 들었다
+      if (children) children.add(child);
+      else parts.set(path, new Set([child]));
+    }
+  });
+  return parts;
 };
 
 /** 경로 자신이나 그것을 담은 목록·객체가 names 에 있는지: tags[0] 은 tags 안에 있다 */
@@ -1266,30 +1291,61 @@ const isWithin = (path, names) => {
 };
 
 /**
+ * Collects the keys that the rules write in brackets (<code>byCode[A1].qty</code>, <code>settings['mail.host']</code>),
+ * without quotes as the server reads them, with the way each is written.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 규칙에 괄호로 적은 키를 적힌 모양과 함께 모읍니다(따옴표는 서버가 읽을 때처럼 뗌).
+ *
+ * @function bracketedKeys
+ * @param {Array} rules - Field rules | 필드 규칙
+ * @param {Map} [keys] - Output map | 결과 맵
+ * @returns {Map<string, Set<string>>} Key → brackets as written | 키 → 적힌 괄호들(<code>mail.host</code> → <code>['mail.host']</code>)
+ */
+const bracketedKeys = (rules, keys = new Map()) => {
+  const collect = (path) =>
+    (String(path).match(/\[[^[\]]+\]/g) || []).forEach((bracket) => {
+      const key = bracket.slice(1, -1).replace(/^(['"])(.*)\1$/, '$2');
+      if (!keys.has(key)) keys.set(key, new Set());
+      keys.get(key).add(bracket);
+    });
+  rules.forEach((rule) => {
+    collect(rule.name);
+    (rule.conditions || []).forEach((group) => group.forEach((cond) => collect(cond.field)));
+    (rule.rules || []).forEach((check) => {
+      if (FIELD_COMPARISONS.has(check.type)) collect(check.value);
+      bracketedKeys(check.nestedRules || [], keys);
+    });
+  });
+  return keys;
+};
+
+/**
  * Flattens nested data into form-style paths: <code>{ a: { b: 1 }, items: [{ qty: 2 }], tags: ['x'] }</code> →
  * <code>{ a, 'a.b': 1, items, 'items[0]', 'items[0].qty': 2, tags, 'tags[0]': 'x' }</code>. Arrays of objects are
  * rows (null rows are skipped, like the server); arrays of other values stay a value (a checkbox group) and are also
  * indexed for <code>tags[]</code> rules. Flat keys pass through. Only plain objects are expanded; convert class instances
- * to plain data first.
+ * to plain data first. A key that the rules write in brackets is also put under that name (<code>byCode[A1].qty</code>).
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
  * 중첩 데이터를 폼 방식 경로로 펼칩니다. 객체 배열은 행이며(null 행은 서버처럼 건너뜀), 그 밖의 배열은 값(체크박스 그룹)으로 두면서
  * <code>tags[]</code> 규칙을 위해 요소별로도 펼칩니다. 이미 펼친 키는 그대로 둡니다. 일반 객체만 펼치므로 클래스 인스턴스는 먼저 일반
- * 데이터로 바꿔 넘기십시오.
+ * 데이터로 바꿔 넘기십시오. 규칙이 괄호로 적은 키는 그 이름(<code>byCode[A1].qty</code>)으로도 둡니다.
  *
  * @function flattenData
  * @param {Object} data - Data | 데이터
+ * @param {Map} keys - Keys written in brackets, from bracketedKeys | bracketedKeys 가 모은 괄호로 적은 키
  * @param {string} [prefix] - Path prefix | 경로 접두사
  * @param {Object} [out] - Output map | 결과 맵
  * @returns {Object} Flat map, without a prototype (see collectErrors) | 펼친 맵(프로토타입 없음, collectErrors 참고)
  */
-const flattenData = (data, prefix = '', out = Object.create(null)) => {
-  Object.entries(data).forEach(([key, value]) => {
-    const path = prefix ? `${prefix}.${key}` : key;
+const flattenData = (data, keys, prefix = '', out = Object.create(null)) => {
+  const put = (path, value) => {
     out[path] = value;
     if (isPlainObject(value)) {
-      flattenData(value, path, out);
+      flattenData(value, keys, path, out);
     } else if (
       Array.isArray(value) &&
       value.some(isPlainObject) &&
@@ -1298,7 +1354,7 @@ const flattenData = (data, prefix = '', out = Object.create(null)) => {
       value.forEach((item, i) => {
         if (isPlainObject(item)) {
           out[`${path}[${i}]`] = item;
-          flattenData(item, `${path}[${i}]`, out);
+          flattenData(item, keys, `${path}[${i}]`, out);
         }
       });
     } else if (Array.isArray(value)) {
@@ -1307,6 +1363,10 @@ const flattenData = (data, prefix = '', out = Object.create(null)) => {
         if (item !== null && item !== undefined) out[`${path}[${i}]`] = item;
       });
     }
+  };
+  Object.entries(data).forEach(([key, value]) => {
+    put(prefix ? `${prefix}.${key}` : key, value);
+    if (keys.has(key)) keys.get(key).forEach((bracket) => put(prefix + bracket, value));
   });
   return out;
 };
@@ -1365,14 +1425,29 @@ const PRESENCE_OR_SIZE_RULES = new Set(['REQUIRED', 'MIN_SIZE', 'MAX_SIZE']);
  *   | (이름, 소유 객체 경로) → {present, value}, 없는 필드는 건너뜀.
  *   소유 객체는 지금 규칙을 판정하는 중첩 객체·행(맨 위는 ''). {@code unreadable} 은 브라우저가 값으로 읽지 못한 입력칸의 문구,
  *   {@code parts} 는 펼친 키로만 있는 목록·객체 안의 이름들
+ * @param {Function} readParts - () → lists and objects that exist only through the names inside them, from indexParts; for
+ *   conditions on the list or object itself | () → 안쪽 이름으로만 있는 목록·객체(indexParts). 목록·객체 자체에 건 조건이 본다
  * @param {string} [onlyField] - Judge only this field, skipping rules that cannot lead to it (live validation) |
  *   이 필드만 판정하고 이 필드로 이어지지 않는 규칙은 건너뜀(실시간 검증)
  * @returns {Object} Error object {fieldName: [messages]}, without a prototype | 에러 객체(프로토타입 없음)
  */
-const collectErrors = (rules, formData, readField, onlyField = null) => {
+const collectErrors = (rules, formData, readField, readParts, onlyField = null) => {
   // 일반 객체에는 constructor·toString 이 이미 있어, 이름이 같은 필드에 오류나 값이 있는 것으로 읽힌다
   const errors = Object.create(null);
   let rowsByPath = null; // 목록 규칙이 있을 때만 만든다
+  let parts = null; // 값이 빈 조건이 있을 때만 만든다
+  const valuesByPath = new Map();
+
+  // 목록 자체에 건 조건이 볼 값들. 속성이 있는 행이나 객체는 어떤 값과도 같지 않은 것({})으로 둔다(서버 S2FlatKeys.valueOf 와 같음)
+  const valuesInside = (path) => {
+    if (!parts) parts = readParts();
+    if (!parts.has(path)) return null;
+    if (!valuesByPath.has(path)) {
+      const valueOf = (name) => (/\[\d+\]$/.test(name) && !parts.has(name) ? normalizeConditionValue(formData[name] ?? '') : {});
+      valuesByPath.set(path, Array.from(parts.get(path), valueOf).flat()); // 체크박스의 값은 배열이다
+    }
+    return valuesByPath.get(path);
+  };
   const isTarget = (path) => onlyField === null || path === onlyField;
   const leadsToTarget = (path) => onlyField === null || onlyField.startsWith(path);
 
@@ -1450,7 +1525,7 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
         if (!leadsToTarget(`${collectionPrefix}[${idx}]`)) return;
         groupRules.forEach((rule) => {
           // 조건 체크 (조건 필드명에 '[]'가 있으면 현재 아이템 인덱스로 치환하여 평가)
-          if (!isConditionSatisfied(rule, formData, prefix, idx)) return;
+          if (!isConditionSatisfied(rule, formData, prefix, idx, valuesInside)) return;
 
           const fullPath = prefix + rule.name;
           // "products[].name" -> ".name" 추출 → 실제 필드명: products[0].name
@@ -1480,7 +1555,7 @@ const collectErrors = (rules, formData, readField, onlyField = null) => {
       if (!leadsToTarget(fullPath)) return;
 
       // 1. 조건부 검증 로직 가동
-      if (!isConditionSatisfied(rule, formData, prefix)) return;
+      if (!isConditionSatisfied(rule, formData, prefix, null, valuesInside)) return;
 
       // 2. 규칙 판정
       judgeField(rule.rules, fullPath, prefix.replace(/\.$/, ''));
@@ -1680,6 +1755,36 @@ const isSubmitted = (el, submitter) => {
 };
 
 /**
+ * Returns the names the browser would submit. Unlike getFormData it leaves out a checkbox, radio or select with nothing
+ * chosen, whose name is not sent either, and adds the field behind a Spring marker (<code>_items[0].picked</code>,
+ * <code>!items[0].picked</code>), which the server binds even then.
+ * <p>
+ * <b>[한국어 설명]</b>
+ * </p>
+ * 브라우저가 전송할 이름들을 반환합니다. getFormData 와 달리, 고른 것이 없어 이름도 전송되지 않는 체크박스·라디오·선택 목록은 빼고, 그래도 서버가
+ * 바인딩하는 Spring 표시자의 필드는 넣습니다.
+ *
+ * @function sentNames
+ * @param {HTMLFormElement} form - Form element | 폼 요소
+ * @param {HTMLElement} [submitter] - The clicked submit button | 누른 제출 버튼
+ * @returns {string[]} Field names | 필드 이름들
+ */
+const sentNames = (form, submitter) => {
+  const isChosen = (el) => {
+    const type = typeOf(el);
+    if (type === 'checkbox' || type === 'radio') return el.checked;
+    return !type.startsWith('select-') || !el.options || Array.from(el.options).some(isSelectable);
+  };
+  const names = [];
+  controlsOf(form).forEach((el) => {
+    if (!el.name || !isSubmitted(el, submitter) || !isChosen(el)) return;
+    names.push(el.name);
+    if (/^[_!]/.test(el.name)) names.push(el.name.slice(1));
+  });
+  return names;
+};
+
+/**
  * Determines whether the conditions set in the rule are satisfied by comparing with current form data.
  * <p>
  * Each condition compares with its operator ({@code op}, default EQ; see evaluateCondition). For array data
@@ -1707,9 +1812,11 @@ const isSubmitted = (el, submitter) => {
  *   "items[3].type") instead of being looked up as a literal, always-undefined key. | 현재
  *   와일드카드 아이템의 인덱스. 지정되면 조건의 필드명에 포함된 "[]"(예: "items[].type")를 해당
  *   아이템 기준으로 치환하여(예: "items[3].type") 조회합니다.
+ * @param {Function} [valuesInside] - path → the values of a list or object that has no value under its own name, only names
+ *   inside it (<code>items[0].qty</code>); null if there are none | 경로 → 그 이름의 값 없이 안쪽 이름만 있는 목록·객체의 값들. 없으면 null
  * @returns {boolean} True if conditions are satisfied or no conditions exist, false otherwise | 조건을 만족하거나 조건이 없으면 true, 만족하지 않으면 false
  */
-const isConditionSatisfied = (rule, formData, prefix = '', wildcardIndex = null) => {
+const isConditionSatisfied = (rule, formData, prefix = '', wildcardIndex = null, valuesInside = () => null) => {
   // 조건이 없으면 항상 검증 수행
   if (!rule.conditions || rule.conditions.length === 0) return true;
 
@@ -1745,7 +1852,9 @@ const isConditionSatisfied = (rule, formData, prefix = '', wildcardIndex = null)
           actual = 'false';
           break;
         }
-        if (!scope) break;
+        // 폼에는 목록(items)이라는 이름의 칸이 없고 행의 칸(items[0].qty)만 있다
+        actual = valuesInside(scope + condField);
+        if (actual || !scope) break;
         scope = isRow ? prefix : parentPrefix(scope);
         isRow = false;
       }
@@ -2041,7 +2150,7 @@ const lookupTargetFieldValue = (targetKey, formData, prefix = '', currentFieldNa
   let itemPrefix = '';
   let currentIndex = null;
   if (currentFieldName) {
-    const match = currentFieldName.match(/^(.*\[(\d+)\])(?:\.|$)/);
+    const match = currentFieldName.match(/^(.*\[([^[\]]+)\])(?:\.|$)/);
     if (match) {
       itemPrefix = match[1] + '.';
       currentIndex = match[2];
@@ -2088,7 +2197,7 @@ const lookupTargetFieldValue = (targetKey, formData, prefix = '', currentFieldNa
   let row = itemPrefix;
   while (row.length > prefix.length && row.startsWith(prefix)) {
     addScope(row);
-    const outer = /^(.*\[\d+\]\.)./.exec(row);
+    const outer = /^(.*\[[^[\]]+\]\.)./.exec(row);
     row = outer ? outer[1] : '';
   }
   // 자기 객체에서 바깥으로: "items[0].period." → "items[0]." → …
