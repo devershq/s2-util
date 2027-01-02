@@ -100,7 +100,8 @@ import io.github.devers2.s2util.core.S2Cache;
  * POJO with its no-arg constructor, or else an immutable value object through its constructor by parameter name
  * (requires compiling with {@code -parameters}). A collection interface becomes {@code ArrayList} ({@code List},
  * {@code Collection}), {@code LinkedHashSet} ({@code Set}), {@code TreeSet} ({@code SortedSet}) or {@code ArrayDeque}
- * ({@code Queue}, {@code Deque}; a {@code null} element fails). Type variables are resolved from the superclass, field
+ * ({@code Queue}, {@code Deque}; a {@code null} element fails). A {@code final} collection or map field keeps the one the
+ * object created, emptied and filled. Type variables are resolved from the superclass, field
  * or record component that binds them ({@code class UserPage extends Page<User>}); a value whose type variable is not
  * bound fails. Unknown JSON properties are ignored when mapping.</li>
  * <li><b>Proxies:</b> Hibernate and Spring AOP proxies are written from their real object (a lazy entity is initialized,
@@ -134,7 +135,7 @@ import io.github.devers2.s2util.core.S2Cache;
  * DTO 나 {@code Map} 으로 넘기십시오. 매핑할 때 POJO 는 인자 없는 생성자로, 없으면 불변 VO 로 보고 생성자
  * 파라미터 이름으로 만듭니다({@code -parameters} 컴파일 필요). 컬렉션 인터페이스는 {@code ArrayList}({@code List}, {@code Collection}),
  * {@code LinkedHashSet}({@code Set}), {@code TreeSet}({@code SortedSet}), {@code ArrayDeque}({@code Queue}, {@code Deque}. {@code null}
- * 요소는 실패)로 만듭니다. 타입 변수는 이를 묶은 상위 클래스·필드·record 컴포넌트({@code class UserPage extends Page<User>})로 풀고,
+ * 요소는 실패)로 만듭니다. {@code final} 컬렉션·Map 필드는 객체가 처음 만든 것을 비우고 채웁니다. 타입 변수는 이를 묶은 상위 클래스·필드·record 컴포넌트({@code class UserPage extends Page<User>})로 풀고,
  * 묶이지 않은 타입 변수에 값이 오면 실패합니다. 매핑할 때 모르는 JSON 속성은 무시합니다.</li>
  * <li><b>프록시:</b> Hibernate·Spring AOP 프록시는 실제 객체로 씁니다(지연 로딩 엔티티는 초기화되므로 세션이 열려 있어야 함). Hibernate
  * 바이트코드 강화로 추가된 필드는 제외합니다. 그 밖의 프록시, 람다, 숨은 클래스는 빈 프록시 필드로 쓰지 않고 예외를 던집니다.</li>
@@ -1670,13 +1671,43 @@ public final class S2JsonUtil {
                 path.push(field.getName());
                 Object value = convert(node.get(field.getName()), resolve(field.getGenericType(), bindings), depth + 1);
                 try {
-                    field.set(instance, value);
+                    if (!fillFinal(instance, field, value)) {
+                        field.set(instance, value);
+                    }
                 } catch (ReflectiveOperationException | RuntimeException e) {
                     throw new S2JsonException("Cannot set field " + field.getName() + " at " + pathOf(path), e);
                 }
                 path.pop();
             }
             return instance;
+        }
+
+        /**
+         * {@code final} 컬렉션·Map 필드({@code private final List<Item> items = new ArrayList<>()})는 바꿔 끼우지 않고 객체가 이미 가진
+         * 것을 비운 뒤 채운다. {@code final} 필드를 리플렉션으로 바꾸면 JDK 26 이 경고하고 뒤 버전은 막기 때문이다(JEP 500).
+         *
+         * @return 채웠으면 true. {@code final} 이 아니거나, 가진 컬렉션이 없거나, 바꿀 수 없는 컬렉션({@code List.of()})이면 false
+         */
+        @SuppressWarnings("unchecked")
+        private static boolean fillFinal(Object instance, Field field, Object value) throws IllegalAccessException {
+            if (!Modifier.isFinal(field.getModifiers())) {
+                return false;
+            }
+            Object own = field.get(instance);
+            try {
+                if (own instanceof Collection<?> collection && value instanceof Collection<?> values) {
+                    collection.clear();
+                    ((Collection<Object>) collection).addAll(values);
+                } else if (own instanceof Map<?, ?> map && value instanceof Map<?, ?> values) {
+                    map.clear();
+                    ((Map<Object, Object>) map).putAll(values);
+                } else {
+                    return false;
+                }
+                return true;
+            } catch (RuntimeException e) {
+                return false;
+            }
         }
 
         /**

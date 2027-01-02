@@ -72,6 +72,7 @@
   - 목록을 상속한 객체(`class Page extends ArrayList`)에 더한 필드를 읽지 못하고 깊은 복사에서 잃던 문제. `S2Util.getValue` 도 같습니다.
   - 인터페이스로 만든 프록시(Spring Data 프로젝션)를 `Map` 으로 복사하면 키가 `h` 하나뿐이던 문제.
   - 자식 목록을 가진 트리가 50단계를 넘으면 깊은 복사가 실패하던 문제. 깊이 제한을 100에서 500으로 늘려 약 250단계까지 됩니다.
+- `S2JsonUtil.fromJson` 이 `final` 목록·`Map` 필드(`private final List<Item> items = new ArrayList<>()`)를 새것으로 바꿔 끼워, JDK 26 에서 경고가 나고 `--illegal-final-field-mutation=deny` 로 실행하면 예외가 나던 문제. 이제 객체가 처음 만든 것을 비우고 채우므로 `TreeMap`·`LinkedList` 로 만들었으면 그 타입이 유지됩니다.
 - `S2DateUtil.dateFormat` 이 두 자리 연도로 시작하는 숫자를 네 자리 연도로 읽던 문제(`900105` → `9001-05-01`). 이제 받은 그대로 돌려줍니다.
 - 한국어 조사 `(으)로부터`·`(이)라고` 를 골라 주지 않던 문제.
 - `S2ResourceBundle.setDefaultBasename`·`setValidationBundle` 에 쉼표로 이어 적은 번들(`"messages/app,messages/common"`)을 찾지 못하던 문제.

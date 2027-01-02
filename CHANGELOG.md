@@ -72,6 +72,7 @@ All notable changes to `s2-util` (`s2-core`, `s2-validator`, `s2-jpa`) and `s2-v
   - Fields added to an object that extends a list (`class Page extends ArrayList`) were not read and were lost in a deep copy. The same applies to `S2Util.getValue`.
   - Copying a proxy made from an interface (a Spring Data projection) to a `Map` gave only the key `h`.
   - A deep copy failed for a tree of child lists deeper than 50 levels. The depth limit is now 500 instead of 100, which allows about 250 levels.
+- `S2JsonUtil.fromJson` replaced a `final` collection or `Map` field (`private final List<Item> items = new ArrayList<>()`), which prints a warning on JDK 26 and fails with `--illegal-final-field-mutation=deny`. The one the object created is now emptied and filled, so a `TreeMap` or `LinkedList` keeps its type.
 - `S2DateUtil.dateFormat` read digits that start with a two-digit year as a four-digit year (`900105` → `9001-05-01`). They are now returned as they are.
 - The Korean postpositions `(으)로부터` and `(이)라고` were not chosen automatically.
 - `S2ResourceBundle.setDefaultBasename` and `setValidationBundle` did not find bundles separated by commas (`"messages/app,messages/common"`).

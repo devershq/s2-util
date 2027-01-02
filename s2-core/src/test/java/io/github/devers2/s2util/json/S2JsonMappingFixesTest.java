@@ -9,12 +9,14 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -220,6 +222,30 @@ class S2JsonMappingFixesTest {
         assertEquals("a", list.get(0).owners.get(0).name);
         assertEquals(2, list.get(1).amount);
         assertNull(list.get(1).owners);
+    }
+
+    public static class Cart {
+        private final List<User> items = new LinkedList<>(List.of(new User()));
+        private final Map<String, Integer> counts = new TreeMap<>(Map.of("z", 9));
+        private final List<String> fixed = List.of("처음 값");
+        private final List<String> none = null;
+    }
+
+    /** final 목록·Map 을 바꿔 끼우면 JDK 26 이 경고하고 뒤 버전은 막으므로(JEP 500) 객체가 만든 것을 채운다 */
+    @Test
+    void finalCollectionsKeepTheInstanceTheObjectCreated() {
+        Cart cart = S2JsonUtil.fromJson("{\"items\":[{\"name\":\"a\"}],\"counts\":{\"b\":2,\"a\":1}}", Cart.class);
+        assertInstanceOf(LinkedList.class, cart.items);
+        assertEquals(List.of("a"), cart.items.stream().map(user -> user.name).toList());
+        assertInstanceOf(TreeMap.class, cart.counts);
+        assertEquals("{a=1, b=2}", cart.counts.toString());
+        assertTrue(S2JsonUtil.fromJson("{\"items\":[]}", Cart.class).items.isEmpty());
+
+        // 바꿀 수 없는 목록이거나 가진 목록이 없거나 null 을 받으면 전과 같이 바꿔 넣는다
+        Cart replaced = S2JsonUtil.fromJson("{\"fixed\":[\"b\"],\"none\":[\"c\"],\"items\":null}", Cart.class);
+        assertEquals(List.of("b"), replaced.fixed);
+        assertEquals(List.of("c"), replaced.none);
+        assertNull(replaced.items);
     }
 
     public record Price(BigDecimal amount) {
