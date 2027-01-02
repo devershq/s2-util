@@ -717,16 +717,16 @@ public class S2Field<T> {
      *
      * @param rule            Validation rule | 검증 규칙
      * @param locale          Current user locale | 현재 사용자 로케일
-     * @param outerValidators Outer validators, nearest first | 가까운 순서의 바깥 검증기들
+     * @param outerFields Outer fields whose NESTED/EACH runs this validator, nearest first | 이 검증기를 NESTED/EACH 로 부른 바깥 필드들(가까운 순서)
      * @return Error message | 에러 메시지
      */
-    String getErrorMessage(S2Rule rule, Locale locale, List<S2Validator<?>> outerValidators) {
-        return getErrorMessage(rule.getErrorMessageTemplate(locale), localizedCriterion(rule, locale, outerValidators), locale);
+    String getErrorMessage(S2Rule rule, Locale locale, List<S2Field<?>> outerFields) {
+        return getErrorMessage(rule.getErrorMessageTemplate(locale), localizedCriterion(rule, locale, outerFields), locale);
     }
 
     /** 메시지와 오류 인자에 넣을 기준값 */
-    Object localizedCriterion(S2Rule rule, Locale locale, List<S2Validator<?>> outerValidators) {
-        Object criterion = resolveMessageCriterion(rule, outerValidators);
+    Object localizedCriterion(S2Rule rule, Locale locale, List<S2Field<?>> outerFields) {
+        Object criterion = resolveMessageCriterion(rule, outerFields);
         if (criterion instanceof String targetLabel && isCrossFieldRule(rule)) {
             // 비교 대상 필드의 라벨도 메시지 키 참조면 로케일에 맞게 푼다
             criterion = resolveLabel(targetLabel, locale);
@@ -768,10 +768,10 @@ public class S2Field<T> {
      * (nearest first), matching how the target value is looked up in outer objects.
      *
      * @param rule            The rule | 규칙
-     * @param outerValidators Outer validators, nearest first | 가까운 순서의 바깥 검증기들
+     * @param outerFields Outer fields whose NESTED/EACH runs this validator, nearest first | 이 검증기를 NESTED/EACH 로 부른 바깥 필드들(가까운 순서)
      * @return The criterion for the message | 메시지용 기준값
      */
-    Object resolveMessageCriterion(S2Rule rule, List<S2Validator<?>> outerValidators) {
+    Object resolveMessageCriterion(S2Rule rule, List<S2Field<?>> outerFields) {
         Object criterion = rule.getCheckValue();
         if (criterion == null || validator == null) {
             return criterion;
@@ -795,10 +795,35 @@ public class S2Field<T> {
         for (int i = 0; label == null && i < names.size(); i++) {
             label = findDeclaredLabel(validator, names.get(i));
         }
-        for (int i = 0; label == null && i < outerValidators.size(); i++) {
-            label = findDeclaredLabel(outerValidators.get(i), key);
+        for (int i = 0; label == null && i < outerFields.size(); i++) {
+            label = outerFields.get(i).findLabelFromInside(key, i == 0 && key.equals(String.valueOf(name)));
         }
         return label != null ? label : criterion;
+    }
+
+    /**
+     * 이 필드의 NESTED·EACH 하위 검증기가 {@code key} 로 적은 바깥 필드의 라벨. 값을 찾는 순서(가까운 행·중간 객체부터)대로 선언된 이름을 찾는다.
+     *
+     * @param sameName key 가 하위 필드 자신의 이름인지(가장 가까운 자리는 자기 자신이라 건너뛴다)
+     */
+    private String findLabelFromInside(String key, boolean sameName) {
+        String path = key.contains("[") ? "" : String.valueOf(name);
+        for (boolean nearest = true; !path.isEmpty(); nearest = false) {
+            if (!nearest || !sameName) {
+                for (String parent : List.of(path + "[].", path + ".")) {
+                    String label = findDeclaredLabel(validator, parent + key);
+                    if (label == null) {
+                        // items[0] 에 건 하위 검증기라도 라벨은 items[].start 로 선언할 수 있다
+                        label = findDeclaredLabel(validator, parent.replaceAll("\\[\\d+]", "[]") + key);
+                    }
+                    if (label != null) {
+                        return label;
+                    }
+                }
+            }
+            path = path.substring(0, Math.max(path.lastIndexOf('.'), 0));
+        }
+        return findDeclaredLabel(validator, key);
     }
 
     private static String findDeclaredLabel(S2Validator<?> owner, String fieldName) {

@@ -50,6 +50,7 @@
 - **번호를 적은 필드(`items[0].end`)의 비교 대상을 `start` 로 적으면 서버와 브라우저의 판정이 다르던 문제.** 브라우저는 그 행의 `start` 와, 서버는 최상위의 `start` 와 비교했습니다. 이제 서버도 `items[].end` 처럼 그 행에서 먼저 찾고, 메시지의 라벨과 `checkS2Validators` 의 경고도 같은 순서입니다. `items[].subs[0].end` 와 `items[].start` 를 비교할 때 브라우저가 다른 행의 `start` 를 보던 것도 고쳤습니다.
 - **행의 필드를 이름이 같은 바깥 필드와 비교하는 규칙(`items[].start` 의 비교 대상이 `start`)이 자기 자신과 비교해 늘 통과하던 문제.** `EACH`·`NESTED` 하위 검증기 안의 필드도 같았습니다. 이제 서버·브라우저 모두 바깥의 `start` 와 비교합니다. 바깥의 값이 비어 있으면 다른 비교 대상이 빈 때와 같이 날짜 비교는 통과하고 `EQUALS_FIELD` 는 실패합니다.
 - **점이 든 이름(`order.items`)에 건 하위 검증기가 중간 객체(`order`)의 필드를 서버에서 찾지 못하던 문제.** 비교 대상이나 `when` 조건이 `order` 안의 필드이면 브라우저만 그 필드를 보고, 서버는 규칙을 건너뛰거나 최상위의 같은 이름 필드를 보았습니다.
+- 하위 검증기 안의 비교 문구가, 바깥 필드를 `items[].start`·`order.start` 로 선언했으면 라벨 대신 적은 이름을 보이던 문제(`종료는 start보다 …`). 이제 그 필드의 라벨을 씁니다.
 - `messages.properties` 의 필드별 코드(`valid.err.required.joinForm.email`)에 `{0|은}` 을 쓰면 `th:errors` 화면이 500 오류가 나던 문제.
 - `s2.validator.js`:
   - 이름이 `elements`·`matches`·`dataset` 인 입력칸이 있는 폼에서 검증이 빠지거나 늘 막히던 문제.

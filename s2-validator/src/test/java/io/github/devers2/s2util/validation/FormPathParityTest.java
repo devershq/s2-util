@@ -751,6 +751,36 @@ public class FormPathParityTest {
         }
     }
 
+    /** 이전에는 바깥 필드를 items[].start·order.start 로 선언하면 라벨 대신 적은 이름(start)이 나왔다. */
+    @Test
+    @DisplayName("하위 검증기의 비교 문구는 items[].start·order.start 로 선언한 바깥 필드의 라벨을 쓴다")
+    void subValidatorMessagesUseLabelsOfPathsInTheOuterValidator() {
+        S2Validator<Object> end = sub().field("end", "종료").rule(S2RuleType.DATE_AFTER, "start").build();
+        String row = "{\"start\":\"2026-02-01\",\"end\":\"2026-01-15\",\"period\":{\"end\":\"2026-01-15\"}}";
+        String items = "{\"items\":[" + row + "]}";
+        assertLabel("행 시작", b().field("items[].start", "행 시작").rule(S2RuleType.DATE).field("items", "품목").rule(S2RuleType.EACH, end).build(), items);
+        for (String name : List.of("items[].period", "items[0].period")) {
+            assertLabel("행 시작", b().field("items[].start", "행 시작").rule(S2RuleType.DATE).field(name, "기간").rule(S2RuleType.NESTED, end).build(), items);
+        }
+        String order = "{\"order\":{\"start\":\"2026-02-01\",\"items\":[{\"end\":\"2026-01-15\"}]}}";
+        assertLabel("주문 시작", b().field("order.start", "주문 시작").rule(S2RuleType.DATE).field("order.items", "품목").rule(S2RuleType.EACH, end).build(), order);
+        // 두 단계 안에서도: orders[] 의 items[] → 바깥 검증기의 orders[].start
+        S2Validator<Object> middle = sub().field("items", "품목").rule(S2RuleType.EACH, end).build();
+        assertLabel("주문 시작", b().field("orders[].start", "주문 시작").rule(S2RuleType.DATE).field("orders", "주문").rule(S2RuleType.EACH, middle).build(),
+                "{\"orders\":[{\"start\":\"2026-02-01\",\"items\":[{\"end\":\"2026-01-15\"}]}]}");
+        // 이름이 같으면 행 자신이 아니라 바깥 필드의 라벨이다
+        S2Validator<Object> start = sub().field("start", "행 시작").rule(S2RuleType.DATE_AFTER, "start").build();
+        assertLabel("전체 시작", b().field("start", "전체 시작").rule(S2RuleType.DATE).field("items[].start", "품목 시작").rule(S2RuleType.DATE)
+                .field("items", "품목").rule(S2RuleType.EACH, start).build(), "{\"start\":\"2026-03-01\",\"items\":[{\"start\":\"2026-02-01\"}]}");
+    }
+
+    private static void assertLabel(String label, S2Validator<Map<String, Object>> validator, String data) {
+        String message = validator.validateAll(io.github.devers2.s2util.json.S2JsonUtil.parseObject(data), Locale.KOREAN)
+                .getErrors().get(0).defaultMessage();
+        Assertions.assertTrue(message.contains(label), message);
+        Assertions.assertTrue(validator.getRulesJson(Locale.KOREAN).contains(message), message);
+    }
+
     /** 이전에는 이름 앞부분에 번호로 적은 행(items[0])을 서버가 건너뛰고, items[].start 를 안쪽 행의 start 로 읽었다. */
     @Test
     @DisplayName("번호를 적은 행 안의 와일드카드(items[0].subs[].end)도 안쪽 행부터 바깥 행으로 찾는다")

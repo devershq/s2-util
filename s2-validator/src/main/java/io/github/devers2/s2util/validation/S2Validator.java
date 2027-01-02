@@ -1026,12 +1026,12 @@ public class S2Validator<T> {
      * @param visited      Visited objects (circular reference guard) | 방문한 객체 (순환 참조 방지)
      * @param depth        Current nesting depth | 현재 중첩 깊이
      * @param outerTargets    Outer objects, nearest first | 가까운 순서의 바깥 객체들
-     * @param outerValidators Validators of the outer objects, same order | 바깥 객체들의 검증기, 같은 순서
+     * @param outerFields  Outer fields whose NESTED/EACH runs this validator, nearest first | 이 검증기를 NESTED/EACH 로 부른 바깥 필드들, 가까운 순서
      * @return {@code true} if valid | 유효하면 true
      */
     protected boolean run(T target, Consumer<S2ValidationError> errorHandler, Locale locale,
-            java.util.Set<Object> visited, int depth, List<Object> outerTargets, List<S2Validator<?>> outerValidators) {
-        return new Runner<>(this, outerTargets, outerValidators).run(target, errorHandler, locale, visited, depth);
+            java.util.Set<Object> visited, int depth, List<Object> outerTargets, List<S2Field<?>> outerFields) {
+        return new Runner<>(this, outerTargets, outerFields).run(target, errorHandler, locale, visited, depth);
     }
 
     // =========================================================================
@@ -1054,17 +1054,17 @@ public class S2Validator<T> {
         /** Outer objects of the current target, nearest first (empty at the top level) | 현재 대상의 바깥 객체들, 가까운 순서 (최상위에서는 비어 있음) */
         private final List<Object> outerTargets;
 
-        /** Validators of {@link #outerTargets}, same order (used for target labels) | {@link #outerTargets}의 검증기들, 같은 순서 (대상 라벨용) */
-        private final List<S2Validator<?>> outerValidators;
+        /** Outer fields whose NESTED/EACH runs this validator, nearest first (used for target labels) | 이 검증기를 NESTED/EACH 로 부른 바깥 필드들, 가까운 순서 (대상 라벨용) */
+        private final List<S2Field<?>> outerFields;
 
         protected Runner(S2Validator<T> config) {
             this(config, List.of(), List.of());
         }
 
-        protected Runner(S2Validator<T> config, List<Object> outerTargets, List<S2Validator<?>> outerValidators) {
+        protected Runner(S2Validator<T> config, List<Object> outerTargets, List<S2Field<?>> outerFields) {
             this.config = config;
             this.outerTargets = outerTargets != null ? outerTargets : List.of();
-            this.outerValidators = outerValidators != null ? outerValidators : List.of();
+            this.outerFields = outerFields != null ? outerFields : List.of();
         }
         /** 순환 참조 오류(NESTED·EACH 공통) */
         private S2ValidationError circularReferenceError(String fieldName, String fieldLabel, Locale locale) {
@@ -1072,24 +1072,6 @@ public class S2Validator<T> {
                     systemMessage(CIRCULAR_REFERENCE_KEY, "{0}에서 순환 참조가 감지되었습니다.",
                             "Circular reference detected at {0}.", locale, fieldLabel));
         }
-
-        /**
-         * Returns {@link #config} followed by {@link #outerValidators} (the validator chain seen from one level deeper).
-         *
-         * @return The new chain | 새 체인
-         */
-        private List<S2Validator<?>> withOuterValidator() {
-            if (innerValidators == null) {
-                List<S2Validator<?>> chain = new ArrayList<>(outerValidators.size() + 1);
-                chain.add(config);
-                chain.addAll(outerValidators);
-                innerValidators = chain;
-            }
-            return innerValidators;
-        }
-
-        /** {@link #withOuterValidator()} 의 결과 — 목록의 행마다 다시 만들지 않는다 */
-        private List<S2Validator<?>> innerValidators;
 
         /**
          * Returns {@code first} followed by {@link #outerTargets} (the context chain seen from one level deeper).
@@ -1123,8 +1105,8 @@ public class S2Validator<T> {
             return chain;
         }
 
-        private static List<Object> prepend(Object first, List<Object> rest) {
-            List<Object> chain = new ArrayList<>(rest.size() + 1);
+        private static <E> List<E> prepend(E first, List<E> rest) {
+            List<E> chain = new ArrayList<>(rest.size() + 1);
             chain.add(first);
             chain.addAll(rest);
             return chain;
@@ -1323,11 +1305,11 @@ public class S2Validator<T> {
                 } else if (!rule.isValidIn(flattened != null && rule.judgesPresenceOrSize() ? flattened : rawValue, owner, ownerOuter)) {
                     isAllValid = false;
                     report(pass, () -> {
-                        Object criterion = field.localizedCriterion(rule, locale, outerValidators);
+                        Object criterion = field.localizedCriterion(rule, locale, outerFields);
                         String label = field.getLabel(locale);
                         var args = S2Util.isNotEmpty(criterion) ? new Object[] { label, criterion } : new Object[] { label };
                         return new S2ValidationError(path, rule.getErrorMessageKey(), args,
-                                field.getErrorMessage(rule, locale, outerValidators));
+                                field.getErrorMessage(rule, locale, outerFields));
                     });
                 }
             }
@@ -1360,6 +1342,7 @@ public class S2Validator<T> {
          */
         private boolean runSubValidator(S2Rule rule, S2Validator<Object> subObj, Object declaredValue, String path,
                 S2Field<T> field, List<Object> subOuter, Pass pass) {
+            List<S2Field<?>> subFields = prepend(field, outerFields);
             Object value = S2Rule.unwrapOptional(declaredValue);
             if (value == null) {
                 return true;
@@ -1386,7 +1369,7 @@ public class S2Validator<T> {
             }
 
             if (rule.getRuleType() == S2RuleType.NESTED) {
-                return runAt(path, subObj, value, subOuter, pass);
+                return runAt(path, subObj, value, subOuter, subFields, pass);
             }
 
             // EACH
@@ -1406,13 +1389,14 @@ public class S2Validator<T> {
                         return false;
                     continue;
                 }
-                valid &= runAt(itemPath, subObj, item, subOuter, pass);
+                valid &= runAt(itemPath, subObj, item, subOuter, subFields, pass);
             }
             return valid;
         }
 
         /** 하위 검증기를 객체 하나에 실행한다. 하위의 오류와 커스텀 규칙 예외의 필드 이름 앞에 {@code path} 를 붙인다 */
-        private boolean runAt(String path, S2Validator<Object> subObj, Object value, List<Object> subOuter, Pass pass) {
+        private boolean runAt(String path, S2Validator<Object> subObj, Object value, List<Object> subOuter,
+                List<S2Field<?>> subFields, Pass pass) {
             try {
                 return subObj.run(
                         value,
@@ -1421,7 +1405,7 @@ public class S2Validator<T> {
                                 new S2ValidationError(pathOf(path, err.fieldName()), err.errorCode(), err.errorArgs(),
                                         err.defaultMessage()),
                                 config.failFastWithException),
-                        pass.locale(), pass.visited(), pass.depth() + 1, subOuter, withOuterValidator());
+                        pass.locale(), pass.visited(), pass.depth() + 1, subOuter, subFields);
             } catch (S2RuleExecutionException e) {
                 throw new S2RuleExecutionException(pathOf(path, e.getFieldName()), e.getCause());
             }

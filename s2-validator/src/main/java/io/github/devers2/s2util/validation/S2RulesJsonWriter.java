@@ -103,10 +103,10 @@ final class S2RulesJsonWriter {
      *
      * @param validator       The validator instance to export | 내보낼 검증기 인스턴스
      * @param locale          The locale for error message resolution | 에러 메시지 해석용 로케일
-     * @param outerValidators The validators around this one, nearest first | 바깥 검증기들(가까운 순서)
+     * @param outerFields The outer fields that run this validator, nearest first | 이 검증기를 부른 바깥 필드들(가까운 순서)
      * @return One map per field | 필드마다 Map 하나
      */
-    private static List<Object> fields(S2Validator<?> validator, Locale locale, List<S2Validator<?>> outerValidators) {
+    private static List<Object> fields(S2Validator<?> validator, Locale locale, List<S2Field<?>> outerFields) {
         List<Object> fields = new ArrayList<>();
         for (S2Field<?> field : validator.getFields()) {
             List<S2Rule> rules = field.getRules();
@@ -124,7 +124,7 @@ final class S2RulesJsonWriter {
             json.put("label", Objects.toString(field.getLabel(locale), "")); // 라벨은 항상 문자열
             List<Object> ruleList = new ArrayList<>(rules.size());
             for (S2Rule rule : rules) {
-                ruleList.add(rule(validator, field, rule, locale, outerValidators));
+                ruleList.add(rule(field, rule, locale, outerFields));
             }
             json.put("rules", ruleList);
             if (!field.getConditionGroups().isEmpty()) {
@@ -135,8 +135,8 @@ final class S2RulesJsonWriter {
         return fields;
     }
 
-    private static Map<String, Object> rule(S2Validator<?> validator, S2Field<?> field, S2Rule rule, Locale locale,
-            List<S2Validator<?>> outerValidators) {
+    private static Map<String, Object> rule(S2Field<?> field, S2Rule rule, Locale locale,
+            List<S2Field<?>> outerFields) {
         S2RuleType ruleType = rule.getRuleType();
         if (ruleType == S2RuleType.REGEX) {
             rejectClientIncompatibleRegex(field, String.valueOf(rule.getCheckValue()));
@@ -144,13 +144,13 @@ final class S2RulesJsonWriter {
         Map<String, Object> json = new LinkedHashMap<>();
         json.put("type", ruleType.name());
         json.put("regex", ruleType.getRegex());
-        json.put("message", field.getErrorMessage(rule, locale, outerValidators));
+        json.put("message", field.getErrorMessage(rule, locale, outerFields));
         if (ruleType != S2RuleType.NESTED && ruleType != S2RuleType.EACH) {
             json.put("value", clientValue(rule.getCheckValue()));
         } else if (rule.getCheckValue() instanceof S2Validator<?> sub) {
-            List<S2Validator<?>> chain = new ArrayList<>(outerValidators.size() + 1);
-            chain.add(validator);
-            chain.addAll(outerValidators);
+            List<S2Field<?>> chain = new ArrayList<>(outerFields.size() + 1);
+            chain.add(field);
+            chain.addAll(outerFields);
             json.put("nestedRules", fields(sub, locale, chain));
         }
         return json;
